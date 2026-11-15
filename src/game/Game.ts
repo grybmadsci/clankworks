@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
-  CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, Emit, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
+  CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
   Mat, REACH_BIT, type Resource, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, toCell,
 } from '../config';
 import { GpuSim, ParticleKind } from '../gpu/GpuSim';
@@ -194,7 +194,6 @@ export interface BaseSite { id: string; kind: 'main' | 'outpost'; x: number; y: 
 
 /** Total cargo a drone is carrying. */
 export const cargoTotal = (b: Bot) => Object.values(b.cargo).reduce((a, n) => a + (n ?? 0), 0);
-export interface Critter { id: number; name: string; x: number; y: number; vx: number; health: number; happy: boolean; complaint: string; hop: number; dead: boolean }
 export interface Bubble { id: number; text: string; bot?: Bot; x: number; y: number; ttl: number }
 export interface LogEntry { id: number; time: number; text: string; kind: 'emote' | 'info' | 'warn' }
 /** Unsupported rock that is cracking and will fall at `due` unless it gets braced first. */
@@ -357,7 +356,6 @@ export class Game {
   drive = { throttle: 0, tilt: 0, drill: false };
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
-  critters: Critter[] = [];
   bubbles: Bubble[] = [];
   log: LogEntry[] = [];
   pendingCollapses: PendingCollapse[] = [];
@@ -392,9 +390,6 @@ export class Game {
   private structuralAt = 0;
   private readbackAt = 0;
   private emitterAt = 0;
-  private critterTickAt = 0;
-  private stressAt = 0;
-  private stressCooldown = 0;
   private carlCooldown = 20;
   private cogCooldown = 0;
   private deepestY: number;
@@ -452,16 +447,9 @@ export class Game {
     this.terrain.structuralDirty = null;
     this.deepestY = layout.depot.y;
     this.reveal(layout.depot.x, layout.depot.y + 1, 9);
-    this.reveal(layout.terrarium.x, layout.terrarium.y + 1, 4);
+    this.reveal(layout.grotto.x, layout.grotto.y + 1, 4);
 
     this.spawnBot(false);
-    for (let n = 0; n < 4; n++) {
-      const t = layout.terrarium;
-      this.critters.push({
-        id: nextId++, name: ['Mossbert', 'Pudding', 'Sir Squish', 'Lumen'][n],
-        x: t.x + (n - 1.5) * 0.6, y: this.floorY(t.x + (n - 1.5) * 0.6, t.y), vx: (Math.random() - 0.5) * 0.4, health: 100, happy: true, complaint: '', hop: Math.random() * 6, dead: false,
-      });
-    }
     // The base cavern struts from worldgen become real struts.
     for (const i of layout.strutCols) {
       let j0 = -1, j1 = -1;
@@ -967,7 +955,8 @@ export class Game {
   research(id: string) {
     const tech = TECHS.find((t) => t.id === id);
     if (!tech || this.researched.has(id)) return false;
-    if (tech.requires && !this.researched.has(tech.requires)) { this.warn(`Research ${TECHS.find((t) => t.id === tech.requires)!.name} first.`, 'hints'); return false; }
+    const missing = (tech.requires ?? []).filter((r) => !this.researched.has(r));
+    if (missing.length) { this.warn(`Research ${missing.map((r) => TECHS.find((t) => t.id === r)!.name).join(' and ')} first.`, 'hints'); return false; }
     if (!this.pay(tech.cost)) { this.warn(`Not enough materials for ${tech.name}.`, 'hints'); return false; }
     this.researched.add(id);
     this.info(`Research complete: ${tech.name}. ${tech.effect}.`);
@@ -981,6 +970,12 @@ export class Game {
   get speedBoost() { return this.researched.has('rotor2') ? 1.5 : this.researched.has('rotor1') ? 1.25 : 1; }
   get batteryBoost() { return this.researched.has('cell2') ? 2 : this.researched.has('cell1') ? 1.5 : 1; }
   get canCutTitanium() { return this.researched.has('laser2'); }
+  get cargoCap() { return this.researched.has('cargo') ? 9 : CARGO_CAP; }
+  /** Smelting speed (Steam bellows) and vehicle drilling speed (Hardened bit, Titanium tricone). */
+  get smeltBoost() { return this.researched.has('bellows') ? 1.5 : 1; }
+  get drillBoost() { return this.researched.has('drill2') ? 2 : this.researched.has('drill1') ? 1.5 : 1; }
+  /** What a strut costs, with or without Pressed struts. */
+  get strutCost() { return this.researched.has('pressed') ? { scrap: 1 } : COST.strut; }
 
   // ---------------------------------------------------------------- bases and landing pads
 
@@ -1100,7 +1095,7 @@ export class Game {
       return { ...site, error: 'A strut needs both a floor and a ceiling to brace between.' };
     }
     if (t.strut[cellIndex(i, j)]) return { ...site, error: 'There is already a strut here.' };
-    if (!this.canAfford(COST.strut)) return { ...site, error: 'Insufficient scrap for a strut (2).' };
+    if (!this.canAfford(this.strutCost)) return { ...site, error: `Insufficient scrap for a strut (${this.strutCost.scrap}).` };
     return site;
   }
 
@@ -1147,7 +1142,7 @@ export class Game {
   placeStrut(x: number, y: number) {
     const t = this.terrain;
     const { i, j0, j1, error } = this.strutSite(x, y);
-    if (error || !this.pay(COST.strut)) return this.warn(error ?? 'Insufficient scrap for a strut (2).', 'hints');
+    if (error || !this.pay(this.strutCost)) return this.warn(error ?? `Insufficient scrap for a strut (${this.strutCost.scrap}).`, 'hints');
     for (let j = j0; j <= j1; j++) t.strut[cellIndex(i, j)] = 1;
     this.struts.push({ id: nextId++, i, j0, j1, broken: false, atRisk: false });
     // A strut may have saved cracking rock; re-evaluate straight away.
@@ -1589,7 +1584,7 @@ export class Game {
         const x = cellCenter(i), y = cellCenter(c.rowOf.get(i)! - 1);
         const site = this.strutSite(x, y);
         if (site.error) {
-          if (this.canAfford(COST.strut)) continue;
+          if (this.canAfford(this.strutCost)) continue;
           if (this.time >= this.braceWarnAt) { this.braceWarnAt = this.time + 30; this.warn(`${v.name}'s strut arm is out of scrap: a ceiling it dug is near its limit.`, 'strut'); }
           return;
         }
@@ -1657,7 +1652,7 @@ export class Game {
         if (Number.isFinite(hard)) {
           const got: Yield = {};
           const room = () => bucketTotal(v) + Object.values(got).reduce((s, n) => s + n, 0) < this.bucketSize;
-          this.cutBore(v, (dt * VEHICLE.drillRate) / hard, got, room);
+          this.cutBore(v, (dt * VEHICLE.drillRate * this.drillBoost) / hard, got, room);
           let cut = 0;
           let hardest = 0;
           for (const [m, n] of Object.entries(got)) {
@@ -1667,7 +1662,7 @@ export class Game {
           }
           // Cutting a face, advance about three cells per cell's worth of cutting in the hardest
           // rock: the bore reaches well ahead of the wheel, so that keeps it on the cut floor.
-          if (cut > 1e-3) v.crawl = (3 * CELL * VEHICLE.drillRate) / Math.max(0.4, hardest) / CHASSIS.wheelR;
+          if (cut > 1e-3) v.crawl = (3 * CELL * VEHICLE.drillRate * this.drillBoost) / Math.max(0.4, hardest) / CHASSIS.wheelR;
           if (cut > 0 && Math.random() < dt * 20) {
             this.gpu?.burst(tip.x, tip.y, 5, t.material[k] || Mat.Dirt, 2, 0.12);
             if (hard > 1.4) this.gpu?.burst(tip.x, tip.y, 3, ParticleKind.Spark, 3, 0.06);
@@ -1789,7 +1784,6 @@ export class Game {
     this.physics.step();
     this.updateDebris(dt);
     this.updateSmelters(dt);
-    this.updateCritters(dt);
     this.updateEvents();
     this.updatePendingCollapses(dt);
     this.updateReachability();
@@ -1843,9 +1837,6 @@ export class Game {
       .filter((e) => this.terrain.isLoadedCell(Math.floor(e.x), Math.floor(e.y)))
       .sort((a, b) => Math.hypot(a.x * CELL - v.x, a.y * CELL - v.y) - Math.hypot(b.x * CELL - v.x, b.y * CELL - v.y))
       .slice(0, MAX_EMITTERS - 1);
-    const t = this.layout.terrarium;
-    const alive = this.critters.filter((c) => !c.dead).length;
-    list.push({ x: t.x / CELL, y: (t.y + 0.6) / CELL, radius: 7, type: Emit.Oxygen, rate: -0.0012 * alive });
     return list;
   }
 
@@ -2104,7 +2095,7 @@ export class Game {
       }
       if (s.crafting) {
         const recipe = RECIPES[s.recipe];
-        s.smeltTimer += dt;
+        s.smeltTimer += dt * this.smeltBoost;
         s.hotUntil = this.time + 1.5;
         if (s.smeltTimer >= recipe.time) {
           s.crafting = false;
@@ -2144,47 +2135,6 @@ export class Game {
     this.onLoss();
   }
 
-  // ---------------------------------------------------------------- critters
-
-  private updateCritters(dt: number) {
-    const t = this.layout.terrarium;
-    const tick = this.time >= this.critterTickAt;
-    if (tick) this.critterTickAt = this.time + 0.5;
-    for (const c of this.critters) {
-      if (c.dead) continue;
-      c.hop += dt * (c.happy ? 6 : 14);
-      c.x += c.vx * dt;
-      if (Math.abs(c.x - t.x) > t.w / 2 - 0.3) { c.vx = -c.vx; c.x = Math.max(t.x - t.w / 2 + 0.3, Math.min(t.x + t.w / 2 - 0.3, c.x)); }
-      // Walk on the actual floor, which curves and can be dug away or buried.
-      c.y += (this.floorY(c.x, c.y) - c.y) * Math.min(1, dt * 8);
-      if (Math.random() < dt * 0.3) c.vx = (Math.random() - 0.5) * (c.happy ? 0.5 : 1.4);
-      if (!tick) continue;
-      const e = this.env(c.x, c.y + 0.15);
-      const issues: [boolean, string, number][] = [
-        [e.magma > 0.05, 'is being cooked by magma', 60],
-        [e.temp > 38, 'is overheating', 6],
-        [e.temp < 6, 'is freezing', 3],
-        [e.o2 < 0.3, 'cannot breathe', 5],
-        [e.toxic > 0.15, 'is choking on toxic gas', 8],
-        [e.water > 0.5, 'is drowning', 8],
-      ];
-      const bad = issues.filter(([cond]) => cond);
-      const wasHappy = c.happy;
-      c.happy = bad.length === 0;
-      c.complaint = bad[0]?.[1] ?? '';
-      if (c.happy) {
-        c.health = Math.min(100, c.health + 1);
-      } else {
-        c.health -= bad.reduce((s, b) => s + b[2], 0) * 0.5;
-        // Critter alerts are switched off for now; the terrarium panel still shows how they're doing.
-      }
-      if (c.health <= 0) {
-        c.dead = true;
-        this.entityVersion++;
-      }
-    }
-  }
-
   // ---------------------------------------------------------------- emergent events
 
   private updateEvents() {
@@ -2195,21 +2145,6 @@ export class Game {
       if (survivors.length > 0 && survivors.length === ev.botIds.length) this.emote(survivors[0], 'cogAndStone');
     }
     this.caveIns = this.caveIns.filter((e) => this.time - e.time < 15);
-
-    if (this.time >= this.stressAt) {
-      this.stressAt = this.time + 5;
-      const t = this.layout.terrarium;
-      const recentCaveIn = this.caveIns.some((e) => this.time - e.time < 10);
-      let alarm = recentCaveIn;
-      for (let dx = -12; dx <= 12 && !alarm; dx += 3) for (let dy = -8; dy <= 8 && !alarm; dy += 3) {
-        const e = this.env(t.x + dx * CELL, t.y + dy * CELL);
-        if (e.magma > 0.1 || e.temp > 34 || e.toxic > 0.2) alarm = true;
-      }
-      if (alarm && this.time > this.stressCooldown && this.critters.some((c) => !c.dead && c.happy)) {
-        this.stressCooldown = this.time + 45;
-        this.emote(this.randomBot(), 'stressNominal');
-      }
-    }
   }
 
   // ---------------------------------------------------------------- dig access
@@ -2275,8 +2210,7 @@ export class Game {
       bot.heat = Math.max(0, bot.heat + (e.magma > 0.25 || e.temp > 500 ? 45 : -15) * dt);
       if (bot.heat > 100) { this.destroyBot(bot, 'melted'); continue; }
       if ((e.o2 < 0.08 || e.toxic > 0.3) && Math.random() < dt * 0.4) {
-        const critterGasping = this.critters.some((c) => !c.dead && c.complaint.includes('breathe'));
-        if (critterGasping || Math.random() < 0.4) this.emote(bot, 'oxygenNotIncluded', 40);
+        if (Math.random() < 0.4) this.emote(bot, 'oxygenNotIncluded', 40);
       }
 
       // Battery: drains in the air (more with the laser on), charges on the pad. Low drones drop
@@ -2348,7 +2282,7 @@ export class Game {
   /** Airborne with nothing claimed: take the next job, or fly home. */
   private botIdle(bot: Bot) {
     const load = cargoTotal(bot);
-    if (load >= CARGO_CAP || bot.lowBattery) return this.goDepot(bot);
+    if (load >= this.cargoCap || bot.lowBattery) return this.goDepot(bot);
     if (this.time < bot.replanAt) return;
     bot.replanAt = this.time + 0.6 + Math.random() * 0.4;
     if (!this.findWork(bot)) this.goDepot(bot);
@@ -2555,7 +2489,7 @@ export class Game {
       // Continue on the next designated cell within reach, if any.
       const next = this.exposedTargets(p, bot).find((n) => dist(p, { x: cellCenter(n % W), y: cellCenter((n / W) | 0) }) <= DRILL_REACH && this.laserClear(p, n));
       this.releaseClaim(bot);
-      if (next === undefined || cargoTotal(bot) >= CARGO_CAP) { bot.state = 'idle'; return; }
+      if (next === undefined || cargoTotal(bot) >= this.cargoCap) { bot.state = 'idle'; return; }
       this.claim(bot, next);
       k = next;
     }
@@ -2589,7 +2523,7 @@ export class Game {
       this.gpu.burst(x, y, 4, m === Mat.Air ? Mat.Dirt : m, 2, 0.08);
       if (hardness > 1.4) this.gpu.burst(x, y, 2, ParticleKind.Spark, 3.5, 0.05);
     }
-    if (cargoTotal(bot) >= CARGO_CAP && t.density[k] <= ISO + 0.2) this.goDepot(bot);
+    if (cargoTotal(bot) >= this.cargoCap && t.density[k] <= ISO + 0.2) this.goDepot(bot);
   }
 
   private unload(bot: Bot) {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
-import { DEPTH, MATERIALS } from '../config';
+import { MATERIALS, Z_ACTORS } from '../config';
 import { ALERTS, COST, TUTORIAL, bucketTotal, type AlertKind, type Game, type Overlay, type Tool } from '../game/Game';
-import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, type Cost } from '../game/tech';
+import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
 import { MATERIAL_KEY } from '../render/materials';
 import { inspect, type Inspection } from '../game/inspect';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
@@ -18,7 +18,7 @@ const ORDERS: ToolDef[] = [
   { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down a strut (1 scrap back) or a girder (half its plates back), or scrap a vehicle for its full cost; its bucket spills onto the ground' },
 ];
 const BUILDINGS: ToolDef[] = [
-  { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap)' },
+  { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
   { id: 'smelter', key: '4', label: 'Smelter', hint: 'Turns ore into plates (8 scrap). Shows a hologram where it would go' },
   { id: 'depot', key: '7', label: 'Depot', hint: 'A vehicle depot: builds one mining vehicle at a time, which unloads its bucket here. One per base, within its dig range, on flat ground' },
@@ -33,7 +33,7 @@ const LAYERS = [
   { label: 'Material', icon: 'material', hint: 'What the ground is made of, in high-contrast colours. Click the key to show or hide each material' },
 ];
 
-/** DOM overlay: resources, tools, critter status, the status log, and emote speech bubbles. */
+/** DOM overlay: resources, tools, the status log, and emote speech bubbles. */
 export function Hud({ game }: { game: Game }) {
   const [, force] = useState(0);
   // Main menu / settings dialog. The game is paused while either is open.
@@ -119,7 +119,7 @@ export function Hud({ game }: { game: Game }) {
           </ToolGroup>
           <ToolGroup title="Buildings">
             {BUILDINGS.map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
-            <button className={tech ? 'active' : ''} data-tip="Research upgrades: more landing pads, stronger lasers, faster rotors, bigger batteries" onClick={() => setTech(!tech)}>
+            <button className={tech ? 'active' : ''} data-tip="Research tree: upgrades for the drones, the base, girders and struts, and the vehicles" onClick={() => setTech(!tech)}>
               <Icon name="research" /><span>Research</span><kbd>R</kbd>
             </button>
             <button className="build" onClick={() => { unlockAudio(); game.buildBot(); force((n) => n + 1); }}
@@ -389,40 +389,89 @@ function Chips({ game, cost }: { game: Game; cost: Cost }) {
   );
 }
 
+/** Research tree layout (px): a grid cell per project, the node drawn inside it. */
+const TREE = { colW: 118, rowH: 100, nodeW: 104, nodeH: 66, top: 30 };
+const PIPE_ORDER = ['cold', 'primed', 'live'];
+const TIERS = new Map(TECHS.map((t) => [t.id, techTier(t)]));
+/** Where a project's node sits in the tree panel. */
+const nodeAt = (t: Tech) => ({ x: t.col * TREE.colW + (TREE.colW - TREE.nodeW) / 2, y: TREE.top + TIERS.get(t.id)! * TREE.rowH });
+
 /**
- * The research tree: one column per branch, each a short chain of projects. A project can be
- * researched once the one above it is done and you have its materials.
+ * The research tree, drawn as an engineer's schematic on a riveted iron plate: projects are gauge
+ * plates in tiers, joined by copper pipes from what they need; pipes out of finished projects
+ * carry a live current. A pilot lamp shows each one's state (green done, amber ready, dark
+ * locked). Click a project to read it on the plaque below, and research it from there.
  */
 function TechPanel({ game, onClose }: { game: Game; onClose: () => void }) {
   const [, force] = useState(0);
-  const branches = [...new Set(TECHS.map((t) => t.branch))];
+  const has = (id: string) => game.researched.has(id);
+  const isReady = (t: Tech) => (t.requires ?? []).every(has);
+  const [selId, setSel] = useState(() => (TECHS.find((t) => !has(t.id) && isReady(t)) ?? TECHS[0]).id);
+  const sel = TECHS.find((t) => t.id === selId)!;
+  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = Math.max(...TIERS.values()) + 1;
+  const width = cols * TREE.colW, height = TREE.top + rows * TREE.rowH - (TREE.rowH - TREE.nodeH);
+  const branches = [...new Set(TECHS.map((t) => t.branch))].map((name) => {
+    const cs = TECHS.filter((t) => t.branch === name).map((t) => t.col);
+    return { name, x0: Math.min(...cs) * TREE.colW, x1: (Math.max(...cs) + 1) * TREE.colW };
+  });
+  // Where pipes share a run, the livelier one is drawn on top.
+  const pipes = TECHS.flatMap((t) => (t.requires ?? []).map((id) => {
+    const from = TECHS.find((o) => o.id === id)!, a = nodeAt(from), b = nodeAt(t);
+    const ax = a.x + TREE.nodeW / 2, ay = a.y + TREE.nodeH, bx = b.x + TREE.nodeW / 2, my = b.y - (TREE.rowH - TREE.nodeH) / 2;
+    return { key: `${id}>${t.id}`, d: `M${ax} ${ay} V${my} H${bx} V${b.y}`, state: has(id) ? (has(t.id) ? 'live' : 'primed') : 'cold' };
+  })).sort((a, b) => PIPE_ORDER.indexOf(a.state) - PIPE_ORDER.indexOf(b.state));
+  const count = String(game.researched.size).padStart(2, '0') + '/' + String(TECHS.length).padStart(2, '0');
+  const selDone = has(sel.id), selReady = isReady(sel);
   return (
     <div className="tech panel">
-      <div className="tech-head"><h3>Research</h3><button className="quiet" onClick={onClose}>Close <kbd>R</kbd></button></div>
-      <div className="tech-tree">
-        {branches.map((branch) => (
-          <section key={branch}>
-            <h4>{branch}</h4>
-            {TECHS.filter((t) => t.branch === branch).map((t, n) => {
-              const done = game.researched.has(t.id);
-              const ready = !t.requires || game.researched.has(t.requires);
-              const affordable = game.canAfford(t.cost);
-              return (
-                <div key={t.id} className={`node ${done ? 'done' : ready ? 'ready' : 'locked'}`}>
-                  {n > 0 && <i className="link" />}
-                  <strong>{t.name}</strong>
-                  <span>{t.effect}</span>
-                  <div className="cost">{done ? <em>✓ Researched</em> : <Chips game={game} cost={t.cost} />}</div>
-                  {!done && (
-                    <button disabled={!ready || !affordable} onClick={() => { game.research(t.id); force((k) => k + 1); }}>
-                      {ready ? 'Research' : 'Needs the one above'}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-        ))}
+      <div className="tech-head">
+        <h3>Research &amp; Development</h3>
+        <span className="nixies" title="Projects researched">{[...count].map((ch, n) => <span key={n} className={ch === '/' ? 'slash' : ''}>{ch}</span>)}</span>
+        <button className="quiet" onClick={onClose}>Close <kbd>R</kbd></button>
+      </div>
+      <div className="tech-map">
+        <div className="tech-canvas" style={{ width, height }}>
+          {branches.map((b) => <div key={b.name} className="band" style={{ left: b.x0 + 6, width: b.x1 - b.x0 - 12 }}>{b.name}</div>)}
+          <svg width={width} height={height}>
+            {pipes.map((p) => <path key={`s${p.key}`} className="pipe-shell" d={p.d} />)}
+            {pipes.map((p) => <path key={p.key} className={`pipe ${p.state}`} d={p.d} />)}
+            {pipes.filter((p) => p.state === 'live').map((p) => <path key={`c${p.key}`} className="current" d={p.d} />)}
+          </svg>
+          {TECHS.map((t) => {
+            const { x, y } = nodeAt(t);
+            const state = has(t.id) ? 'done' : isReady(t) ? (game.canAfford(t.cost) ? 'ready' : 'short') : 'locked';
+            return (
+              <button key={t.id} className={`tnode ${state}${t.id === selId ? ' sel' : ''}`} style={{ left: x, top: y, width: TREE.nodeW, height: TREE.nodeH }}
+                onClick={() => setSel(t.id)} onDoubleClick={() => { if (game.research(t.id)) force((k) => k + 1); }}>
+                <i className="lamp" />
+                <strong>{t.name}</strong>
+                <span className="cost">{has(t.id) ? <em>Researched</em> : <Chips game={game} cost={t.cost} />}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="tech-detail">
+        <div>
+          <h4>{sel.name} <small>{sel.branch}</small></h4>
+          <p>{sel.effect}.</p>
+          {sel.requires && (
+            <p className="needs">Needs {sel.requires.map((id) => {
+              const r = TECHS.find((o) => o.id === id)!;
+              return <b key={id} className={has(id) ? 'met' : ''}>{has(id) ? '✓' : '✗'} {r.name}</b>;
+            })}</p>
+          )}
+        </div>
+        <div className="act">
+          {selDone ? <em>✓ Researched</em> : (
+            <>
+              <span className="cost"><Chips game={game} cost={sel.cost} /></span>
+              <button disabled={!selReady || !game.canAfford(sel.cost)} onClick={() => { if (game.research(sel.id)) force((k) => k + 1); }}>
+                {selReady ? 'Research' : 'Locked'}
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -439,7 +488,6 @@ function ToolGroup({ title, hint, children }: { title: string; hint?: string; ch
 
 /** What each priced tool costs (or refunds, for Scrap). */
 const PRICES: Partial<Record<Tool | 'drone' | 'vehicle', { cost: Record<string, number>; refund?: boolean }>> = {
-  strut: { cost: COST.strut },
   smelter: { cost: COST.smelter },
   drone: { cost: COST.bot },
   scrap: { cost: { scrap: 1 }, refund: true },
@@ -459,7 +507,7 @@ function CostCard({ game }: { game: Game }) {
   costCard.show = (el, id, title, hint) => setCard({ rect: el.getBoundingClientRect(), id, title, hint });
   costCard.hide = () => setCard(null);
   if (!card) return null;
-  const price = PRICES[card.id as Tool | 'drone' | 'vehicle'];
+  const price = card.id === 'strut' ? { cost: game.strutCost as Record<string, number>, refund: false } : PRICES[card.id as Tool | 'drone' | 'vehicle'];
   if (!price) return null;
   const r = game.resources as Record<string, number>;
   return (
@@ -493,7 +541,7 @@ function ToolButton({ t, game, onPick }: { t: ToolDef; game: Game; onPick: () =>
 
 /**
  * Hover card for the plain cursor: what's under the pointer (a drone, a strut, the base, a
- * critter, or the rock itself) with a few facts about it. Also keeps the canvas cursor matched
+ * or the rock itself) with a few facts about it. Also keeps the canvas cursor matched
  * to the active tool.
  */
 function Inspector({ game }: { game: Game }) {
@@ -658,7 +706,7 @@ function Bubbles({ game }: { game: Game }) {
           host.appendChild(el);
           els.set(b.id, el);
         }
-        v.set(b.x, b.y + 0.45, -DEPTH * 0.45).project(cam);
+        v.set(b.x, b.y + 0.45, Z_ACTORS).project(cam);
         el.style.transform = `translate(-50%, -100%) translate(${(v.x * 0.5 + 0.5) * host.clientWidth}px, ${(-v.y * 0.5 + 0.5) * host.clientHeight}px)`;
         el.style.opacity = String(Math.min(1, b.ttl * 2));
       }

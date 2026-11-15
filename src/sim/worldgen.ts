@@ -31,7 +31,7 @@ export interface WorldLayout {
   floorJ: number;
   depot: { x: number; y: number };
   carl: { x: number; y: number };
-  terrarium: { x: number; y: number; w: number; h: number };
+  grotto: { x: number; y: number; w: number; h: number };
   strutCols: number[];
   emitters: EmitterDef[];
   /** Centres of the iron and titanium deposits (world units), for hints and tests. */
@@ -92,12 +92,12 @@ export class WorldGen {
       deposits.push({ mat, x: wx(ci), y: (cj + 0.5) * CELL });
     };
     vein(Mat.Iron, i0 + 30, startJ - 17, 6, 5, 0.42);
-    // The critters' cave, joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
+    // An oxygen-rich grotto (bats and crickets live on its walls), joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
     // under a granite roof that holds 26) that the start area raises no structural warnings.
     ellipse(i0 - 42, terrJ, 9, 5, Mat.Granite, OXYGEN);
     tunnel(i0 - 32, terrJ - 2, i0 - 25, startJ - 2, 1.6, OXYGEN);
     emitters.push({ x: i0 - 42, y: terrJ, radius: 5, type: Emit.Oxygen, rate: 0.02 });
-    // Toxic pocket under the terrarium and an aquifer with an ice rim to the right.
+    // Toxic pocket under the grotto and an aquifer with an ice rim to the right.
     ellipse(i0 - 38, terrJ - 24, 8, 4, Mat.Granite, TOXIC);
     emitters.push({ x: i0 - 38, y: terrJ - 24, radius: 3, type: Emit.Toxic, rate: 0.01 });
     ellipse(i0 + 36, startJ - 40, 11, 6, Mat.Ice, WATER);
@@ -151,7 +151,7 @@ export class WorldGen {
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).
       carl: { x: wx(i0 - 23), y: (startJ - 5) * CELL },
-      terrarium: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
+      grotto: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
       strutCols: debug ? [i0 - 24, i0 - 5, i0 + 5, i0 + 9, i0 + 19, i0 + 23] : [i0 - 8, i0 + 8],
       emitters,
       deposits,
@@ -259,6 +259,6 @@ export class WorldGen {
     const { startJ } = this.layout;
     const i0 = W / 2;
     this.layout.carl = { x: wx(i0 - 23), y: floorBelow(i0 - 23, startJ - 2) * CELL };
-    this.layout.terrarium.y = floorBelow(i0 - 42, startJ + 1) * CELL;
+    this.layout.grotto.y = floorBelow(i0 - 42, startJ + 1) * CELL;
   }
 }

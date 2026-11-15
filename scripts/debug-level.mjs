@@ -79,6 +79,8 @@ try {
   const research = await page.evaluate(() => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
     const sizes = [g.bucketSize];
+    // The strut-laying arm also needs Pressed struts, from the engineering branch.
+    for (const id of ['girder1', 'pressed']) g.research(id);
     for (const id of ['bucket1', 'bucket2', 'autostrut']) { g.research(id); sizes.push(g.bucketSize); }
     for (let j = j0 - 1; j <= j0 + 20; j++) for (let i = i0 + 28; i <= i0 + 60; i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
     t.markDirty(i0 + 27, j0 - 2, i0 + 61, j0 + 21);

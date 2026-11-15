@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Ref, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
-import { CELL, DEPTH, ISO } from '../config';
+import { CELL, DEPTH, ISO, Z_ACTORS, Z_LANE } from '../config';
 import { enabled } from '../debug';
 import { brickMaterial, groutMaterial, rustMaterial } from './materials';
 import { WallMount, wallZ } from './mount';
@@ -10,11 +10,11 @@ import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumT
 import { CHASSIS, TURN_TIME, bucketTotal, cargoTotal } from '../game/Game';
 import { DEPOT, OUTPOST, RECIPES } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
-import type { BaseSite, Bot, Critter, Debris, Depot, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
+import type { BaseSite, Bot, Debris, Depot, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base } from './Base';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
-export const Z_ACTORS = -DEPTH * 0.45;
+export { Z_ACTORS };
 const DEBRIS_COLORS = ['#000', '#7a5236', '#6f6c6a', '#9a6440', '#9fc8dc', '#2b2a2e', '#6b5644', '#5f6450', '#7a3f2c', '#3c4250'];
 
 /** Re-render when the game's entity lists change (checked once per frame). */
@@ -38,7 +38,6 @@ export function Entities({ game }: { game: Game }) {
       {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
-      {game.critters.map((c) => <CritterModel key={c.id} critter={c} />)}
       <HeadLamps game={game} />
       <StrutLamps game={game} />
       <ElectroPulse />
@@ -87,7 +86,7 @@ function DroneModel({ bot, game }: { bot: Bot; game: Game }) {
     // Drones route around buildings when they can; when they can't, they fly past in front of
     // them (eased forward and back) rather than through them.
     const front = !docked && (game.buildingAt(p.x, p.y) || game.buildingAt(p.x, p.y - 0.12) || game.buildingAt(p.x, p.y + 0.12));
-    state.z += ((front ? -0.15 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
+    state.z += ((front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
     root.current.position.set(p.x, p.y + hover, state.z);
     const saluting = bot.state === 'salute', tantrum = bot.state === 'tantrum';
     // Bank into the direction of travel; salute with a barrel roll, tantrum with a furious wobble.
@@ -561,31 +560,6 @@ function SmelterModel({ smelter, game }: { smelter: Smelter; game: Game }) {
   );
 }
 
-function CritterModel({ critter }: { critter: Critter }) {
-  const ref = useRef<THREE.Group>(null!);
-  const skin = useRef<THREE.MeshStandardMaterial>(null!);
-  const hue = useMemo(() => 0.25 + Math.random() * 0.3, []);
-  useFrame(() => {
-    const hop = Math.abs(Math.sin(critter.hop)) * (critter.dead ? 0 : critter.happy ? 0.08 : 0.15);
-    ref.current.position.set(critter.x, critter.y + 0.1 + hop, -DEPTH * 0.35);
-    const squash = critter.dead ? 0.35 : 1 - hop * 1.2;
-    ref.current.scale.set(1 / Math.sqrt(squash), squash, 1);
-    ref.current.rotation.y = critter.vx > 0 ? 0.6 : -0.6;
-    skin.current.color.setHSL(critter.dead ? 0 : critter.happy ? hue : 0.02, critter.dead ? 0 : 0.6, 0.5);
-  });
-  return (
-    <group ref={ref}>
-      <mesh><sphereGeometry args={[0.12, 14, 10]} /><meshStandardMaterial ref={skin} roughness={0.35} /></mesh>
-      {[-0.05, 0.05].map((z) => (
-        <group key={z} position={[0.08, 0.05, z]}>
-          <mesh><sphereGeometry args={[0.035, 8, 6]} /><meshStandardMaterial color="white" /></mesh>
-          <mesh position={[0.025, 0, 0]}><sphereGeometry args={[0.018, 6, 4]} /><meshBasicMaterial color="black" /></mesh>
-        </group>
-      ))}
-    </group>
-  );
-}
-
 /** Carl: an obsolete Roomba-style predecessor, broken down in his alcove. */
 function Carl({ game }: { game: Game }) {
   const led = useRef<THREE.MeshBasicMaterial>(null!);
@@ -612,7 +586,7 @@ const OUTPOST_MATS = {
  */
 export function OutpostBody({ material, rings, beacon }: { material?: THREE.Material; rings?: Ref<THREE.Group>; beacon?: Ref<THREE.MeshBasicMaterial> }) {
   const m = (own: THREE.Material) => material ?? own;
-  const z = -DEPTH * 0.6;
+  const z = -DEPTH + 0.5;
   const deckY = OUTPOST.height;
   return (
     <>
@@ -631,7 +605,7 @@ export function OutpostBody({ material, rings, beacon }: { material?: THREE.Mate
           <QuantumPort position={[0, 0.35, z + 0.285]} r={0.085} />
           <LiveGauge position={[0.23, 0.36, z + 0.24]} size={0.65} />
           <mesh position={[0.23, 0.36, z + 0.205]} rotation={[Math.PI / 2, 0, 0]} material={OUTPOST_MATS.frame}><cylinderGeometry args={[0.009, 0.012, 0.06, 8]} /></mesh>
-          <Circuit paths={[[[-0.1, 0.44, z + 0.27], [-0.2, 0.6, z + 0.2], [-0.42, 0.78, -0.4]]]} />
+          <Circuit paths={[[[-0.1, 0.44, z + 0.27], [-0.2, 0.6, z + 0.2], [-0.42, 0.78, z + 0.35]]]} />
         </>
       )}
       {/* The two pads on the deck */}
@@ -964,7 +938,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   useFrame(({ clock }, dt) => {
     if (vehicle.removed) return;
     const p = vehicle.body.translation();
-    root.current.position.set(p.x, p.y, Z_ACTORS);
+    root.current.position.set(p.x, p.y, Z_LANE);
     root.current.rotation.z = vehicle.body.rotation();
     const { from, to, out, swap } = turnPose(vehicle);
     // Each end is drawn for facing right and mirrored for left, so its near side always faces the
@@ -1013,7 +987,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       const g = wheels.current[n];
       if (!g) return;
       const wp = w.translation();
-      g.position.set(wp.x, wp.y, Z_ACTORS);
+      g.position.set(wp.x, wp.y, Z_LANE);
       g.rotation.z = w.rotation();
     });
     // The stack puffs while it drives or drills.

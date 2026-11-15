@@ -2,16 +2,17 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { DEPTH } from '../config';
+import { BAY, BAY_Z } from '../config';
 import { HUB, dockSlot } from '../game/base';
 import { DEPLOY_TIME, type Game } from '../game/Game';
 import { rustMaterial } from './materials';
 import { BaseModel } from './baseModel';
 
-const Z_HUB = -DEPTH * 0.62;
-const Z_ACTORS = -DEPTH * 0.45;
+// Bay coordinates: the base is drawn as if the slice were BAY deep and pushed back by BAY_Z (see config).
+const Z_HUB = -BAY * 0.62;
+const Z_ACTORS = -BAY * 0.45;
 /** Just in front of the cavern's back wall, where everything is bolted on. */
-const Z_WALL = -DEPTH + 0.03;
+const Z_WALL = -BAY + 0.03;
 
 /** A horizontal arm from the back wall out to depth z, at (x, y). */
 function WallArm({ x, y, z, r = 0.014 }: { x: number; y: number; z: number; r?: number }) {
@@ -244,7 +245,7 @@ export function Base({ game }: { game: Game }) {
   });
 
   return (
-    <group ref={ref.root} position={[d.x, d.y, 0]}>
+    <group ref={ref.root} position={[d.x, d.y, BAY_Z]}>
       {/* Drill bit the base rides down on: a fluted cone with teeth round the rim */}
       <group ref={ref.drill} position={[0, 0.08, Z_HUB]}>
         <mesh geometry={geo.bit} material={M.darkIron} />
@@ -312,7 +313,7 @@ export function Base({ game }: { game: Game }) {
         <Lantern x={-2.35} z={Z_ACTORS + 0.1} h={0.9} power={() => stage(1.4, 2.2)} />
         <Lantern x={2.62} z={Z_ACTORS + 0.1} h={1.05} power={() => stage(1.4, 2.2)} />
       </group>
-      <pointLight position={[0, 1.6, 0.8]} intensity={2} distance={6} color="#ffcf99" />
+      <pointLight position={[0, 1.6, 0.8 - BAY_Z]} intensity={2} distance={6} color="#ffcf99" />
     </group>
   );
 }

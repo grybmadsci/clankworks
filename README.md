@@ -49,13 +49,19 @@ the start, and deeper. The smelter cooks whichever ore you have most of: copper 
 **outpost** (10 copper plates + 8 iron bars): a satellite base with two more landing pads and its
 own 11m dig range. It needs 2m of flat ground and must be at least 20m from any other base.
 
-**Research** (`R`) has six short branches: Fleet (third and fourth landing pads), Lasers (mine
-50% faster, then twice as fast and able to cut titanium), Rotors (fly 25%, then 50% faster),
-Batteries (last 50% longer, then twice as long), Girders (6m, then 8m spans) and Vehicles (a bucket
-twice as big, then twice as big again, then a strut-laying arm). Each starts with a copper-plate project and
-continues with ones that need iron or titanium. The strut-laying arm braces any ceiling a vehicle
-drills past 90% of its safe span: it puts a strut (2 scrap) in the column nearest the ceiling's
-middle that isn't in the bore ahead, and warns if it runs out of scrap.
+**Research** (`R`) is a tree with four trunks, each rooted in a copper-plate project and branching
+into ones that need iron or titanium. Drones: focused lasers (mine 50% faster), then arc lasers
+(twice as fast, and cut titanium), tuned rotors (fly 25% faster) and bigger cells (batteries last
+50% longer); cargo pods (carry 9) follow the rotors, iron-core cells (twice as long) the cells, and
+titanium rotors (50% faster) need both the rotors and the iron-core cells. Base: a third landing
+pad, then a fourth, and steam bellows (smelters 50% faster). Engineering: riveted girders (6m),
+then lattice girders (8m) and pressed struts (1 scrap instead of 2). Vehicles: a deep bucket (twice
+as big), then a riveted hopper (twice again) and a hardened bit (drill 50% faster, then a titanium
+tricone for twice as fast); the strut-laying arm needs the hopper and pressed struts. It braces any
+ceiling a vehicle drills past 90% of its safe span: it puts a strut in the column nearest the
+ceiling's middle that isn't in the bore ahead, and warns if it runs out of scrap. The panel draws
+the tree as a riveted schematic: click a project to read it, and research it from the plaque below
+(or double-click it).
 
 **Girders** are flat steel floors through the whole depth of the cave, one cell thick. Drag one
 out sideways with the Girder tool: it runs along the row you pressed on, stops at rock and at
@@ -71,6 +77,11 @@ the depot's roof on tie rods, and an outpost's pad deck and the bracket shelf it
 New building models use the same `WallMount` (`src/render/mount.tsx`). The depot's floor is a
 platform 15cm up with a ramp down each side (real colliders, so vehicles drive up onto it), so it
 needs 3m of level floor.
+
+The slice is 2m deep (`DEPTH` in `src/config.ts`). Buildings and drones keep to a bay along the
+back wall (`BAY`, 1.25m), modelled as if the slice were that deep and pushed back by `BAY_Z`, so
+the front 0.75m is a lane where vehicles drive past in front of the base and other buildings. The
+depot alone runs the full depth, so a vehicle parks inside it.
 
 **Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, on
 flat ground) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
@@ -151,7 +162,7 @@ The toolbar has three sections:
 | --- | --- | --- |
 | Orders | Right-click Select | The default plain cursor: a right-click (without dragging) returns to it from any tool, and gets out of a vehicle |
 | Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level) from anywhere and pauses the game; `Esc` again backs out |
-| Orders | `I` Info | Hover anything (a drone, strut, the base, a critter, rock or open cave) for a card of basic facts about it |
+| Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). The brush shows as a hatched disc or square: amber to dig, red to erase or when out of range, with a pickaxe or eraser cursor. `Q` (or the Brush toggle above the toolbar) switches between a round and a square brush |
 | Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost, spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
@@ -166,8 +177,8 @@ The toolbar has three sections:
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 
-The critters need 6–38 °C, oxygen, no toxic gas and dry feet (they have no alerts or panel for now). Breaching the toxic pocket under
-their cave or flooding it from the aquifer will cost you critters. Drones shout the emotes from the design doc when their triggers fire (cave-in
+Open caverns with at least 80% oxygen have bats flitting and crickets hopping and chirping on their
+back walls (drawn in the back wall's shader), like the grotto beside the start cave. Drones shout the emotes from the design doc when their triggers fire (cave-in
 survivors, Carl's alcove, stuck drones, losses that still increased ore output, and so on).
 
 ## Architecture

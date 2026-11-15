@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
-import { DEPTH } from '../config';
+import { BAY, BAY_Z } from '../config';
 import type { Game } from '../game/Game';
 import { ParticleKind } from '../gpu/GpuSim';
 import { ELECTRO, Finial, GlowRing, Scroll, SurfaceSparks, arcPath } from './electro';
@@ -19,8 +19,9 @@ import { HUB } from '../game/base';
  * centred.
  */
 
-const Z_HUB = -DEPTH * 0.62;
-const Z_ACTORS = -DEPTH * 0.45;
+// Bay coordinates (see config): the base's root is pushed back by BAY_Z.
+const Z_HUB = -BAY * 0.62;
+const Z_ACTORS = -BAY * 0.45;
 /** The real base's landing pads (see dockSlot), so the drones' docking spots line up. */
 const PAD_X = [-0.6, -0.2, 0.2, 0.6];
 
@@ -581,7 +582,7 @@ export function BaseModel({ game, at }: { game: Game; at: { x: number; y: number
   const turn = (a: number) => { small.current.rotation.z = -a * (14 / 8) + 0.2; };
   return (
     <>
-      <WallMount z={0} width={2.32} height={1.6} deckWidth={1.95} deckTop={0.1} front={-0.3} gussets={3} />
+      <WallMount z={BAY_Z} width={2.32} height={1.6} deckWidth={1.95} deckTop={0.1} front={-0.3} gussets={3} />
       <mesh geometry={shell} material={M.iron} />
       {[-1, 1].map((s) => <mesh key={s} position={[s * 0.7, KY, KZ]} scale={[0.3, 1, 1]} material={CAP}><sphereGeometry args={[KR, 24, 14]} /></mesh>)}
       {[-0.66, -0.45, 0.62].map((x) => <RivetedBand key={x} x={x} />)}

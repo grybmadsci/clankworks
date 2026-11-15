@@ -308,7 +308,6 @@ try {
       resources: g.resources,
       cargo: g.bots.reduce((s, b) => s + Object.values(b.cargo).reduce((a, n) => a + n, 0), 0),
       states: g.bots.map((b) => b.state),
-      critters: g.critters.map((c) => `${c.name}:${c.happy ? 'happy' : c.complaint}`),
     };
   });
   console.log('after dig', JSON.stringify(after));
@@ -316,7 +315,6 @@ try {
   const eroded = await page.evaluate(() => window.__untouched.filter(([k, d0]) => { const d = window.__game.terrain.density[k]; return d > 0.01 && d < d0 - 1e-4; }).length);
   check(eroded === 0, `mining lasers only cut rock that is ordered dug (${eroded} unordered cells nicked)`);
   check(after.cargo + after.resources.ore + after.resources.scrap > before.resources.ore + before.resources.scrap, 'mining yielded cargo or resources');
-  check(after.critters.some((c) => c.endsWith('happy')), 'at least one critter is comfortable');
   await shot('2-digging');
 
   // Hollow out the rock under a slab to provoke a cave-in and falling rigidbodies: build a block

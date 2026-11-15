@@ -1,4 +1,4 @@
-import { CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, cellIndex } from '../config';
+import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
 import { DEPOT, OUTPOST, RECIPES, VEHICLE } from './tech';
@@ -19,7 +19,7 @@ export interface Inspection {
 }
 
 // Depths the renderer draws things at (see render/Entities.tsx and render/Base.tsx).
-const Z_ACTORS = -DEPTH * 0.45, Z_CRITTER = -DEPTH * 0.35, Z_STRUT = -DEPTH * 0.72, Z_HUB = -DEPTH * 0.62, Z_DEBRIS = -DEPTH * 0.5;
+const Z_STRUT = -DEPTH * 0.72, Z_HUB = BAY_Z - BAY * 0.62, Z_DEBRIS = -DEPTH * 0.5;
 
 const pct = (v: number) => `${Math.round(v)}%`;
 const CARGO_NAME: Record<string, string> = { ore: 'copper ore', ironOre: 'iron ore', tiOre: 'titanium ore', scrap: 'scrap' };
@@ -53,13 +53,14 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       lines: [
         droneStatus(b),
         `Battery ${pct(b.battery)}`,
-        `Cargo ${cargoTotal(b).toFixed(1)} / 6${Object.entries(b.cargo).filter(([, n]) => (n ?? 0) > 0.05).map(([r, n]) => ` · ${n!.toFixed(1)} ${CARGO_NAME[r] ?? r}`).join('')}`,
+        `Cargo ${cargoTotal(b).toFixed(1)} / ${game.cargoCap}${Object.entries(b.cargo).filter(([, n]) => (n ?? 0) > 0.05).map(([r, n]) => ` · ${n!.toFixed(1)} ${CARGO_NAME[r] ?? r}`).join('')}`,
         `Hull ${pct(b.hp)}${b.heat > 20 ? `, overheating ${pct(b.heat)}` : ''}`,
       ],
     };
   }
+  const pv = at(Z_LANE);
   for (const v of game.vehicles) {
-    if (!near(v.body.translation(), pa, 0.5)) continue;
+    if (!near(v.body.translation(), pv, 0.5)) continue;
     const load = bucketTotal(v);
     const held = Object.entries(v.bucket).filter(([, n]) => n >= 0.1).map(([m, n]) => `${n.toFixed(1)} ${MATERIALS[Number(m)].name}`);
     return {
@@ -85,15 +86,10 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       lines: [`Integrity ${pct(s.hp)} · ${game.platesMade} plates made so far`],
       progress: {
         value: f,
-        label: s.crafting ? `${recipe.name}… ${Math.max(0, recipe.time - s.smeltTimer).toFixed(1)}s left` : next >= 0 ? 'Loading ore' : 'Idle: waiting for ore',
+        label: s.crafting ? `${recipe.name}… ${Math.max(0, (recipe.time - s.smeltTimer) / game.smeltBoost).toFixed(1)}s left` : next >= 0 ? 'Loading ore' : 'Idle: waiting for ore',
       },
       recipe: { input: recipe.input as Record<string, number>, output: recipe.output as Record<string, number>, seconds: recipe.time },
     };
-  }
-  const pc = at(Z_CRITTER);
-  for (const c of game.critters) {
-    if (!near({ x: c.x, y: c.y + 0.1 }, pc, 0.2)) continue;
-    return { kind: 'critter', title: c.name, lines: [c.dead ? 'Expired' : c.happy ? 'Thriving' : `Unhappy: ${c.complaint}`, `Health ${pct(Math.max(0, c.health))}`, 'Cave critter'] };
   }
 
   const d = game.layout.depot, ph = at(Z_HUB);

@@ -7,7 +7,17 @@ export const CELLS = W * H;
 /** World units per cell. */
 export const CELL = 0.25;
 /** Depth of the playable diorama slice (world units, along -Z). */
-export const DEPTH = 1.25;
+export const DEPTH = 2;
+/**
+ * The bay along the back wall where the buildings hang and the drones fly. Buildings are modelled
+ * in bay coordinates (as if the slice were BAY deep) and pushed back by BAY_Z, which leaves a lane
+ * in front of them, from the cutaway face back to BAY_Z, for the vehicles to drive along.
+ */
+export const BAY = 1.25;
+export const BAY_Z = BAY - DEPTH;
+/** World depths: where drones fly and machines stand, and the middle of the vehicles' lane. */
+export const Z_ACTORS = BAY_Z - BAY * 0.45;
+export const Z_LANE = -0.4;
 /**
  * Streaming chunk size in cells. Chunks are generated, simulated, meshed, given colliders, saved
  * and reloaded as units; only chunks near the camera, the base and the drones are active.

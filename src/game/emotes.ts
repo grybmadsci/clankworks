@@ -7,7 +7,6 @@ export const EMOTES = {
   oxygenNotIncluded: { text: 'Oxygen Not Included!', mood: 0 },
   forCarl: { text: 'For Carl!', mood: -0.3 },
   tantrum: { text: 'Tantrum Protocol Initiated!', mood: -1 },
-  stressNominal: { text: 'Stress Level: Nominal-ish!', mood: 0.2 },
 } as const;
 
 export type EmoteId = keyof typeof EMOTES;

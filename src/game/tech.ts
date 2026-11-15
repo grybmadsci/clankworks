@@ -11,28 +11,46 @@ export const RECIPES: Recipe[] = [
   { id: 'titanium', name: 'Titanium bars', input: { tiOre: 1 }, output: { tiBars: 1 }, time: 6 },
 ];
 
-/** One research project. `requires` is the project before it in its branch. */
-export interface Tech { id: string; branch: string; name: string; effect: string; cost: Cost; requires?: string }
+/**
+ * One research project. It can be started once every project in `requires` is done. `col` is its
+ * column in the tree panel; its row is its tier, one below its deepest prerequisite.
+ */
+export interface Tech { id: string; branch: string; name: string; effect: string; cost: Cost; requires?: string[]; col: number }
 
 /**
- * The tech tree: four short branches. Each starts with a copper-plate project and continues with
- * one that needs metal from further afield, so research pulls the player outward.
+ * The tech tree: four trunks (drones, the base, engineering, vehicles), each rooted in a copper-
+ * plate project and branching into ones that need metal from further afield, so research pulls
+ * the player outward. A few capstones need projects from two branches.
  */
 export const TECHS: Tech[] = [
-  { id: 'pads3', branch: 'Fleet', name: 'Third landing pad', effect: '+1 drone capacity at the base (3)', cost: { plates: 6 } },
-  { id: 'pads4', branch: 'Fleet', name: 'Fourth landing pad', effect: '+1 drone capacity at the base (4)', cost: { ironBars: 5 }, requires: 'pads3' },
-  { id: 'laser1', branch: 'Lasers', name: 'Focused lasers', effect: 'Drones mine 50% faster', cost: { plates: 8 } },
-  { id: 'laser2', branch: 'Lasers', name: 'Arc lasers', effect: 'Mine twice as fast, and cut titanium ore', cost: { ironBars: 6 }, requires: 'laser1' },
-  { id: 'rotor1', branch: 'Rotors', name: 'Tuned rotors', effect: 'Drones fly 25% faster', cost: { plates: 6 } },
-  { id: 'rotor2', branch: 'Rotors', name: 'Titanium rotors', effect: 'Drones fly 50% faster', cost: { tiBars: 4 }, requires: 'rotor1' },
-  { id: 'cell1', branch: 'Batteries', name: 'Bigger cells', effect: 'Drone batteries last 50% longer', cost: { plates: 6 } },
-  { id: 'cell2', branch: 'Batteries', name: 'Iron-core cells', effect: 'Drone batteries last twice as long', cost: { ironBars: 5 }, requires: 'cell1' },
-  { id: 'girder1', branch: 'Girders', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 } },
-  { id: 'girder2', branch: 'Girders', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: 'girder1' },
-  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 } },
-  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: 'bucket1' },
-  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut (2 scrap each)', cost: { ironBars: 8 }, requires: 'bucket2' },
+  // Drones: lasers at the root; rotors and cells branch off it, and the titanium rotors need both.
+  { id: 'laser1', branch: 'Drones', name: 'Focused lasers', effect: 'Drones mine 50% faster', cost: { plates: 8 }, col: 1 },
+  { id: 'laser2', branch: 'Drones', name: 'Arc lasers', effect: 'Drones mine twice as fast, and can cut titanium ore', cost: { ironBars: 6 }, requires: ['laser1'], col: 0 },
+  { id: 'rotor1', branch: 'Drones', name: 'Tuned rotors', effect: 'Drones fly 25% faster', cost: { plates: 6 }, requires: ['laser1'], col: 1 },
+  { id: 'cell1', branch: 'Drones', name: 'Bigger cells', effect: 'Drone batteries last 50% longer', cost: { plates: 6 }, requires: ['laser1'], col: 2 },
+  { id: 'cargo', branch: 'Drones', name: 'Cargo pods', effect: 'Drones carry 50% more per trip (9)', cost: { plates: 6, ironBars: 2 }, requires: ['rotor1'], col: 0 },
+  { id: 'cell2', branch: 'Drones', name: 'Iron-core cells', effect: 'Drone batteries last twice as long', cost: { ironBars: 5 }, requires: ['cell1'], col: 2 },
+  { id: 'rotor2', branch: 'Drones', name: 'Titanium rotors', effect: 'Drones fly 50% faster', cost: { tiBars: 4 }, requires: ['rotor1', 'cell2'], col: 1 },
+  // The base: landing pads, and the smelter's bellows.
+  { id: 'pads3', branch: 'Base', name: 'Third landing pad', effect: '+1 drone capacity at the base (3)', cost: { plates: 6 }, col: 3.5 },
+  { id: 'pads4', branch: 'Base', name: 'Fourth landing pad', effect: '+1 drone capacity at the base (4)', cost: { ironBars: 5 }, requires: ['pads3'], col: 3 },
+  { id: 'bellows', branch: 'Base', name: 'Steam bellows', effect: 'Smelters work 50% faster', cost: { plates: 6 }, requires: ['pads3'], col: 4 },
+  // Engineering: girders, and cheaper struts.
+  { id: 'girder1', branch: 'Engineering', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 }, col: 5.5 },
+  { id: 'girder2', branch: 'Engineering', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: ['girder1'], col: 5 },
+  { id: 'pressed', branch: 'Engineering', name: 'Pressed struts', effect: 'Struts take 1 scrap instead of 2', cost: { plates: 6 }, requires: ['girder1'], col: 6 },
+  // Vehicles: the bucket and the drill, and a strut arm that needs the pressed struts.
+  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 }, col: 7.5 },
+  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], col: 7 },
+  { id: 'drill1', branch: 'Vehicles', name: 'Hardened bit', effect: 'Vehicles drill 50% faster', cost: { ironBars: 4 }, requires: ['bucket1'], col: 8 },
+  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut', cost: { ironBars: 8 }, requires: ['bucket2', 'pressed'], col: 7 },
+  { id: 'drill2', branch: 'Vehicles', name: 'Titanium tricone', effect: 'Vehicles drill twice as fast', cost: { tiBars: 4 }, requires: ['drill1'], col: 8 },
 ];
+
+/** A project's tier in the tree: 0 for a root, else one below its deepest prerequisite. */
+export function techTier(t: Tech): number {
+  return t.requires?.length ? 1 + Math.max(...t.requires.map((id) => techTier(TECHS.find((o) => o.id === id)!))) : 0;
+}
 
 /** An outpost: a satellite base with two landing pads and its own dig range. */
 export const OUTPOST = {
