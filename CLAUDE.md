@@ -57,7 +57,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   (`smoke-*.png`, `check-*.png`) aren't committed.
 
 ## Conventions
-- Commit straight to main (no branches); don't push unless asked.
+- Work and commit on the `modular_vehicles` branch until told otherwise (not main, no other
+  branches); don't push unless asked.
 - Before any push: check this file against the codebase (what changed since `origin/main`) and
   commit any updates first. A hook (`.claude/hooks/claude-md-before-push.mjs`) blocks `git push`
   until the check is recorded for the current HEAD; its message gives the steps.
