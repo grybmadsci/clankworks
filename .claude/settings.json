@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/claude-md-before-push.mjs\"",
+            "timeout": 15,
+            "statusMessage": "Checking CLAUDE.md before push"
+          }
+        ]
+      }
+    ]
+  }
+}
