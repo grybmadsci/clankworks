@@ -572,16 +572,32 @@ try {
   await hover(base.x + 3.5, base.y + 1.2, 0);
   await shot('8-dig-cursor');
 
-  // Square brush paints more of a square than the round one does.
-  const brush = await page.evaluate(() => {
+  // Level digs down to the lowest open cell in the brush where it was first clicked, and no lower,
+  // however far the drag then wanders.
+  const level = await page.evaluate(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
-    const count = () => t.digMark.reduce((n, v) => n + (v & 1), 0);
-    const paint = (sq, x) => { g.brushSquare = sq; const n0 = count(); g.designate(x, d.y - 3, 0.7, true); const n = count() - n0; g.designate(x, d.y - 3, 0.9, false); return n; };
-    const out = { round: paint(false, d.x - 1.5), square: paint(true, d.x + 1.5) };
-    g.brushSquare = false;
-    return out;
+    const marks = () => new Set([...g.marked]);
+    // A two-cell bump on the cavern floor: Level clicked on it takes it down to the floor beside it.
+    const x = d.x + 3.5, bi = Math.floor(x / 0.25), bump = [];
+    let fj = Math.round(d.y / 0.25) - 4;
+    while (!t.isOpen(bi, fj) || !t.isOpen(bi - 1, fj)) fj++;
+    const floorRow = g.levelRow(x, fj * 0.25 + 0.3), y = fj * 0.25 + 0.3;
+    for (let i = bi - 1; i <= bi; i++) for (let j = fj; j < fj + 2; j++) { if (t.stamp(i, j, 1)) bump.push(j * 512 + i); }
+    t.markDirty(bi - 1, fj, bi, fj + 1);
+    const before = marks();
+    const row = g.levelRow(x, y);
+    g.tool = 'level';
+    g.useTool(x, y, false); g.useTool(x + 0.3, y - 0.5, true);
+    const locked = g.levelLock;
+    g.toolUp(x + 0.3);
+    const added = [...marks()].filter((k) => !before.has(k));
+    for (const k of added) g.designate(((k % 512) + 0.5) * 0.25, (Math.floor(k / 512) + 0.5) * 0.25, 0.1, false);
+    g.tool = 'select';
+    t.clearCells(bump);
+    return { bump: bump.length, row, floorRow, locked, lockAfter: g.levelLock, added: added.length, below: added.filter((k) => Math.floor(k / 512) < row).length, open: t.isOpen(Math.floor(x / 0.25), row) };
   });
-  check(brush.square > brush.round, `square brush covers a square (${brush.square} cells vs ${brush.round} round)`);
+  check(level.row === level.floorRow && level.locked === level.row && level.lockAfter === null && level.added >= level.bump && level.bump > 0 && level.below === 0,
+    `Level digs no lower than the lowest ground in its brush (row ${level.row}, floor ${level.floorRow}; ${level.below} of ${level.added} orders below it)`);
 
   // Resource icons in the top bar, and cost cards on priced buttons.
   const resIcons = await page.evaluate(() => document.querySelectorAll('.topbar .res svg').length);

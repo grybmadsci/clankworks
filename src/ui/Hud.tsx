@@ -14,6 +14,7 @@ const ORDERS: ToolDef[] = [
   { id: 'select', key: 'RMB', label: 'Select', hint: 'Plain cursor: right-click anywhere to get back to it. Esc opens the menu' },
   { id: 'info', key: 'I', label: 'Info', hint: 'Hover anything in the world to see what it is' },
   { id: 'dig', key: '1', label: 'Dig', hint: 'Paint rock for the drones to mine, inside the dashed range ring. Amber hatching: drones can reach it. Red: no access yet' },
+  { id: 'level', key: 'L', label: 'Level', hint: 'Dig everything in the brush down to the lowest ground under it when you click: drag to carve a level floor at that height' },
   { id: 'cancel', key: '2', label: 'Cancel', hint: 'Erase dig designations' },
   { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down a strut (1 scrap back) or a girder (half its plates back), or scrap a vehicle for its full cost; its bucket spills onto the ground' },
 ];
@@ -21,7 +22,7 @@ const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
   { id: 'smelter', key: '4', label: 'Smelter', hint: 'Turns ore into plates (8 scrap). Shows a hologram where it would go' },
-  { id: 'depot', key: '7', label: 'Depot', hint: 'A vehicle depot: builds one mining vehicle at a time, which unloads its bucket here. One per base, within its dig range, on flat ground' },
+  { id: 'depot', key: '7', label: 'Depot', hint: 'A vehicle depot: builds one mining vehicle at a time, which unloads its bucket here. One per base, within its dig range. Its platform ramps down to the ground at each end, or is fenced off where there is none within 0.5m' },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
 ];
 const TOOLS = [...ORDERS, ...BUILDINGS];
@@ -70,7 +71,6 @@ export function Hud({ game }: { game: Game }) {
       // Space toggles the drill while driving; keep it from pressing the focused button.
       if (game.driving && e.key === ' ') e.preventDefault();
       if (e.key === 'r') setTech(!techRef.current);
-      if (e.key === 'q') game.brushSquare = !game.brushSquare;
       if (e.key === 't') game.overlay = ((game.overlay + 1) % LAYERS.length) as Overlay;
       force((n) => n + 1);
     };
@@ -102,18 +102,6 @@ export function Hud({ game }: { game: Game }) {
         </div>
       ) : (
         <nav className="tools">
-          {(game.tool === 'dig' || game.tool === 'cancel') && (
-            <div className="brush">
-              <span>Brush</span>
-              {[false, true].map((sq) => (
-                <button key={String(sq)} className={game.brushSquare === sq ? 'active' : ''} data-tip={sq ? 'Square brush: paint neat rooms and straight tunnels' : 'Round brush'}
-                  onClick={() => { game.brushSquare = sq; force((n) => n + 1); }}>
-                  <Icon name={sq ? 'square' : 'circle'} size={14} />{sq ? 'Square' : 'Round'}
-                </button>
-              ))}
-              <kbd>Q</kbd>
-            </div>
-          )}
           <ToolGroup title="Orders">
             {ORDERS.map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
           </ToolGroup>

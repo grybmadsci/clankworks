@@ -5,12 +5,12 @@ import * as TSL from 'three/tsl';
 import { float, mix, pass, screenUV, vec4 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
-import { CELL, H, SKY_ROWS, W } from '../config';
+import { CELL, DEPTH, H, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
 import { unlockAudio } from '../game/audio';
-import type { Game } from '../game/Game';
-import { DepotBody, Entities, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
-import { gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
+import { BRUSH, type Game } from '../game/Game';
+import { DepotBody, type DepotGround, Entities, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
+import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 
@@ -210,66 +210,88 @@ function CameraRig({ game }: { game: Game }) {
 }
 
 /**
- * What the active tool will touch. Dig and Cancel show their brush as a disc hatched like the
- * dig orders themselves (amber to dig, red to erase or when out of the drones' range), other
- * placement tools a small ring; the plain cursor, Strut and Smelter (which have holograms) none.
+ * What the active tool will touch. Dig, Level and Cancel act on whole cells through the full depth,
+ * so their brush is drawn as a cylinder through the cave (rings front and back, ribbed sides) and
+ * the rock it would dig is hatched where it is (see `brush` in materials). Level cuts the cylinder
+ * off at the floor it will leave, drawn as a plane. Amber to dig, red to erase or when out of the
+ * drones' range. Scrap gets a small ring; the plain cursor and the hologram tools none.
  */
 function Cursor({ game }: { game: Game }) {
-  const ring = useRef<THREE.Mesh>(null!);
-  const ringMat = useRef<THREE.MeshBasicMaterial>(null!);
-  const { disc, square, tint } = useMemo(() => {
-    const { abs, color, fract, fwidth, positionWorld, smoothstep, uniform } = TSL as any;
+  const { cage, ring, floorPlate, tint } = useMemo(() => {
+    const { abs, color, fract, fwidth, positionWorld, smoothstep, step, uniform, uv } = TSL as any;
     const tint = uniform(color('#ffbe2e'));
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
-    const u = positionWorld.x.add(positionWorld.y).mul(11);
-    const hatch = smoothstep(float(0.35).sub(fwidth(u)), fwidth(u).add(0.35), abs(fract(u).sub(0.5)));
-    m.colorNode = tint;
-    m.opacityNode = hatch.mul(0.55).add(0.12);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), m);
-    disc.renderOrder = 19;
-    // Square brush: a 4-sided circle turned 45° is a square with half-side 1/√2, so scale by √2.
-    const square = new THREE.Mesh(new THREE.CircleGeometry(Math.SQRT2, 4, Math.PI / 4), m);
-    square.renderOrder = 19;
-    return { disc, square, tint };
+    const node = (opacity: any) => {
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      m.colorNode = tint;
+      // Nothing below the Level tool's floor (brush.floor is far below otherwise).
+      m.opacityNode = opacity.mul(step(brush.floor, positionWorld.y));
+      return m;
+    };
+    const cage = new THREE.Group();
+    // The sides: faint, with ribs along the depth, fading towards the back.
+    const ribs = smoothstep(0.88, 0.95, abs(fract(uv().x.mul(24)).sub(0.5)).mul(2));
+    const side = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, DEPTH, 64, 1, true).rotateX(Math.PI / 2).translate(0, 0, -DEPTH / 2),
+      node(ribs.mul(0.4).add(0.05).mul(uv().y.mul(0.6).add(0.4))));
+    const rim = (z: number, opacity: number) => {
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64), node(TSL.float(opacity)));
+      m.position.z = z;
+      return m;
+    };
+    cage.add(side, rim(0.08, 0.85), rim(-DEPTH + 0.02, 0.4));
+    cage.children.forEach((c) => { c.renderOrder = 19; });
+    // Level's floor: a hatched plate across the cylinder at the cut, with a bright front edge.
+    const u = positionWorld.x.add(positionWorld.z).mul(9);
+    const hatch = smoothstep(TSL.float(0.35).sub(fwidth(u)), fwidth(u).add(0.35), abs(fract(u).sub(0.5)));
+    const plate = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    plate.colorNode = tint;
+    plate.opacityNode = hatch.mul(0.3).add(0.08).add(step(-0.03, positionWorld.z).mul(0.6));
+    const floorPlate = new THREE.Mesh(new THREE.PlaneGeometry(1, DEPTH + 0.1).rotateX(-Math.PI / 2).translate(0, 0, -DEPTH / 2 + 0.05), plate);
+    floorPlate.renderOrder = 19;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 40), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthTest: false }));
+    ring.renderOrder = 20;
+    return { cage, ring, floorPlate, tint };
   }, []);
-  const squareRing = useRef<THREE.Mesh>(null!);
+  useEffect(() => () => { brush.mode.value = 0; }, []);
   useFrame(() => {
     const c = view.cursor;
-    const brush = game.tool === 'dig' || game.tool === 'cancel';
-    const marker = game.tool === 'scrap';
-    const sq = brush && game.brushSquare;
-    ring.current.visible = !!c && (brush || marker) && !sq;
-    squareRing.current.visible = !!c && sq;
-    disc.visible = !!c && brush && !sq;
-    square.visible = !!c && sq;
+    const tool = game.tool;
+    const isBrush = !!c && (tool === 'dig' || tool === 'level' || tool === 'cancel');
+    cage.visible = isBrush;
+    ring.visible = !!c && tool === 'scrap';
+    floorPlate.visible = false;
+    brush.mode.value = isBrush ? (tool === 'cancel' ? 2 : 1) : 0;
+    brush.floor.value = -1e6;
     if (!c) return;
-    const r = game.tool === 'dig' ? 0.7 : game.tool === 'cancel' ? 0.9 : 0.25;
-    const bad = game.tool === 'cancel' || (game.tool === 'dig' && !game.inDigRange(c.x, c.y));
-    const col = bad ? '#ff5544' : '#ffd23f';
-    ring.current.position.set(c.x, c.y, 0.08);
-    ring.current.scale.setScalar(r);
-    ringMat.current.color.set(col);
-    disc.position.set(c.x, c.y, 0.07);
-    disc.scale.setScalar(r * 0.95);
-    square.position.set(c.x, c.y, 0.07);
-    square.scale.setScalar(r * 0.95);
-    squareRing.current.position.set(c.x, c.y, 0.08);
-    squareRing.current.scale.setScalar(r);
-    (squareRing.current.material as THREE.MeshBasicMaterial).color.set(col);
+    const bad = tool === 'cancel' || (tool !== 'scrap' && !game.inDigRange(c.x, c.y));
     tint.value.set(bad ? '#ff5544' : '#ffbe2e');
+    brush.tint.value.copy(tint.value);
+    (ring.material as THREE.MeshBasicMaterial).color.set(bad ? '#ff5544' : '#ffd23f');
+    ring.position.set(c.x, c.y, 0.08);
+    ring.scale.setScalar(0.25);
+    if (!isBrush) return;
+    // Game.designate takes the cells whose centres are within the brush radius; with the rock's
+    // surface drawn between cell centres, what's left is a hole about half a cell wider.
+    const r = (tool === 'cancel' ? BRUSH.cancel : BRUSH.dig) + CELL / 2;
+    cage.position.set(c.x, c.y, 0);
+    cage.scale.set(r, r, 1);
+    brush.center.value.set(c.x, c.y);
+    brush.radius.value = r;
+    if (tool === 'level') {
+      const y = (game.levelLock ?? game.levelRow(c.x, c.y)) * CELL;
+      brush.floor.value = y;
+      const dy = y - c.y;
+      if (Math.abs(dy) < r) {
+        floorPlate.visible = true;
+        floorPlate.position.set(c.x, y, 0);
+        floorPlate.scale.set(2 * Math.sqrt(r * r - dy * dy), 1, 1);
+      }
+    }
   });
   return (
     <>
-      <primitive object={disc} />
-      <primitive object={square} />
-      <mesh ref={squareRing} renderOrder={20}>
-        <ringGeometry args={[Math.SQRT2 * 0.95, Math.SQRT2, 4, 1, Math.PI / 4]} />
-        <meshBasicMaterial transparent opacity={0.85} depthTest={false} />
-      </mesh>
-      <mesh ref={ring} renderOrder={20}>
-        <ringGeometry args={[0.92, 1, 40]} />
-        <meshBasicMaterial ref={ringMat} transparent opacity={0.85} depthTest={false} />
-      </mesh>
+      <primitive object={cage} />
+      <primitive object={floorPlate} />
+      <primitive object={ring} />
     </>
   );
 }
@@ -336,6 +358,9 @@ function OutpostHologram({ game }: { game: Game }) {
 function DepotHologram({ game }: { game: Game }) {
   const group = useRef<THREE.Group>(null!);
   const { material, tint } = useMemo(hologramMaterial, []);
+  // The ramps and fences follow the ground the site probed, so re-render when that changes.
+  const [ground, setGround] = useState<DepotGround>({ foot: 0, sides: [null, null] });
+  const key = useRef('');
   useFrame(() => {
     const c = view.cursor;
     const show = game.tool === 'depot' && !!c;
@@ -344,8 +369,11 @@ function DepotHologram({ game }: { game: Game }) {
     const site = game.depotSite(c.x, c.y);
     group.current.position.set(site.x, site.y, 0);
     tint.value.set(site.error ? '#ff4a3a' : '#5fe3ff');
+    const next = { foot: site.foot - site.y, sides: site.sides.map((r) => r && { run: r.run, y: r.y - site.y }) };
+    const k = JSON.stringify(next);
+    if (k !== key.current) { key.current = k; setGround(next); }
   });
-  return <group ref={group} visible={false} renderOrder={15}><DepotBody material={material} /></group>;
+  return <group ref={group} visible={false} renderOrder={15}><DepotBody material={material} ground={ground} /></group>;
 }
 
 /**
@@ -425,7 +453,7 @@ function DigRing({ game, x, y }: { game: Game; x: number; y: number }) {
     mesh.renderOrder = 19;
     return { mesh, opacity };
   }, [game, x, y]);
-  useFrame(() => { opacity.value = game.tool === 'dig' || game.tool === 'cancel' || game.tool === 'outpost' || game.tool === 'depot' ? 0.75 : 0.18; });
+  useFrame(() => { opacity.value = game.tool === 'dig' || game.tool === 'level' || game.tool === 'cancel' || game.tool === 'outpost' || game.tool === 'depot' ? 0.75 : 0.18; });
   return <primitive object={mesh} />;
 }
 

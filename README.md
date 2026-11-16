@@ -75,16 +75,20 @@ are hung off the cavern's back wall rather than standing on the floor: a riveted
 the rock carries the smelter's hearth deck on gussets (its chimney strapped back to the plate),
 the depot's roof on tie rods, and an outpost's pad deck and the bracket shelf its tank stands on.
 New building models use the same `WallMount` (`src/render/mount.tsx`). The depot's floor is a
-platform 15cm up with a ramp down each side (real colliders, so vehicles drive up onto it), so it
-needs 3m of level floor.
+platform 15cm up on the highest ground under it, with a foundation down to the lowest (the ground
+under it may vary by up to 50cm). Each end probes for ground within 50cm up or down: where there is
+some, a ramp up to 1m long runs to it, ending wherever it would otherwise have to climb most steeply
+so no rock pokes through; where there isn't (a drop, a wall, no headroom), the end is fenced off.
+Ramps and fences are real colliders, so vehicles drive up onto the platform and can't fall off it.
+It needs a ramp on at least one end.
 
 The slice is 2m deep (`DEPTH` in `src/config.ts`). Buildings and drones keep to a bay along the
 back wall (`BAY`, 1.25m), modelled as if the slice were that deep and pushed back by `BAY_Z`, so
 the front 0.75m is a lane where vehicles drive past in front of the base and other buildings. The
 depot alone runs the full depth, so a vehicle parks inside it.
 
-**Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, on
-flat ground) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
+**Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, with
+ground to ramp down to on at least one end) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
 tricone drill turning at about 50 rpm on a boom) at a time (8 plates, `V`). You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
 about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` dumps the bucket behind it, `P` calls drones
@@ -163,7 +167,8 @@ The toolbar has three sections:
 | Orders | Right-click Select | The default plain cursor: a right-click (without dragging) returns to it from any tool, and gets out of a vehicle |
 | Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level) from anywhere and pauses the game; `Esc` again backs out |
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
-| Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). The brush shows as a hatched disc or square: amber to dig, red to erase or when out of range, with a pickaxe or eraser cursor. `Q` (or the Brush toggle above the toolbar) switches between a round and a square brush |
+| Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
+| Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
 | Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost, spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Smelter | Ore → plates or bars (8 scrap): one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe. It needs flat, level ground and can't overlap the base, a strut or another building. A hologram previews where it will stand: cyan if it fits, red if not |

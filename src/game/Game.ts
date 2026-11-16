@@ -16,7 +16,10 @@ import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
 import { DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 
-export type Tool = 'select' | 'info' | 'dig' | 'cancel' | 'strut' | 'girder' | 'smelter' | 'depot' | 'outpost' | 'scrap';
+/** Brush radii (m) of the Dig and Level tools, and of Cancel. */
+export const BRUSH = { dig: 0.7, cancel: 0.9 };
+
+export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'smelter' | 'depot' | 'outpost' | 'scrap';
 export type Overlay = 0 | 1 | 2 | 3 | 4;
 type Vec = { x: number; y: number };
 
@@ -135,7 +138,14 @@ export interface Smelter { id: number; x: number; y: number; hp: number; smeltTi
 export interface Girder { id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider }
 
 /** A vehicle depot, belonging to the base it was built at. It keeps one vehicle at a time. */
-export interface Depot { id: number; baseId: string; x: number; y: number; colliders: RAPIER.Collider[] }
+export interface Depot { id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[] }
+/** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
+export type DepotSide = { run: number; y: number } | null;
+/**
+ * Where a depot would stand (see Game.depotSite): its platform's base at (x, y), its foundation
+ * down to `foot`, and its left and right ramps.
+ */
+export interface DepotSite { x: number; y: number; foot: number; sides: DepotSide[]; baseId?: string; error?: string }
 
 /**
  * A wheeled mining vehicle the player drives: a drill on an arm at the front, a bucket at the back
@@ -365,8 +375,8 @@ export class Game {
   shake = 0;
   /** 'select' is a plain cursor, 'info' describes what it hovers; the others act on click. */
   tool: Tool = 'select';
-  /** Dig and Cancel paint with a square brush instead of a round one. */
-  brushSquare = false;
+  /** The Level tool's floor row, fixed when the mouse goes down (see levelRow); null when not painting. */
+  levelLock: number | null = null;
   /** 0 normal, 1 heat, 2 oxygen, 3 structural integrity, 4 materials. */
   overlay: Overlay = 0;
   /** Materials the material layer shows, one bit per material id (all solids by default). */
@@ -894,8 +904,12 @@ export class Game {
     if (this.intro.phase !== 'done') return;
     switch (this.tool) {
       case 'select': if (!drag) this.selectAt(x, y); break;
-      case 'dig': this.designate(x, y, 0.7, true); break;
-      case 'cancel': this.designate(x, y, 0.9, false); break;
+      case 'dig': this.designate(x, y, BRUSH.dig, true); break;
+      case 'level':
+        if (!drag || this.levelLock === null) this.levelLock = this.levelRow(x, y);
+        this.designate(x, y, BRUSH.dig, true, this.levelLock);
+        break;
+      case 'cancel': this.designate(x, y, BRUSH.cancel, false); break;
       case 'strut': if (!drag) this.placeStrut(x, y); break;
       case 'girder':
         if (!drag) this.girderDrag = { x0: x, y0: y, x1: x };
@@ -919,6 +933,7 @@ export class Game {
 
   /** The mouse button came up: a dragged-out girder is built. */
   toolUp(x?: number) {
+    this.levelLock = null;
     const drag = this.girderDrag;
     this.girderDrag = null;
     if (!drag || this.tool !== 'girder') return;
@@ -1036,14 +1051,26 @@ export class Game {
     chirp(1, 4);
   }
 
-  designate(x: number, y: number, radius: number, on: boolean) {
+  /**
+   * The Level tool's floor for a click at (x, y): the lowest open row inside the brush, so it digs
+   * everything above the lowest ground there down to that level. Solid all through: the click's row.
+   */
+  levelRow(x: number, y: number) {
+    const r = BRUSH.dig / CELL, ci = x / CELL - 0.5, cj = y / CELL - 0.5;
+    for (let j = Math.ceil(cj - r); j <= cj + r; j++) for (let i = Math.ceil(ci - r); i <= ci + r; i++) {
+      if (Math.hypot(i - ci, j - cj) <= r && this.terrain.isOpen(i, j)) return j;
+    }
+    return toCell(y);
+  }
+
+  /** Mark (on) or clear dig orders in a round brush; `minRow` spares the rows below it (Level). */
+  designate(x: number, y: number, radius: number, on: boolean, minRow = -Infinity) {
     const r = radius / CELL;
     const ci = x / CELL - 0.5, cj = y / CELL - 0.5;
     const marks = this.terrain.digMark;
     let changed = false, outOfRange = false;
-    for (let j = Math.floor(cj - r); j <= cj + r; j++) for (let i = Math.floor(ci - r); i <= ci + r; i++) {
-      const outside = this.brushSquare ? Math.max(Math.abs(i - ci), Math.abs(j - cj)) > r : Math.hypot(i - ci, j - cj) > r;
-      if (!this.terrain.inBounds(i, j) || outside) continue;
+    for (let j = Math.max(Math.floor(cj - r), minRow); j <= cj + r; j++) for (let i = Math.floor(ci - r); i <= ci + r; i++) {
+      if (!this.terrain.inBounds(i, j) || Math.hypot(i - ci, j - cj) > r) continue;
       const k = cellIndex(i, j);
       if (on && (this.terrain.density[k] <= ISO || this.terrain.material[k] === Mat.Bedrock || marks[k] & DIG_BIT)) continue;
       if (on && !this.inDigRange(cellCenter(i), cellCenter(j))) { outOfRange = true; continue; }
@@ -1177,6 +1204,12 @@ export class Game {
   private footprint(i: number, j: number, di0: number, di1: number, rows: number): 'flat' | 'room' | 'built' | null {
     const t = this.terrain;
     for (let di = di0; di <= di1; di++) if (!t.isFloor(i + di, j - 1) || !t.isOpen(i + di, j)) return 'flat';
+    return this.room(i, j, di0, di1, rows);
+  }
+
+  /** Whether columns i+di0..i+di1 have `rows` of open, unbuilt space from row j up: null if so. */
+  private room(i: number, j: number, di0: number, di1: number, rows: number): 'room' | 'built' | null {
+    const t = this.terrain;
     for (let dj = 0; dj < rows; dj++) for (let di = di0; di <= di1; di++) {
       if (!t.isOpen(i + di, j + dj)) return 'room';
       const k = cellIndex(i + di, j + dj);
@@ -1289,43 +1322,101 @@ export class Game {
     return best;
   }
 
-  /** Where a vehicle depot would stand for a click at (x, y), and why it can't, if it can't. */
-  depotSite(x: number, y: number): { x: number; y: number; baseId?: string; error?: string } {
+  /**
+   * The ground in column i near row j: the first open row above rock or a girder, found by dropping
+   * down through open space or climbing up through rock, at most `reach` rows. Null if none.
+   */
+  private groundNear(i: number, j: number, reach: number) {
+    const t = this.terrain;
+    if (t.isClear(i, j)) {
+      for (let dj = 0; dj <= reach; dj++) {
+        if (!t.isClear(i, j - dj)) return null;
+        if (t.isFloor(i, j - dj - 1)) return j - dj;
+      }
+      return null;
+    }
+    for (let dj = 1; dj <= reach; dj++) if (t.isClear(i, j + dj)) return j + dj;
+    return null;
+  }
+
+  /**
+   * Where a vehicle depot would stand for a click at (x, y), and why it can't, if it can't. The
+   * platform sits on the highest ground under the shed, on a foundation down to the lowest
+   * (`foot`). `sides` is, left then right, the ramp down (or up) to the ground, or null where there
+   * is no ground within reach beside it, or no headroom, and it gets a fence instead.
+   */
+  depotSite(x: number, y: number): DepotSite {
     const t = this.terrain;
     const i = toCell(x);
     let j = toCell(y);
-    if (!t.isClear(i, j)) return { x, y, error: 'Vehicle depots must be placed in open space.' };
+    const sides: DepotSide[] = [null, null];
+    if (!t.isClear(i, j)) return { x, y, foot: y, sides, error: 'Vehicle depots must be placed in open space.' };
     while (j > 0 && t.isClear(i, j - 1)) j--;
-    const site = { x: i * CELL, y: j * CELL };
+    const reach = Math.round(DEPOT.reach / CELL);
+    const shed = { x: i * CELL, y: j * CELL, foot: j * CELL, sides };
     // Whether it may go here at all comes first: no use fitting it where it can't be built.
-    const base = this.baseFor(site.x, site.y);
-    if (!base) return { ...site, error: `Vehicle depots must be built within a base's dig range (${DIG_RADIUS}m).` };
-    if (this.depots.some((d) => d.baseId === base.id)) return { ...site, baseId: base.id, error: 'This base already has a vehicle depot: one per base.' };
-    // The shed, then the ramps either side, which need level floor and a cell of headroom.
-    const ramp = Math.round(DEPOT.ramp / CELL);
-    const ground = this.footprint(i, j, -3, 2, 5) ?? this.footprint(i, j, -3 - ramp, 2 + ramp, 1);
-    if (ground === 'flat') return { ...site, baseId: base.id, error: 'Vehicle depots need flat ground: the floor under it and its ramps must be level (3m).' };
-    if (ground === 'room') return { ...site, baseId: base.id, error: 'Not enough room for a vehicle depot (needs 1.5m × 1.25m).' };
-    if (ground === 'built') return { ...site, baseId: base.id, error: 'Something is already built there.' };
-    if (!this.canAfford(DEPOT.cost)) return { ...site, baseId: base.id, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
-    return { ...site, baseId: base.id };
+    const base = this.baseFor(shed.x, shed.y);
+    if (!base) return { ...shed, error: `Vehicle depots must be built within a base's dig range (${DIG_RADIUS}m).` };
+    if (this.depots.some((d) => d.baseId === base.id)) return { ...shed, baseId: base.id, error: 'This base already has a vehicle depot: one per base.' };
+    // The ground under each of the shed's columns, which may step up or down a little.
+    let top = -Infinity, low = Infinity;
+    for (let di = -3; di <= 2; di++) {
+      const g = this.groundNear(i + di, j, reach);
+      if (g === null) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
+      top = Math.max(top, g); low = Math.min(low, g);
+    }
+    if (top - low > reach) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
+    const site = { ...shed, y: top * CELL, foot: low * CELL, baseId: base.id };
+    const room = this.room(i, top, -3, 2, 5);
+    if (room === 'room') return { ...site, error: 'Not enough room for a vehicle depot (needs 1.5m × 1.25m).' };
+    if (room === 'built') return { ...site, error: 'Something is already built there.' };
+    // Probe for ground beside each end, column by column out to the ramp's full length. The ramp
+    // runs from the platform's edge to whichever of those it must climb to most steeply (or drop
+    // to least), so no ground pokes up through it; it also needs headroom all along.
+    const deckTop = site.y + DEPOT.deck;
+    [-1, 1].forEach((s, n) => {
+      const edge = s < 0 ? i - 3 : i + 3;
+      let best: { run: number; y: number } | null = null;
+      for (let d = 0; d < Math.round(DEPOT.ramp / CELL); d++) {
+        const g = this.groundNear(edge + s * d, top, reach);
+        if (g === null) break;
+        const run = (d + 1) * CELL;
+        if (!best || (g * CELL - deckTop) / run > (best.y - deckTop) / best.run) best = { run, y: g * CELL };
+      }
+      if (!best) return;
+      for (let d = 0; d * CELL < best.run; d++) {
+        const h = deckTop + (best.y - deckTop) * ((d + 0.5) * CELL / best.run);
+        if (this.room(edge + s * d, toCell(h + 0.05), 0, 0, 2)) return;
+      }
+      sides[n] = best;
+    });
+    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${DEPOT.reach}m up or down on at least one side to drive out onto.` };
+    if (!this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
+    return site;
   }
 
   placeDepot(atX: number, atY: number) {
     const site = this.depotSite(atX, atY);
     if (site.error || !site.baseId || !this.pay(DEPOT.cost)) return this.warn(site.error ?? 'A vehicle depot needs 6 scrap and 4 copper plates.', 'hints');
-    // A raised floor the vehicle drives up onto, with a ramp down each side.
-    const { x, y } = site, hw = DEPOT.width / 2, groupsT = groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE);
+    // A raised floor the vehicle drives up onto, on a foundation down to the ground, with a ramp
+    // down (or up) to the ground or a fence at each end.
+    const { x, y, foot, sides } = site, hw = DEPOT.width / 2, top = y + DEPOT.deck;
+    const groupsT = groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE);
     const solid = (desc: RAPIER.ColliderDesc) => this.physics.createCollider(desc.setFriction(0.9).setCollisionGroups(groupsT), this.terrainBody);
-    const colliders = [
-      solid(RAPIER.ColliderDesc.cuboid(hw, DEPOT.deck / 2).setTranslation(x, y + DEPOT.deck / 2)),
-      ...[-1, 1].map((s) => solid(RAPIER.ColliderDesc.triangle(
-        { x: x + s * hw, y }, { x: x + s * (hw + DEPOT.ramp), y }, { x: x + s * hw, y: y + DEPOT.deck },
-      )!)),
-    ];
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, colliders });
-    this.occupy(x - hw - DEPOT.ramp + 0.05, y, x + hw + DEPOT.ramp - 0.05, y + DEPOT.deck, 1);
-    this.occupy(x - hw + 0.05, y, x + hw - 0.05, y + DEPOT.deck + DEPOT.height, 1);
+    const bottom = foot - 0.1;
+    const colliders = [solid(RAPIER.ColliderDesc.cuboid(hw, (top - bottom) / 2).setTranslation(x, (top + bottom) / 2))];
+    [-1, 1].forEach((s, n) => {
+      const side = sides[n], ex = x + s * hw;
+      if (side === null) {
+        colliders.push(solid(RAPIER.ColliderDesc.cuboid(0.02, DEPOT.fence / 2).setTranslation(ex - s * 0.02, top + DEPOT.fence / 2)));
+        return;
+      }
+      const fx = ex + s * side.run, g = side.y, under = Math.min(g, foot) - 0.1;
+      colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
+      this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
+    });
+    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders });
+    this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
     this.info('Vehicle depot built. Press Vehicle (V) to build a mining vehicle there.');
   }

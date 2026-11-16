@@ -42,6 +42,14 @@ export const MATERIAL_KEY = [
   { id: 9, name: 'Titanium ore', color: '#f5f2a0' },
 ];
 const PASTELS = Array.from({ length: 10 }, (_, id) => new THREE.Color(MATERIAL_KEY.find((m) => m.id === id)?.color ?? '#000000'));
+/**
+ * The Dig, Level and Cancel brush under the cursor, which hatches the rock it would act on: within
+ * `radius` of `center` and above `floor`. `mode` 0 none, 1 dig, 2 cancel.
+ */
+export const brush = {
+  center: uniform(new THREE.Vector2()), radius: uniform(0), floor: uniform(-1e6),
+  mode: uniform(0, 'int'), tint: uniform(new THREE.Color()),
+};
 /** Game clock (seconds), which crack start times in digMark are measured against. */
 export const gameTime = uniform(0);
 const surfaceY = (H - SKY_ROWS - 2) * CELL;
@@ -154,6 +162,15 @@ export function terrainMaterial(gpu: GpuSim) {
   const ordered = mark.bitAnd(uint(DIG_BIT)).greaterThan(uint(0)).and(isWall.not());
   col = select(ordered, mix(col, orderTint, hatch.mul(0.6).add(0.12)), col);
 
+  // The brush: bolder hatching the other way, creeping along, on every surface it would dig
+  // (the cutaway and the cave walls through the depth), or on the orders Cancel would erase.
+  const inBrush = length(p.xy.sub(brush.center)).lessThanEqual(brush.radius).and(p.y.greaterThanEqual(brush.floor));
+  const target = select(brush.mode.equal(2), ordered, isWall.or(gpu.mat.ro().element(k).notEqual(uint(5))));
+  const bu = p.x.sub(p.y).add(p.z).mul(9).add(time.mul(0.8));
+  const bhatch = smoothstep(float(0.3).sub(fwidth(bu)), fwidth(bu).add(0.3), abs(bu.fract().sub(0.5)));
+  const brushed = select(brush.mode.greaterThan(0).and(inBrush).and(target), bhatch.mul(0.75).add(0.15), float(0));
+  col = mix(col, brush.tint, brushed.mul(0.6));
+
   // Rock about to cave in pales with dust, then splits along dark fractures that glow faintly.
   // Visible from the first second: a clear set of fractures and a dust pall that both grow.
   const pr = crackProgress(mark);
@@ -175,7 +192,9 @@ export function terrainMaterial(gpu: GpuSim) {
   m.emissiveNode = vec3(1.0, 0.3, 0.06).mul(smoothstep(160, 900, T).mul(2.2))
     .add(vec3(1.0, 0.32, 0.05).mul(crack.mul(pulse).mul(0.9)))
     .add(vec3(0.35, 0.04, 0).mul(pulse.mul(0.5)))
-    .mul(vis).add(fogHaze(p, vis));
+    .mul(vis).add(fogHaze(p, vis))
+    // Lit by the brush itself, so it reads in the dark (on walls only where they've been seen).
+    .add(brush.tint.mul(brushed.mul(0.45)).mul(select(isWall, vis, float(1))));
   return m;
 }
 

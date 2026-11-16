@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type Ref, useMemo, useRef, useState } from 'react';
+import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
 import { CELL, DEPTH, ISO, Z_ACTORS, Z_LANE } from '../config';
 import { enabled } from '../debug';
@@ -10,7 +10,7 @@ import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumT
 import { CHASSIS, TURN_TIME, bucketTotal, cargoTotal } from '../game/Game';
 import { DEPOT, OUTPOST, RECIPES } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
-import type { BaseSite, Bot, Debris, Depot, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
+import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base } from './Base';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
@@ -576,6 +576,7 @@ function Carl({ game }: { game: Game }) {
 const OUTPOST_MATS = {
   tank: rustMaterial('#4a4440', 0.45),
   frame: rustMaterial('#2c2724', 0.35),
+  iron: rustMaterial('#3a332e', 0.55),
   brass: COG,
 };
 
@@ -712,6 +713,7 @@ function GirderModel({ girder }: { girder: Girder }) {
 const DEPOT_MATS = {
   wall: rustMaterial('#5a4a3a', 0.5),
   frame: rustMaterial('#2c2724', 0.35),
+  iron: rustMaterial('#3a332e', 0.55),
   brass: COG,
   stripe: new THREE.MeshStandardMaterial({ color: '#d9a21a', roughness: 0.7 }),
   black: new THREE.MeshStandardMaterial({ color: '#141210', roughness: 0.8 }),
@@ -725,29 +727,49 @@ const DEPOT_MATS = {
  */
 /** The front face of the depot's platform and ramps (z). */
 const DEPOT_FRONT = -DEPTH / 2 + (DEPTH * 0.85) / 2;
-/** One of the depot's ramps in side view: a wedge from the platform's edge (x = 0) out and down to the floor. */
-const depotRamp = (() => {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(DEPOT.ramp, 0), new THREE.Vector2(0, DEPOT.deck)]), { depth: DEPTH * 0.85, bevelEnabled: false });
+/** A quad in side view (x, y pairs), extruded through the platform's depth. */
+function depotSlab(pts: number[]) {
+  const shape = new THREE.Shape(Array.from({ length: pts.length / 2 }, (_, n) => new THREE.Vector2(pts[n * 2], pts[n * 2 + 1])));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPTH * 0.85, bevelEnabled: false });
   g.translate(0, 0, DEPOT_FRONT - DEPTH * 0.85);
   return g;
-})();
+}
 
-export function DepotBody({ material, lamp }: { material?: THREE.Material; lamp?: Ref<THREE.MeshBasicMaterial> }) {
+/** A depot's ground, relative to its platform's base: the foundation's foot and each end's ramp (null: a fence). */
+export interface DepotGround { foot: number; sides: DepotSide[] }
+
+export function DepotBody({ material, lamp, ground }: { material?: THREE.Material; lamp?: Ref<THREE.MeshBasicMaterial>; ground: DepotGround }) {
   const m = (own: THREE.Material) => material ?? own;
-  const w = DEPOT.width, h = DEPOT.height, back = -DEPTH * 0.9;
+  const w = DEPOT.width, h = DEPOT.height, back = -DEPTH * 0.9, top = DEPOT.deck;
+  const { foot, sides } = ground;
+  // The platform's foundation down to the lowest ground under it, and a ramp wedge per open side
+  // from the platform's edge (x = 0, mirrored for the left) to the ground, sunk a little into it.
+  const slabs = useMemo(() => ({
+    foundation: depotSlab([-w / 2, foot - 0.1, w / 2, foot - 0.1, w / 2, 0, -w / 2, 0]),
+    ramps: sides.map((r) => r && depotSlab([0, top, r.run, r.y, r.run, Math.min(r.y, foot) - 0.1, 0, Math.min(r.y, foot) - 0.1])),
+  }), [w, top, foot, JSON.stringify(sides)]);
+  useEffect(() => () => { slabs.foundation.dispose(); slabs.ramps.forEach((r) => r?.dispose()); }, [slabs]);
   return (
     <>
       {/* The raised floor the vehicle parks on, with brass-edged ramps down to the cavern floor
           either side (the game gives them matching colliders) */}
       <mesh position={[0, DEPOT.deck / 2, -DEPTH / 2]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[w, DEPOT.deck, DEPTH * 0.85]} /></mesh>
-      {[-1, 1].map((sx) => (
-        <group key={sx} position={[sx * (w / 2), 0, 0]} scale={[sx, 1, 1]}>
-          <mesh geometry={depotRamp} material={m(DEPOT_MATS.frame)} />
-          <mesh position={[DEPOT.ramp / 2, DEPOT.deck / 2 + 0.004, DEPOT_FRONT + 0.004]} rotation={[0, 0, -Math.atan2(DEPOT.deck, DEPOT.ramp)]} material={m(DEPOT_MATS.brass)}>
-            <boxGeometry args={[Math.hypot(DEPOT.ramp, DEPOT.deck), 0.008, 0.008]} />
-          </mesh>
-        </group>
-      ))}
+      {foot < -0.01 && <mesh geometry={slabs.foundation} material={m(DEPOT_MATS.iron)} />}
+      {[-1, 1].map((sx, n) => {
+        const r = sides[n], ramp = slabs.ramps[n];
+        return (
+          <group key={sx} position={[sx * (w / 2), 0, 0]} scale={[sx, 1, 1]}>
+            {ramp && r ? (
+              <>
+                <mesh geometry={ramp} material={m(DEPOT_MATS.frame)} />
+                <mesh position={[r.run / 2, (top + r.y) / 2 + 0.004, DEPOT_FRONT + 0.004]} rotation={[0, 0, Math.atan2(r.y - top, r.run)]} material={m(DEPOT_MATS.brass)}>
+                  <boxGeometry args={[Math.hypot(r.run, r.y - top), 0.008, 0.008]} />
+                </mesh>
+              </>
+            ) : <DepotFence material={material} />}
+          </group>
+        );
+      })}
       {[-1, 1].map((sx) => <mesh key={`e${sx}`} position={[sx * (w / 2 - 0.01), DEPOT.deck, DEPOT_FRONT + 0.004]} material={m(DEPOT_MATS.stripe)}><boxGeometry args={[0.02, 0.012, 0.01]} /></mesh>)}
       <group position={[0, DEPOT.deck, 0]}>
       <mesh position={[0, h / 2, back]} material={m(DEPOT_MATS.wall)}><boxGeometry args={[w, h, 0.05]} /></mesh>
@@ -802,6 +824,35 @@ export function DepotBody({ material, lamp }: { material?: THREE.Material; lamp?
   );
 }
 
+/**
+ * The fence across a side of the platform with no ground to drive onto: posts through the depth
+ * with two rails, and a hazard-striped kerb along its foot. At the platform's edge (x = 0), inward.
+ */
+function DepotFence({ material }: { material?: THREE.Material }) {
+  const m = (own: THREE.Material) => material ?? own;
+  const zs = [DEPOT_FRONT - 0.04, -DEPTH / 2, DEPOT_FRONT - DEPTH * 0.85 + 0.04], len = DEPTH * 0.85 - 0.08;
+  return (
+    <group position={[-0.025, DEPOT.deck, 0]}>
+      {zs.map((z) => <mesh key={z} position={[0, DEPOT.fence / 2, z]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.03, DEPOT.fence, 0.03]} /></mesh>)}
+      {zs.map((z) => <mesh key={`c${z}`} position={[0, DEPOT.fence + 0.01, z]} material={m(DEPOT_MATS.brass)}><sphereGeometry args={[0.02, 8, 6]} /></mesh>)}
+      {[DEPOT.fence * 0.55, DEPOT.fence - 0.03].map((y) => (
+        <mesh key={y} position={[0, y, -DEPTH / 2]} material={m(DEPOT_MATS.brass)}><boxGeometry args={[0.018, 0.018, len]} /></mesh>
+      ))}
+      {Array.from({ length: 8 }, (_, n) => (
+        <mesh key={`k${n}`} position={[0, 0.03, DEPOT_FRONT - 0.04 - (n + 0.5) * (len / 8)]} material={m(n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe)}>
+          <boxGeometry args={[0.04, 0.06, len / 8]} />
+        </mesh>
+      ))}
+      {/* A striped board facing the camera, so the fence reads from the front */}
+      {Array.from({ length: 4 }, (_, n) => (
+        <mesh key={`b${n}`} position={[0, DEPOT.fence * 0.3 + (n - 1.5) * 0.04, DEPOT_FRONT - 0.01]} rotation={[0, 0, 0]} material={m(n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe)}>
+          <boxGeometry args={[0.05, 0.04, 0.012]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function DepotModel({ depot, game }: { depot: Depot; game: Game }) {
   const lamp = useRef<THREE.MeshBasicMaterial>(null!);
   useFrame(({ clock }) => {
@@ -811,7 +862,7 @@ function DepotModel({ depot, game }: { depot: Depot; game: Game }) {
   });
   return (
     <group position={[depot.x, depot.y, 0]}>
-      <DepotBody lamp={lamp} />
+      <DepotBody lamp={lamp} ground={{ foot: depot.foot - depot.y, sides: depot.sides.map((r) => r && { run: r.run, y: r.y - depot.y }) }} />
       <pointLight position={[0, DEPOT.deck + DEPOT.height - 0.2, -0.3]} color="#ffd9a8" distance={3.5} decay={1.5} intensity={1.2} />
     </group>
   );
