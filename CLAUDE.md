@@ -10,7 +10,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
   page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
   `src/worker/state.ts` builds `HudState`.
-- `src/game/Game.ts` (~2.7k lines): all game logic (tools, buildings, depot siting, vehicles,
+- `src/game/Game.ts` (~2.6k lines): all game logic (tools, buildings, depot siting, vehicles,
   drones, struts, collapses, tutorial). `src/game/defs.ts`: what the HUD shares with it (tools,
   costs, alerts, tutorial, material key), so the page never loads Game.ts. `tech.ts`: research
   tree and building constants (`DEPOT`, `GIRDER`, ...). `inspect.ts`: the Info tool's cards.
