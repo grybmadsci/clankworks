@@ -58,5 +58,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 
 ## Conventions
 - Commit straight to main (no branches); don't push unless asked.
+- Before any push: check this file against the codebase (what changed since `origin/main`) and
+  commit any updates first.
 - Comments explain why, in plain sentences, matching the surrounding density. Keep README.md's
   relevant section in step with behaviour changes.
