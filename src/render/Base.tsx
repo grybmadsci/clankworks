@@ -7,6 +7,7 @@ import { HUB, dockSlot } from '../game/base';
 import { DEPLOY_TIME, type Game } from '../game/Game';
 import { rustMaterial } from './materials';
 import { BaseModel } from './baseModel';
+import { PoolLight, type PooledLight } from './lightPool';
 
 // Bay coordinates: the base is drawn as if the slice were BAY deep and pushed back by BAY_Z (see config).
 const Z_HUB = -BAY * 0.62;
@@ -61,7 +62,7 @@ function grow(g: THREE.Object3D, f: number) {
 
 /** Gas lamp on a wall bracket; flickers and lights the cavern warmly once `power()` is up. */
 function Lantern({ x, z, h, power }: { x: number; z: number; h: number; power: () => number }) {
-  const light = useRef<THREE.PointLight>(null!);
+  const light = useRef<PooledLight>(null!);
   const flame = useRef<THREE.MeshBasicMaterial>(null!);
   const phase = useMemo(() => Math.random() * 10, []);
   const cap = useMemo(() => lathe([[0.001, 0.09], [0.05, 0.05], [0.075, 0.0]], 12), []);
@@ -84,7 +85,7 @@ function Lantern({ x, z, h, power }: { x: number; z: number; h: number; power: (
         </mesh>
       ))}
       <mesh position={[0, h + 0.17, 0]} geometry={cap} material={M.brass} />
-      <pointLight ref={light} position={[0, h + 0.1, 0.25]} color="#ffb46b" distance={7} decay={1.3} />
+      <PoolLight ref={light} position={[0, h + 0.1, 0.25]} color="#ffb46b" distance={7} decay={1.3} />
     </group>
   );
 }
@@ -313,7 +314,7 @@ export function Base({ game }: { game: Game }) {
         <Lantern x={-2.35} z={Z_ACTORS + 0.1} h={0.9} power={() => stage(1.4, 2.2)} />
         <Lantern x={2.62} z={Z_ACTORS + 0.1} h={1.05} power={() => stage(1.4, 2.2)} />
       </group>
-      <pointLight position={[0, 1.6, 0.8 - BAY_Z]} intensity={2} distance={6} color="#ffcf99" />
+      <PoolLight position={[0, 1.6, 0.8 - BAY_Z]} intensity={2} distance={6} color="#ffcf99" />
     </group>
   );
 }

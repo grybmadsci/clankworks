@@ -4,9 +4,9 @@ import * as THREE from 'three/webgpu';
 
 /**
  * A point light a model asks for, cast by one of a fixed pool of real lights (see LightPool).
- * Every material's shader depends on how many lights the scene has, so a building that brought its
- * own light would make the renderer recompile them all, stalling the game for a moment. Owners
- * animate `intensity` (and may change the rest) as they would a THREE.PointLight's.
+ * three.js writes each point light's code into every lit material's shader, so the scene's light
+ * count sets how big (and slow to compile) every shader is, and changing it recompiles them all.
+ * Owners animate `intensity` (and may change the rest) as they would a THREE.PointLight's.
  */
 export class PooledLight extends THREE.Object3D {
   intensity = 1;
@@ -29,7 +29,11 @@ export function PoolLight({ ref, color, distance = 0, decay = 2, intensity = 1, 
   return <primitive object={light} position={position ?? [0, 0, 0]} />;
 }
 
-/** Lights in the pool: as many lit, wanted lights as are nearest the middle of the view. */
+/**
+ * The scene's only point lights. Each frame the lit, wanted lights nearest the middle of the view
+ * get one; a light that drops out fades away before its slot moves on, and a new one fades in, so
+ * lamps never snap on or off as the camera moves.
+ */
 const POOL = 12;
 const at = new THREE.Vector3();
 /** In the scene and not hidden by any of its parents. */
@@ -40,21 +44,35 @@ function shown(o: THREE.Object3D | null): boolean {
 
 export function LightPool({ center }: { center: () => { x: number; y: number } }) {
   const lights = useRef<(THREE.PointLight | null)[]>([]);
-  useFrame(() => {
+  const slots = useMemo(() => Array.from({ length: POOL }, () => ({ light: null as PooledLight | null, level: 0 })), []);
+  useFrame((_, dt) => {
     const c = center();
-    const lit = [...wanted].filter((l) => l.intensity > 0.001 && shown(l))
-      .map((l) => { l.getWorldPosition(at); return { l, x: at.x, y: at.y, z: at.z, d: Math.hypot(at.x - c.x, at.y - c.y) }; })
+    const nearest = new Set([...wanted].filter((l) => l.intensity > 0.001 && shown(l))
+      .map((l) => { l.getWorldPosition(at); return { l, d: Math.hypot(at.x - c.x, at.y - c.y) }; })
       .sort((a, b) => a.d - b.d)
-      .slice(0, POOL);
+      .slice(0, POOL)
+      .map((w) => w.l));
+    const rate = Math.min(1, dt * 2.5);
+    for (const slot of slots) {
+      if (!slot.light) continue;
+      if (nearest.has(slot.light) && wanted.has(slot.light)) { slot.level = Math.min(1, slot.level + rate); nearest.delete(slot.light); }
+      else if ((slot.level -= rate) <= 0 || !wanted.has(slot.light)) { slot.level = 0; slot.light = null; }
+    }
+    for (const l of nearest) {
+      const free = slots.find((s) => !s.light);
+      if (!free) break;
+      free.light = l;
+      free.level = 0;
+    }
     lights.current.forEach((p, n) => {
       if (!p) return;
-      const w = lit[n];
-      p.intensity = w ? w.l.intensity : 0;
-      if (!w) return;
-      p.position.set(w.x, w.y, w.z);
-      p.color.copy(w.l.color);
-      p.distance = w.l.distance;
-      p.decay = w.l.decay;
+      const { light, level } = slots[n];
+      p.intensity = light ? light.intensity * level : 0;
+      if (!light) return;
+      light.getWorldPosition(p.position);
+      p.color.copy(light.color);
+      p.distance = light.distance;
+      p.decay = light.decay;
     });
   });
   return <>{Array.from({ length: POOL }, (_, n) => <pointLight key={n} ref={(l) => { lights.current[n] = l; }} intensity={0} />)}</>;

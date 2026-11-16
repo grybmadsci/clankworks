@@ -12,6 +12,7 @@ import { BRUSH, type Game } from '../game/Game';
 import { DepotBody, type DepotGround, Entities, Preload, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
+import { renderGate } from './renderGate';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
@@ -66,10 +67,11 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
       <GirderHologram game={game} />
       <ScrapHighlight game={game} />
       <Cursor game={game} preview={loading} />
-      {loading && enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={() => { setLoading(false); onLoaded?.(); }} />}
+      {enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={() => { setLoading(false); onLoaded?.(); }} />}
       {loading && !enabled('entities') && <Loaded onDone={() => { setLoading(false); onLoaded?.(); }} />}
       <CameraRig game={game} />
       {enabled('post') && !quality.low && <PostFx />}
+      <Present />
     </>
   );
 }
@@ -218,7 +220,7 @@ function CameraRig({ game }: { game: Game }) {
 
 /** Without the entities to preload, the scene is ready once it has drawn a couple of frames. */
 function Loaded({ onDone }: { onDone: () => void }) {
-  useEffect(() => { let n = 0; const tick = () => (++n > 2 ? onDone() : requestAnimationFrame(tick)); tick(); }, []);
+  useEffect(() => { renderGate.open = true; let n = 0; const tick = () => (++n > 2 ? onDone() : requestAnimationFrame(tick)); tick(); }, []);
   return null;
 }
 
@@ -489,9 +491,26 @@ function PostFx() {
     const occlusion = mix(float(0.35), float(1), aoPass.getTextureNode().sample(screenUV).r);
     const lit = vec4(color.rgb.mul(occlusion), color.a);
     p.outputNode = lit.add(bloom(lit, 0.55, 0.35, 0.85));
+    renderGate.pass = scenePass;
     return p;
   }, [gl, scene, camera]);
-  useEffect(() => () => pipeline.dispose(), [pipeline]);
-  useFrame(() => pipeline.render(), 1);
+  useEffect(() => {
+    renderGate.post = pipeline;
+    return () => { renderGate.post = null; renderGate.pass = null; pipeline.dispose(); };
+  }, [pipeline]);
+  return null;
+}
+
+/**
+ * Draws each frame (taking over from R3F's own render), through the post-processing pipeline if
+ * there is one; nothing until the shaders are compiled (see renderGate).
+ */
+function Present() {
+  const { gl, scene, camera } = useThree();
+  useFrame(() => {
+    if (!renderGate.open) return;
+    if (renderGate.post) renderGate.post.render();
+    else (gl as unknown as THREE.WebGPURenderer).render(scene, camera);
+  }, 1);
   return null;
 }

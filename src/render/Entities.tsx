@@ -13,6 +13,7 @@ import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base } from './Base';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
+import { compileScene, renderGate } from './renderGate';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
 export { Z_ACTORS };
@@ -57,7 +58,9 @@ const nextFrames = (n: number) => new Promise<void>((done) => {
  * way (each building, a vehicle, falling rock, the placement holograms), parked in the middle of
  * the view so the renderer compiles their shaders now, instead of stalling the game the first time
  * one is built. Reports how far compiling has got (0-1) to `onProgress`, and calls `onDone` once
- * they have been compiled and drawn.
+ * they have been compiled and drawn. They stay mounted afterwards, hidden: three.js releases a
+ * shader and its pipelines once nothing uses them, and the next of each built would compile them
+ * all over again.
  */
 export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () => void; onProgress?: (f: number) => void }) {
   const group = useRef<THREE.Group>(null!);
@@ -80,7 +83,9 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       },
     };
   }, []);
+  const [done, setDone] = useState(false);
   useFrame(() => {
+    if (done) return;
     // Where the middle of the view meets the cutaway face.
     const dir = camera.getWorldDirection(new THREE.Vector3());
     const p = camera.position.clone().addScaledVector(dir, -camera.position.z / dir.z);
@@ -90,18 +95,19 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
     let live = true;
     (async () => {
       await nextFrames(2);
-      // The whole scene, not just these: compiling yields to the browser between materials.
-      await (gl as unknown as THREE.WebGPURenderer).compileAsync(scene, camera, null, (e: ProgressEvent) => {
-        if (live && e.total) onProgress?.(e.loaded / e.total);
-      });
-      // Draw them a few times too, for anything only set up on first use.
+      // The whole scene, not just these, for the target it's really drawn into; compiling yields
+      // to the browser between materials. Nothing is drawn until it's done (see renderGate).
+      await compileScene(gl as unknown as THREE.WebGPURenderer, scene, camera as THREE.Camera, (f) => { if (live) onProgress?.(f); });
+      renderGate.open = true;
+      // Draw them a few times too, for anything only set up on first use (the post-processing
+      // passes' own shaders, for one).
       await nextFrames(4);
-      if (live) onDone();
+      if (live) { setDone(true); onDone(); }
     })();
     return () => { live = false; };
   }, []);
   return (
-    <group ref={group}>
+    <group ref={group} visible={!done}>
       <SmelterModel smelter={fakes.smelter} game={game} />
       <OutpostModel base={fakes.outpost} game={game} />
       <DepotModel depot={fakes.depot} game={game} />
@@ -257,9 +263,9 @@ function DroneModel({ bot, game }: { bot: Bot; game: Game }) {
   );
 }
 
-/** A handful of point lights follow the airborne drones so the deep tunnels aren't pitch black. */
+/** A handful of lights (from the LightPool) follow the airborne drones so the deep tunnels aren't pitch black. */
 function HeadLamps({ game }: { game: Game }) {
-  const lights = useRef<(THREE.PointLight | null)[]>([]);
+  const lights = useRef<(PooledLight | null)[]>([]);
   useFrame(() => {
     const bots = enabled('lamps') ? game.bots.filter((b) => !b.dead && b.state !== 'docked') : [];
     lights.current.forEach((l, n) => {
@@ -269,7 +275,7 @@ function HeadLamps({ game }: { game: Game }) {
       if (b) { const p = b.body.translation(); l.position.set(p.x + b.facing * 0.3, p.y + 0.2, 0.4); }
     });
   });
-  return <>{[0, 1, 2, 3, 4, 5].map((n) => <pointLight key={n} ref={(l) => { lights.current[n] = l; }} color="#ffe2b0" distance={6.5} decay={1.4} />)}</>;
+  return <>{[0, 1, 2, 3, 4, 5].map((n) => <PoolLight key={n} ref={(l) => { lights.current[n] = l; }} color="#ffe2b0" distance={6.5} decay={1.4} intensity={0} />)}</>;
 }
 
 function DebrisModel({ debris }: { debris: Debris }) {
@@ -381,14 +387,14 @@ export function StrutBody({ strut, material, flames, broken }: {
 }
 
 /**
- * Point lights for the strut lamps nearest the middle of the view. Every lamp glows, but only
- * a handful cast light, so building lots of struts doesn't multiply the lighting cost. A light
+ * Lights (from the LightPool) for the strut lamps nearest the middle of the view. Every lamp
+ * glows, but only a handful cast light, so building lots of struts doesn't multiply the cost. A light
  * stays with its lamp while it fades out, and fades in at its next lamp, so lamps never snap dark
  * as the camera moves.
  */
 const STRUT_LIGHTS = 10;
 function StrutLamps({ game }: { game: Game }) {
-  const lights = useRef<(THREE.PointLight | null)[]>([]);
+  const lights = useRef<(PooledLight | null)[]>([]);
   const slots = useRef(Array.from({ length: STRUT_LIGHTS }, () => ({ key: null as string | null, level: 0, x: 0, y: 0, z: 0 })));
   useFrame(({ clock }, dt) => {
     const v = game.view;
@@ -415,7 +421,7 @@ function StrutLamps({ game }: { game: Game }) {
       l.position.set(slot.x, slot.y, slot.z);
     });
   });
-  return <>{Array.from({ length: STRUT_LIGHTS }, (_, n) => <pointLight key={n} ref={(l) => { lights.current[n] = l; }} color="#ffb46b" distance={3} decay={1.4} intensity={0} />)}</>;
+  return <>{Array.from({ length: STRUT_LIGHTS }, (_, n) => <PoolLight key={n} ref={(l) => { lights.current[n] = l; }} color="#ffb46b" distance={3} decay={1.4} intensity={0} />)}</>;
 }
 
 /**

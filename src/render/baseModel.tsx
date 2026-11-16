@@ -379,7 +379,7 @@ function shellWithWindow(R: number, len: number, hx: number, hy: number, hr: num
 function InsetCore({ x, y, r }: { x: number; y: number; r: number }) {
   const rings = useRef<THREE.Group[]>([]);
   const core = useMemo(() => glow(2.2, 1.1, 3.6), []);
-  const light = useRef<THREE.PointLight>(null!);
+  const light = useRef<PooledLight>(null!);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     rings.current.forEach((g, n) => { if (g) g.rotation.set(t * (0.9 + n * 0.4), t * (0.5 - n * 0.3), 0); });
@@ -400,7 +400,7 @@ function InsetCore({ x, y, r }: { x: number; y: number; r: number }) {
         {[0.11, 0.09, 0.07].map((rr, n) => (
           <group key={rr} ref={(m) => { if (m) rings.current[n] = m; }}><mesh material={COG}><torusGeometry args={[rr * s, 0.006, 6, 32]} /></mesh></group>
         ))}
-        <pointLight ref={light} color="#b48aff" distance={2.2} decay={1.6} />
+        <PoolLight ref={light} color="#b48aff" distance={2.2} decay={1.6} />
       </group>
       {/* Glass across the opening, unlit and faintly violet so the rim's light can't wash the core
           out, and the copper flange round it, flush with the shell */}
