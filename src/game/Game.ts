@@ -1069,9 +1069,15 @@ export class Game {
     const ci = x / CELL - 0.5, cj = y / CELL - 0.5;
     const marks = this.terrain.digMark;
     let changed = false, outOfRange = false;
+    const swept: number[] = [];
     for (let j = Math.max(Math.floor(cj - r), minRow); j <= cj + r; j++) for (let i = Math.floor(ci - r); i <= ci + r; i++) {
       if (!this.terrain.inBounds(i, j) || Math.hypot(i - ci, j - cj) > r) continue;
       const k = cellIndex(i, j);
+      // Level also sweeps out the loose skin of open cells that still hold some rock (along the
+      // foot of a slope, say): they're air, but the surface is drawn through them, so left alone
+      // they'd keep the old slope's shape over the new floor.
+      const d = this.terrain.density[k];
+      if (on && minRow > -Infinity && d > 0 && d <= ISO && this.terrain.material[k] !== Mat.Bedrock && this.inDigRange(cellCenter(i), cellCenter(j))) swept.push(k);
       if (on && (this.terrain.density[k] <= ISO || this.terrain.material[k] === Mat.Bedrock || marks[k] & DIG_BIT)) continue;
       if (on && !this.inDigRange(cellCenter(i), cellCenter(j))) { outOfRange = true; continue; }
       if (!on && !(marks[k] & DIG_BIT)) continue;
@@ -1080,6 +1086,7 @@ export class Game {
       if (on) this.marked.add(k); else this.marked.delete(k);
       changed = true;
     }
+    if (swept.length) this.terrain.clearCells(swept);
     if (changed) {
       this.terrain.touchMarks(Math.floor(ci - r), Math.floor(cj - r), Math.ceil(ci + r), Math.ceil(cj + r));
       this.reachAt = 0;
@@ -1370,27 +1377,39 @@ export class Game {
     const room = this.room(i, top, -3, 2, 5);
     if (room === 'room') return { ...site, error: 'Not enough room for a vehicle depot (needs 1.5m × 1.25m).' };
     if (room === 'built') return { ...site, error: 'Something is already built there.' };
-    // Probe for ground beside each end, column by column out to the ramp's full length. The ramp
-    // runs from the platform's edge to whichever of those it must climb to most steeply (or drop
-    // to least), so no ground pokes up through it; it also needs headroom all along.
-    const deckTop = site.y + DEPOT.deck;
+    // Each end: follow the ground out column by column (it may step up or down, as long as it
+    // stays within climb of the platform), then pick where the ramp meets it. Any end will do
+    // where no ground pokes up through the ramp and it has headroom all along; the shortest that
+    // is gentle enough wins, else the least steep.
+    const deckTop = site.y + DEPOT.deck, climb = Math.round(DEPOT.climb / CELL);
     [-1, 1].forEach((s, n) => {
-      const edge = s < 0 ? i - 3 : i + 3;
-      let best: { run: number; y: number } | null = null;
-      for (let d = 0; d < Math.round(DEPOT.ramp / CELL); d++) {
-        const g = this.groundNear(edge + s * d, top, reach);
-        if (g === null) break;
-        const run = (d + 1) * CELL;
-        if (!best || (g * CELL - deckTop) / run > (best.y - deckTop) / best.run) best = { run, y: g * CELL };
+      const edge = s < 0 ? i - 3 : i + 3, ground: number[] = [];
+      for (let d = 0, row = top; d < Math.round(DEPOT.ramp / CELL); d++) {
+        const g = this.groundNear(edge + s * d, row, climb);
+        if (g === null || Math.abs(g - top) > climb) break;
+        ground.push(g * CELL);
+        row = g;
       }
-      if (!best) return;
-      for (let d = 0; d * CELL < best.run; d++) {
-        const h = deckTop + (best.y - deckTop) * ((d + 0.5) * CELL / best.run);
-        if (this.room(edge + s * d, toCell(h + 0.05), 0, 0, 2)) return;
+      const minCells = Math.min(ground.length, Math.round(DEPOT.rampMin / CELL));
+      let best: { run: number; y: number; slope: number } | null = null;
+      for (let e = 0; e < ground.length; e++) {
+        const run = (e + 1) * CELL, y = ground[e], slope = Math.abs(y - deckTop) / run;
+        if (slope > DEPOT.steepest) continue;
+        const line = (d: number) => deckTop + (y - deckTop) * (d / run);
+        let fits = true;
+        for (let c = 0; c <= e && fits; c++) {
+          // Ground under the ramp may stand up to 10cm proud of it at the column's inner edge
+          // (the wheels ride over that); and the ramp needs headroom above it.
+          if (ground[c] > line(c * CELL) + 0.1) fits = false;
+          else if (this.room(edge + s * c, toCell(line((c + 0.5) * CELL) + 0.05), 0, 0, 2)) fits = false;
+        }
+        if (!fits) continue;
+        if (slope <= DEPOT.slope && e + 1 >= minCells) { best = { run, y, slope }; break; }
+        if (!best || slope < best.slope) best = { run, y, slope };
       }
-      sides[n] = best;
+      if (best) sides[n] = { run: best.run, y: best.y };
     });
-    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${DEPOT.reach}m up or down on at least one side to drive out onto.` };
+    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${DEPOT.climb}m up or down at one end at least, to ramp down (or up) to.` };
     if (!this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
     return site;
   }

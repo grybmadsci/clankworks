@@ -8,6 +8,7 @@ import { ELECTRO, Finial, GlowRing, Scroll, SurfaceSparks, arcPath } from './ele
 import { gearGeometry } from './gear';
 import { rustMaterial } from './materials';
 import { WallMount } from './mount';
+import { PoolLight, type PooledLight } from './lightPool';
 import { HUB } from '../game/base';
 
 /**
@@ -424,7 +425,7 @@ function FlangeTrim({ r, rim, every, width, inner, lip }: Flange & { r: number }
   const lit = useMemo(() => glow(...AMBER), []);
   const innerLit = useMemo(() => glow(0.9, 0.45, 1.5), []);
   const spark = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.9), transparent: true, depthWrite: false }), []);
-  const light = useRef<THREE.PointLight>(null!);
+  const light = useRef<PooledLight>(null!);
   useFrame(({ clock }) => {
     // A faint shimmer.
     const k = rim * (0.92 + 0.08 * Math.sin(clock.elapsedTime * 2));
@@ -445,7 +446,7 @@ function FlangeTrim({ r, rim, every, width, inner, lip }: Flange & { r: number }
         return <mesh key={k} position={[Math.cos(a) * rr, Math.sin(a) * rr, 0.008]} material={COG}><sphereGeometry args={[0.007, 6, 4]} /></mesh>;
       })}
       <SurfaceSparks every={every} size={0.008} paths={path} material={spark} />
-      <pointLight ref={light} position={[0, 0, 0.12]} color="#ffc070" distance={0.9} decay={1.6} />
+      <PoolLight ref={light} position={[0, 0, 0.12]} color="#ffc070" distance={0.9} decay={1.6} />
     </>
   );
 }

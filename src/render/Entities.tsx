@@ -1,10 +1,10 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
 import { CELL, DEPTH, ISO, Z_ACTORS, Z_LANE } from '../config';
 import { enabled } from '../debug';
-import { brickMaterial, groutMaterial, rustMaterial } from './materials';
+import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './materials';
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
 import { CHASSIS, TURN_TIME, bucketTotal, cargoTotal } from '../game/Game';
@@ -12,6 +12,7 @@ import { DEPOT, OUTPOST, RECIPES } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base } from './Base';
+import { LightPool, PoolLight, type PooledLight } from './lightPool';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
 export { Z_ACTORS };
@@ -40,8 +41,82 @@ export function Entities({ game }: { game: Game }) {
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
       <HeadLamps game={game} />
       <StrutLamps game={game} />
+      <LightPool center={() => game.view} />
       <ElectroPulse />
     </>
+  );
+}
+
+const nextFrames = (n: number) => new Promise<void>((done) => {
+  const tick = () => (n-- <= 0 ? done() : requestAnimationFrame(tick));
+  tick();
+});
+
+/**
+ * While the loading screen is up: one of every model that only turns up once the game is under
+ * way (each building, a vehicle, falling rock, the placement holograms), parked in the middle of
+ * the view so the renderer compiles their shaders now, instead of stalling the game the first time
+ * one is built. Reports how far compiling has got (0-1) to `onProgress`, and calls `onDone` once
+ * they have been compiled and drawn.
+ */
+export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () => void; onProgress?: (f: number) => void }) {
+  const group = useRef<THREE.Group>(null!);
+  const { gl, scene, camera } = useThree();
+  const { holo, fakes } = useMemo(() => {
+    const still = (x: number, y: number) => ({ translation: () => ({ x, y }), linvel: () => ({ x: 0, y: 0 }), rotation: () => 0 });
+    const vehicle = {
+      id: -1, name: '', depotId: -1, body: still(0.6, 0.3), wheels: [still(0.3, 0.1), still(0.9, 0.1)], motors: [], facing: 1, turn: null,
+      drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: { 1: 30 }, braceAt: 0, crawl: Infinity, slipping: false,
+      upset: 0, unloading: false, fullWarned: false, removed: false,
+    } as unknown as Vehicle;
+    const debris = { id: -1, cells: [{ x: 0, y: 0, mat: 2 }, { x: CELL, y: 0, mat: 3 }], removed: false, body: still(-0.5, 1.5) } as unknown as Debris;
+    return {
+      holo: hologramMaterial().material,
+      fakes: {
+        vehicle, debris,
+        smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0 } as unknown as Smelter,
+        outpost: { id: 'preload', kind: 'outpost', x: -1.4, y: 0 } as BaseSite,
+        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [] } as Depot,
+      },
+    };
+  }, []);
+  useFrame(() => {
+    // Where the middle of the view meets the cutaway face.
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const p = camera.position.clone().addScaledVector(dir, -camera.position.z / dir.z);
+    group.current.position.set(p.x, p.y - 0.5, 0);
+  });
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      await nextFrames(2);
+      // The whole scene, not just these: compiling yields to the browser between materials.
+      await (gl as unknown as THREE.WebGPURenderer).compileAsync(scene, camera, null, (e: ProgressEvent) => {
+        if (live && e.total) onProgress?.(e.loaded / e.total);
+      });
+      // Draw them a few times too, for anything only set up on first use.
+      await nextFrames(4);
+      if (live) onDone();
+    })();
+    return () => { live = false; };
+  }, []);
+  return (
+    <group ref={group}>
+      <SmelterModel smelter={fakes.smelter} game={game} />
+      <OutpostModel base={fakes.outpost} game={game} />
+      <DepotModel depot={fakes.depot} game={game} />
+      <VehicleModel vehicle={fakes.vehicle} game={game} />
+      <DebrisModel debris={fakes.debris} />
+      <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>
+      <group position={[-1, -0.4, 0]}><GirderBody length={2} /></group>
+      <group position={[0, 2.5, 0]}>
+        <group position={[-3.2, 0, Z_ACTORS]}><SmelterBody material={holo} /></group>
+        <group position={[-1.4, 0, 0]}><OutpostBody material={holo} /></group>
+        <group position={[1.6, 0, 0]}><DepotBody material={holo} ground={{ foot: -0.2, sides: [{ run: 1, y: -0.2 }, null] }} /></group>
+        <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 4 }} material={holo} /></group>
+        <group position={[-1, -0.4, 0]}><GirderBody length={2} material={holo} /></group>
+      </group>
+    </group>
   );
 }
 
@@ -451,7 +526,7 @@ interface SmelterParts {
   stream: Ref<THREE.Mesh>;
   ingot: Ref<THREE.MeshBasicMaterial>;
   ore: Ref<THREE.Group>;
-  light: Ref<THREE.PointLight>;
+  light: Ref<PooledLight>;
 }
 
 /**
@@ -515,7 +590,7 @@ export function SmelterBody({ material, parts }: { material?: THREE.Material; pa
       <mesh ref={parts?.stream} position={[0.29, 0.235, 0.06]} material={material}><cylinderGeometry args={[0.008, 0.012, 0.07, 6]} />{material ? null : <meshBasicMaterial color={[4, 1.8, 0.4]} />}</mesh>
       <mesh position={[0.31, 0.18, 0.06]} material={m(SMELTER_MATS.dark)}><boxGeometry args={[0.2, 0.04, 0.15]} /></mesh>
       <mesh position={[0.31, 0.202, 0.06]} material={material}><boxGeometry args={[0.15, 0.008, 0.1]} />{glow(parts?.ingot)}</mesh>
-      {!material && <pointLight ref={parts?.light} position={[-0.1, 0.4, 0.5]} color="#ff8a3a" distance={3} decay={1.5} intensity={0} />}
+      {!material && <PoolLight ref={parts?.light} position={[-0.1, 0.4, 0.5]} color="#ff8a3a" distance={3} decay={1.5} intensity={0} />}
     </>
   );
 }
@@ -528,7 +603,7 @@ export function SmelterBody({ material, parts }: { material?: THREE.Material; pa
 function SmelterModel({ smelter, game }: { smelter: Smelter; game: Game }) {
   const parts = {
     mouth: useRef<THREE.MeshBasicMaterial>(null!), bellows: useRef<THREE.Group>(null!), stream: useRef<THREE.Mesh>(null!),
-    ingot: useRef<THREE.MeshBasicMaterial>(null!), ore: useRef<THREE.Group>(null!), light: useRef<THREE.PointLight>(null!),
+    ingot: useRef<THREE.MeshBasicMaterial>(null!), ore: useRef<THREE.Group>(null!), light: useRef<PooledLight>(null!),
   };
   const smoke = useRef(0);
   useFrame(({ clock }, dt) => {
@@ -639,7 +714,7 @@ export function OutpostBody({ material, rings, beacon }: { material?: THREE.Mate
 function OutpostModel({ base, game }: { base: BaseSite; game: Game }) {
   const rings = useRef<THREE.Group>(null!);
   const beacon = useRef<THREE.MeshBasicMaterial>(null!);
-  const light = useRef<THREE.PointLight>(null!);
+  const light = useRef<PooledLight>(null!);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     const on = Math.sin(t * 3) > 0.5;
@@ -656,7 +731,7 @@ function OutpostModel({ base, game }: { base: BaseSite; game: Game }) {
   return (
     <group position={[base.x, base.y, 0]}>
       <OutpostBody rings={rings} beacon={beacon} />
-      <pointLight ref={light} position={[0, 1.4, 0.4]} color="#ffcf99" distance={6} decay={1.4} />
+      <PoolLight ref={light} position={[0, 1.4, 0.4]} color="#ffcf99" distance={6} decay={1.4} />
     </group>
   );
 }
@@ -863,7 +938,7 @@ function DepotModel({ depot, game }: { depot: Depot; game: Game }) {
   return (
     <group position={[depot.x, depot.y, 0]}>
       <DepotBody lamp={lamp} ground={{ foot: depot.foot - depot.y, sides: depot.sides.map((r) => r && { run: r.run, y: r.y - depot.y }) }} />
-      <pointLight position={[0, DEPOT.deck + DEPOT.height - 0.2, -0.3]} color="#ffd9a8" distance={3.5} decay={1.5} intensity={1.2} />
+      <PoolLight position={[0, DEPOT.deck + DEPOT.height - 0.2, -0.3]} color="#ffd9a8" distance={3.5} decay={1.5} intensity={1.2} />
     </group>
   );
 }
@@ -982,7 +1057,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const heapMat = useRef<THREE.MeshStandardMaterial>(null!);
   const fillMat = useRef<THREE.MeshStandardMaterial>(null!);
   const eye = useRef<THREE.MeshBasicMaterial>(null!);
-  const light = useRef<THREE.PointLight>(null!);
+  const light = useRef<PooledLight>(null!);
   const marker = useRef<THREE.Mesh>(null!);
   const wheels = useRef<(THREE.Group | null)[]>([]);
   const state = useMemo(() => ({ spin: 0, puff: 0 }), []);
@@ -1126,7 +1201,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
           <mesh position={[-0.2, -0.04, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.03, 0.12]} /></mesh>
           <mesh position={[-0.12, -0.035, 0.083]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.024, 0.006, 6, 14]} /></mesh>
           <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
-          <pointLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
+          <PoolLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
           <group ref={arm}>
             <mesh position={[0.03, 0, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.06, 0.12]} /></mesh>
             <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.04, 0.04, 0.16, 12]} /></mesh>

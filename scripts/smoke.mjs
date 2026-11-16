@@ -371,7 +371,7 @@ try {
     g.resources.scrap += 2;
     g.placeStrut(cx, cy + 0.3);
     for (let n = 0; n < 30 * 8; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30)); }
-    return { warned, pending: g.pendingCollapses.length, debris: g.debris.length, log: g.log.slice(-4).map((l) => l.text) };
+    return { warned, pending: g.pendingCollapses.length, debris: g.debris.length, log: g.log.slice(-12).map((l) => l.text) };
   });
   console.log('braced', JSON.stringify(braced));
   check(braced.warned > 0 && braced.pending === 0 && braced.debris === 0 && braced.log.some((l) => /cracking has stopped/i.test(l)),
@@ -645,7 +645,9 @@ try {
     const boost1 = g.laserBoost, cut1 = g.canCutTitanium;
     g.resources.ironBars += 6; g.research('laser2');
     const cut2 = g.canCutTitanium;
-    // Smelting: the free smelter picks whichever ore is most plentiful.
+    // Smelting: the free smelter picks whichever ore is most plentiful, so clear out the copper
+    // the drones have been bringing in.
+    g.resources.ore = 0; g.resources.tiOre = 0;
     g.resources.ironOre += 3;
     const bars0 = g.resources.ironBars;
     for (let n = 0; n < 30 * 6; n++) g.update(1 / 30);

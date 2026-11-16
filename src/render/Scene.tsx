@@ -9,7 +9,7 @@ import { CELL, DEPTH, H, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
 import { unlockAudio } from '../game/audio';
 import { BRUSH, type Game } from '../game/Game';
-import { DepotBody, type DepotGround, Entities, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
+import { DepotBody, type DepotGround, Entities, Preload, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
@@ -30,7 +30,12 @@ export const view = {
 };
 (window as unknown as { __view: typeof view }).__view = view;
 
-export function Scene({ game }: { game: Game }) {
+/**
+ * `onProgress` (0-1) as the shaders compile and `onLoaded` once every model's are (see Preload),
+ * for the loading screen.
+ */
+export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: () => void; onProgress?: (f: number) => void }) {
+  const [loading, setLoading] = useState(true);
   const setDpr = useThree((s) => s.setDpr);
   useEffect(() => { if (quality.low) setDpr(0.75); }, [setDpr]);
   useFrame((_, dt) => {
@@ -60,7 +65,9 @@ export function Scene({ game }: { game: Game }) {
       <DepotHologram game={game} />
       <GirderHologram game={game} />
       <ScrapHighlight game={game} />
-      <Cursor game={game} />
+      <Cursor game={game} preview={loading} />
+      {loading && enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={() => { setLoading(false); onLoaded?.(); }} />}
+      {loading && !enabled('entities') && <Loaded onDone={() => { setLoading(false); onLoaded?.(); }} />}
       <CameraRig game={game} />
       {enabled('post') && !quality.low && <PostFx />}
     </>
@@ -209,6 +216,12 @@ function CameraRig({ game }: { game: Game }) {
   return null;
 }
 
+/** Without the entities to preload, the scene is ready once it has drawn a couple of frames. */
+function Loaded({ onDone }: { onDone: () => void }) {
+  useEffect(() => { let n = 0; const tick = () => (++n > 2 ? onDone() : requestAnimationFrame(tick)); tick(); }, []);
+  return null;
+}
+
 /**
  * What the active tool will touch. Dig, Level and Cancel act on whole cells through the full depth,
  * so their brush is drawn as a cylinder through the cave (rings front and back, ribbed sides) and
@@ -216,7 +229,7 @@ function CameraRig({ game }: { game: Game }) {
  * off at the floor it will leave, drawn as a plane. Amber to dig, red to erase or when out of the
  * drones' range. Scrap gets a small ring; the plain cursor and the hologram tools none.
  */
-function Cursor({ game }: { game: Game }) {
+function Cursor({ game, preview }: { game: Game; preview: boolean }) {
   const { cage, ring, floorPlate, tint } = useMemo(() => {
     const { abs, color, fract, fwidth, positionWorld, smoothstep, step, uniform, uv } = TSL as any;
     const tint = uniform(color('#ffbe2e'));
@@ -229,30 +242,35 @@ function Cursor({ game }: { game: Game }) {
     };
     const cage = new THREE.Group();
     // The sides: faint, with ribs along the depth, fading towards the back.
-    const ribs = smoothstep(0.88, 0.95, abs(fract(uv().x.mul(24)).sub(0.5)).mul(2));
+    const ribs = smoothstep(0.93, 0.97, abs(fract(uv().x.mul(24)).sub(0.5)).mul(2));
     const side = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, DEPTH, 64, 1, true).rotateX(Math.PI / 2).translate(0, 0, -DEPTH / 2),
-      node(ribs.mul(0.4).add(0.05).mul(uv().y.mul(0.6).add(0.4))));
+      node(ribs.mul(0.25).add(0.03).mul(uv().y.mul(0.6).add(0.4))));
     const rim = (z: number, opacity: number) => {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64), node(TSL.float(opacity)));
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 64), node(TSL.float(opacity)));
       m.position.z = z;
       return m;
     };
-    cage.add(side, rim(0.08, 0.85), rim(-DEPTH + 0.02, 0.4));
+    cage.add(side, rim(0.08, 0.7), rim(-DEPTH + 0.02, 0.3));
     cage.children.forEach((c) => { c.renderOrder = 19; });
     // Level's floor: a hatched plate across the cylinder at the cut, with a bright front edge.
     const u = positionWorld.x.add(positionWorld.z).mul(9);
-    const hatch = smoothstep(TSL.float(0.35).sub(fwidth(u)), fwidth(u).add(0.35), abs(fract(u).sub(0.5)));
+    const hatch = smoothstep(TSL.float(0.42).sub(fwidth(u)), fwidth(u).add(0.42), abs(fract(u).sub(0.5)));
     const plate = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
     plate.colorNode = tint;
-    plate.opacityNode = hatch.mul(0.3).add(0.08).add(step(-0.03, positionWorld.z).mul(0.6));
+    plate.opacityNode = hatch.mul(0.2).add(0.04).add(step(0.07, positionWorld.z).mul(0.5));
     const floorPlate = new THREE.Mesh(new THREE.PlaneGeometry(1, DEPTH + 0.1).rotateX(-Math.PI / 2).translate(0, 0, -DEPTH / 2 + 0.05), plate);
     floorPlate.renderOrder = 19;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 40), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthTest: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 40), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthTest: false }));
     ring.renderOrder = 20;
     return { cage, ring, floorPlate, tint };
   }, []);
   useEffect(() => () => { brush.mode.value = 0; }, []);
   useFrame(() => {
+    if (preview) {
+      // Behind the loading screen: everything shown in mid-view, so its shaders compile then.
+      for (const o of [cage, floorPlate, ring]) { o.visible = true; o.position.set(game.view.x, game.view.y, 0); }
+      return;
+    }
     const c = view.cursor;
     const tool = game.tool;
     const isBrush = !!c && (tool === 'dig' || tool === 'level' || tool === 'cancel');

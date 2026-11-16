@@ -92,7 +92,7 @@ export class WorldGen {
       deposits.push({ mat, x: wx(ci), y: (cj + 0.5) * CELL });
     };
     vein(Mat.Iron, i0 + 30, startJ - 17, 6, 5, 0.42);
-    // An oxygen-rich grotto (bats and crickets live on its walls), joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
+    // An oxygen-rich grotto, joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
     // under a granite roof that holds 26) that the start area raises no structural warnings.
     ellipse(i0 - 42, terrJ, 9, 5, Mat.Granite, OXYGEN);
     tunnel(i0 - 32, terrJ - 2, i0 - 25, startJ - 2, 1.6, OXYGEN);

@@ -167,9 +167,9 @@ export function terrainMaterial(gpu: GpuSim) {
   const inBrush = length(p.xy.sub(brush.center)).lessThanEqual(brush.radius).and(p.y.greaterThanEqual(brush.floor));
   const target = select(brush.mode.equal(2), ordered, isWall.or(gpu.mat.ro().element(k).notEqual(uint(5))));
   const bu = p.x.sub(p.y).add(p.z).mul(9).add(time.mul(0.8));
-  const bhatch = smoothstep(float(0.3).sub(fwidth(bu)), fwidth(bu).add(0.3), abs(bu.fract().sub(0.5)));
-  const brushed = select(brush.mode.greaterThan(0).and(inBrush).and(target), bhatch.mul(0.75).add(0.15), float(0));
-  col = mix(col, brush.tint, brushed.mul(0.6));
+  const bhatch = smoothstep(float(0.4).sub(fwidth(bu)), fwidth(bu).add(0.4), abs(bu.fract().sub(0.5)));
+  const brushed = select(brush.mode.greaterThan(0).and(inBrush).and(target), bhatch.mul(0.55).add(0.06), float(0));
+  col = mix(col, brush.tint, brushed.mul(0.5));
 
   // Rock about to cave in pales with dust, then splits along dark fractures that glow faintly.
   // Visible from the first second: a clear set of fractures and a dust pall that both grow.
@@ -194,7 +194,7 @@ export function terrainMaterial(gpu: GpuSim) {
     .add(vec3(0.35, 0.04, 0).mul(pulse.mul(0.5)))
     .mul(vis).add(fogHaze(p, vis))
     // Lit by the brush itself, so it reads in the dark (on walls only where they've been seen).
-    .add(brush.tint.mul(brushed.mul(0.45)).mul(select(isWall, vis, float(1))));
+    .add(brush.tint.mul(brushed.mul(0.3)).mul(select(isWall, vis, float(1))));
   return m;
 }
 
@@ -267,110 +267,16 @@ export function overlayMaterial(gpu: GpuSim) {
   return m;
 }
 
-// ------------------------------------------------------------------ backdrop fauna
-
-const hash2 = (v: Node) => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453));
-/** Distance from q to the segment a-b (all vec2). */
-function segment(q: Node, a: Node, b: Node) {
-  const pa = q.sub(a), ba = b.sub(a);
-  return length(pa.sub(ba.mul(clamp(dot(pa, ba).div(dot(ba, ba)), 0, 1))));
-}
-/** Soft inside-ness of a signed edge distance (positive inside), feathered over `w`. */
-const inside = (d: Node, w = 0.005) => smoothstep(0, w, d);
-
-/**
- * 0 → 1: whether the backdrop at q (world xy) is an open-air cavern with at least 80% oxygen,
- * where bats and crickets live: open there and for about a metre round it, below the surface,
- * and breathable.
- */
-function airyCave(gpu: GpuSim, q: Node) {
-  const solid = gpu.solid.ro();
-  const open = (dx: number, dy: number) => select(solid.element(cellAt(q.add(vec2(dx, dy)))).lessThan(0.5), float(1), float(0));
-  const room = open(0, 0).mul(open(0.9, 0)).mul(open(-0.9, 0)).mul(open(0, 0.7)).mul(open(0, -0.7));
-  const o2 = gpu.fluid[0].ro().element(cellAt(q)).z;
-  return room.mul(smoothstep(0.79, 0.84, o2)).mul(select(q.y.lessThan(surfaceY - 1), float(1), float(0)));
-}
-
-/**
- * A bat flitting round its own `tile`-sized patch of the backdrop on a lissajous loop, wings
- * flapping (`offset` staggers one layer of patches against another). Returns its silhouette coverage (x) and the glint of its eyes (y).
- */
-function bat(gpu: GpuSim, p: Node, tile: number, seed: number, offset = 0) {
-  const q = p.add(offset), cell = floor(q.div(tile));
-  const h = hash2(cell.add(seed)), h2 = hash2(cell.add(seed + 3.7));
-  const ph = h.mul(40), sp = h2.mul(0.5).add(0.5);
-  const flap = sin(time.mul(17).add(ph));
-  // Each loops round its own spot in the patch, so the bats aren't all at one height.
-  const centre = cell.add(0.5).mul(tile).add(vec2(
-    cos(time.mul(sp).add(ph)).mul(tile * 0.24),
-    sin(time.mul(sp.mul(1.7)).add(ph.mul(1.3))).mul(tile * 0.1).add(flap.mul(0.012)).add(h2.sub(0.5).mul(tile * 0.5)),
-  ));
-  const l = q.sub(centre).div(h2.mul(0.35).add(0.85));
-  // Wings: a leading edge from the shoulder out to the flapping tip, a trailing edge scalloped
-  // between the finger bones.
-  const span = 0.18, ax = abs(l.x), u = clamp(ax.div(span), 0, 1);
-  const top = mix(float(0.016), flap.mul(0.08).add(0.012), u).add(u.mul(u.oneMinus()).mul(0.035));
-  const chord = u.oneMinus().mul(0.055).add(0.012).sub(abs(sin(u.mul(9.42))).mul(0.016));
-  const wing = inside(float(span).sub(ax)).mul(inside(top.sub(l.y))).mul(inside(l.y.sub(top.sub(chord))));
-  const body = inside(float(1).sub(length(vec2(l.x.div(0.028), l.y.add(0.004).div(0.045)))), 0.15);
-  const head = inside(float(0.02).sub(length(l.sub(vec2(0, 0.042)))));
-  const ears = inside(float(0.008).sub(length(vec2(ax.sub(0.011), l.y.sub(0.062)))));
-  const shape = max(max(wing, body), max(head, ears));
-  const eyes = inside(float(0.0045).sub(length(vec2(ax.sub(0.008), l.y.sub(0.045)))), 0.003);
-  const here = select(h.lessThan(0.6), float(1), float(0)).mul(airyCave(gpu, centre.sub(offset)));
-  return vec2(shape, eyes).mul(here);
-}
-
-/**
- * A cricket sitting on the backdrop in its own patch: every few seconds it hops to a new spot,
- * and between hops it chirps now and then, faint rings pulsing off it. Returns its silhouette
- * coverage (x) and the chirp glow (y).
- */
-function cricket(gpu: GpuSim, p: Node) {
-  const tile = 1.6;
-  const cell = floor(p.div(tile));
-  const h = hash2(cell.add(91.3));
-  const period = h.mul(4).add(5);
-  const k = time.add(h.mul(50)).div(period), n = floor(k), f = fract(k);
-  const spot = (m: Node) => cell.add(vec2(hash2(cell.add(m.mul(1.31)).add(5.1)), hash2(cell.add(m.mul(2.17)).add(8.9))).mul(0.7).add(0.15)).mul(tile);
-  const from = spot(n.sub(1)), to = spot(n);
-  const g = clamp(f.div(0.06), 0, 1);
-  const centre = mix(from, to, g).add(vec2(0, sin(g.mul(Math.PI)).mul(0.3)));
-  const face = select(to.x.greaterThan(from.x), float(1), float(-1));
-  const l = p.sub(centre).div(1.4).mul(vec2(face, 1));
-  const body = inside(float(1).sub(length(vec2(l.x.div(0.055), l.y.div(0.018)))), 0.2);
-  const head = inside(float(0.016).sub(length(l.sub(vec2(0.05, 0.006)))));
-  // The big jumping leg folded up along its side (tucked mid-hop), and a pair of long antennae.
-  const knee = mix(vec2(-0.035, 0.032), vec2(-0.06, 0.006), sin(g.mul(Math.PI)));
-  const leg = inside(float(0.0065).sub(segment(l, vec2(-0.005, 0.002), knee))).add(inside(float(0.005).sub(segment(l, knee, vec2(-0.08, -0.02)))));
-  const feelers = inside(float(0.0028).sub(segment(l, vec2(0.06, 0.012), vec2(0.14, 0.055))), 0.003)
-    .add(inside(float(0.0028).sub(segment(l, vec2(0.058, 0.01), vec2(0.13, 0.03))), 0.003));
-  const shape = clamp(body.add(head).add(leg).add(feelers), 0, 1);
-  // Chirping: bursts of fast pulses while it sits still, each sending a faint ring outward.
-  const burst = smoothstep(0.55, 0.85, sin(time.mul(2.3).add(h.mul(20)))).mul(smoothstep(0.1, 0.2, f));
-  const r = length(l.sub(vec2(-0.01, 0.01))), wave = fract(time.mul(3));
-  // Sound waves: arcs either side of it, ( ), rather than whole rings.
-  const sides = smoothstep(0.5, 0.8, abs(l.x.sub(-0.01)).div(max(r, 0.001)));
-  const ring = inside(float(0.0035).sub(abs(r.sub(wave.mul(0.07).add(0.06)))), 0.004).mul(wave.oneMinus().mul(0.8)).mul(sides);
-  const here = select(h.lessThan(0.45), float(1), float(0)).mul(airyCave(gpu, centre));
-  return vec2(shape, ring.mul(burst)).mul(here);
-}
-
 export function backWallMaterial(gpu: GpuSim) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
   const p = positionWorld;
   const surf = rock(p, uint(1));
-  // Bats and crickets on the backdrop of breathable open caverns (two staggered layers of bats).
-  const bats = max(bat(gpu, p.xy, 3, 0), bat(gpu, p.xy, 3, 17.3, 1.5));
-  const crickets = cricket(gpu, p.xy);
-  const fauna = max(bats.x, crickets.x);
-  const wall = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y))).mul(fauna.mul(-0.9).add(1));
+  const wall = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y)));
   const skyMix = smoothstep(surfaceY + 0.2, surfaceY + 0.8, p.y.add(noise(vec2(p.x.mul(0.5), 0)).mul(0.4)));
   const vis = explored(gpu, p);
   m.colorNode = mix(FOG, mix(wall, vec3(0), skyMix), vis);
-  const glow = vec3(3, 0.45, 0.15).mul(bats.y).add(vec3(0.35, 0.3, 0.12).mul(crickets.y));
   m.emissiveNode = mix(vec3(0), mix(vec3(0.75, 0.55, 0.4), vec3(0.3, 0.45, 0.75), smoothstep(surfaceY, surfaceY + 3, p.y)), skyMix)
-    .add(glow).mul(vis).add(fogHaze(p, vis));
+    .mul(vis).add(fogHaze(p, vis));
   if (!quality.low) m.normalNode = bumpNormal(surf.w);
   return m;
 }

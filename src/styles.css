@@ -12,6 +12,87 @@ canvas { display: block; }
 .splash { display: grid; place-items: center; height: 100%; font-size: 20px; color: var(--muted); }
 .splash.error { color: #ff8a7a; padding: 24px; text-align: center; }
 
+/* Loading screen: a riveted iron plate over the dark, with a pressure gauge, cogs and a glass tube */
+.loading {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px;
+  background: radial-gradient(ellipse at 50% 45%, #2a1c12 0%, #120c09 55%, #070506 100%);
+  transition: opacity 0.7s ease;
+}
+.loading::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.35;
+  background-image: repeating-linear-gradient(0deg, rgba(240, 184, 74, 0.05) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(90deg, rgba(240, 184, 74, 0.05) 0 1px, transparent 1px 32px);
+}
+.loading.out { opacity: 0; pointer-events: none; }
+.loading-plate {
+  position: relative; width: min(460px, 100%); box-sizing: border-box; padding: 26px 30px 22px; text-align: center;
+  background: linear-gradient(160deg, #3a3029 0%, #241d18 55%, #1a1411 100%);
+  border: 3px solid #8a6a32; border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #2a1f12, inset 0 2px 14px rgba(255, 200, 120, 0.08), 0 18px 50px rgba(0, 0, 0, 0.7);
+}
+.loading-plate .rivet {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f3d28a, #8a6a32 60%, #3a2a12);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.rivet.r0 { top: 8px; left: 8px; } .rivet.r1 { top: 8px; right: 8px; }
+.rivet.r2 { bottom: 8px; left: 8px; } .rivet.r3 { bottom: 8px; right: 8px; }
+.loading-name {
+  display: inline-block; padding: 6px 18px; font-weight: 800; font-size: 26px; letter-spacing: 5px; color: #2a1a08;
+  background: linear-gradient(#f3d28a, #c8933e 55%, #9a6a24); border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.6);
+}
+.loading-name span { display: block; font-size: 12px; font-weight: 400; font-style: italic; letter-spacing: 1px; color: #4a2e10; }
+.loading-works { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px 0 14px; }
+/* Everything that moves all the time is a transform animation on an HTML element, so the
+   compositor keeps it going while the main thread is busy building shaders. */
+.loading-cogs { position: relative; width: 150px; height: 100px; }
+.loading-cog { position: absolute; will-change: transform; }
+.loading-cog svg { display: block; width: 100%; height: 100%; }
+.loading-cog.big { left: 8px; top: 13px; width: 74px; height: 74px; animation: load-spin 6s linear infinite; }
+.loading-cog.small { left: 66px; top: -2px; width: 48px; height: 48px; animation: load-spin 3.86s linear infinite reverse; }
+.loading-cog .cog { fill: #6a5232; stroke: #c8933e; stroke-width: 1.5; }
+.loading-cog .hub { fill: #2a1f14; stroke: #f0b84a; stroke-width: 1.5; }
+@keyframes load-spin { to { transform: rotate(360deg); } }
+.loading-gauge { position: relative; width: 130px; height: 130px; }
+.loading-gauge svg { display: block; width: 100%; height: 100%; }
+.loading-gauge .bezel { fill: #8a6a32; stroke: #f3d28a; stroke-width: 1.5; }
+.loading-gauge .face { fill: #efe3c6; stroke: #3a2a12; stroke-width: 1.5; }
+.loading-gauge .redline { fill: none; stroke: #c0392b; stroke-width: 5; }
+.loading-gauge .tick { stroke: #2a1f14; stroke-width: 1.2; }
+.loading-gauge .psi { font-size: 9px; text-anchor: middle; fill: #5a4632; letter-spacing: 1px; }
+/* The needle pivots on the gauge's centre; inside it, a quiver like a needle under steam pressure */
+.loading-gauge .needle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; transition: transform 0.25s ease-out; will-change: transform; }
+.loading-gauge .needle i {
+  position: absolute; left: -3px; top: -44px; width: 6px; height: 51px; transform-origin: 3px 44px;
+  background: #9a2a1a; clip-path: polygon(50% 0, 100% 86%, 50% 100%, 0 86%);
+  animation: load-quiver 0.14s ease-in-out infinite alternate; will-change: transform;
+}
+@keyframes load-quiver { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
+.loading-gauge .cap {
+  position: absolute; left: calc(50% - 5px); top: calc(50% - 5px); width: 10px; height: 10px; border-radius: 50%;
+  background: #3a2a12; box-shadow: 0 0 0 1px #f0b84a;
+}
+.loading-tube {
+  position: relative; height: 12px; border-radius: 6px; overflow: hidden; border: 1px solid #8a6a32;
+  background: linear-gradient(rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.4)); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+/* The molten copper: scaled rather than resized, so it fills on the compositor like the needle */
+.loading-tube div {
+  height: 100%; background: linear-gradient(#ffd27a, #e07a2a 60%, #a8481a); box-shadow: 0 0 10px rgba(255, 150, 60, 0.8);
+  transform-origin: left; transition: transform 0.25s ease-out; will-change: transform;
+}
+/* A glint running along the glass */
+.loading-tube i {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 60px;
+  background: linear-gradient(90deg, transparent, rgba(255, 245, 210, 0.45), transparent);
+  animation: load-glint 1.6s linear infinite; will-change: transform;
+}
+@keyframes load-glint { from { transform: translateX(-60px); } to { transform: translateX(460px); } }
+.loading-line { margin-top: 10px; min-height: 18px; font-size: 13px; font-style: italic; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .loading-cog, .loading-gauge .needle i, .loading-tube i { animation: none; } }
+
 .hud { position: fixed; inset: 0; pointer-events: none; font-size: 13px; }
 .hud button, .hud .panel { pointer-events: auto; }
 .topbar {

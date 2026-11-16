@@ -1,4 +1,4 @@
-import { CELL, CELLS, CHUNK, CH, CW, EXPLORED_BIT, H, ISO, MATERIALS, Mat, W, cellIndex, chunkId } from '../config';
+import { CELL, CELLS, CHUNK, CH, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, W, cellIndex, chunkId } from '../config';
 
 export interface Rect { i0: number; j0: number; i1: number; j1: number }
 
@@ -149,7 +149,10 @@ export class Terrain {
         const fall = 1 - d * d * (3 - 2 * d);
         const before = this.density[k];
         if (before <= 0) continue;
-        const after = Math.max(0, before - amount * fall);
+        let after = Math.max(0, before - amount * fall);
+        // A cell ordered dug is cleared out completely once it gives way: left just under the
+        // threshold, it would hold the surface drawn through it almost half a cell proud.
+        if (after <= ISO && this.digMark[k] & DIG_BIT) after = 0;
         this.density[k] = after;
         out[m] = (out[m] ?? 0) + (before - after);
         // Dug out: its orders and stress go, but it stays explored (else the fog flickers back in).

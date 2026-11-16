@@ -76,11 +76,29 @@ the rock carries the smelter's hearth deck on gussets (its chimney strapped back
 the depot's roof on tie rods, and an outpost's pad deck and the bracket shelf its tank stands on.
 New building models use the same `WallMount` (`src/render/mount.tsx`). The depot's floor is a
 platform 15cm up on the highest ground under it, with a foundation down to the lowest (the ground
-under it may vary by up to 50cm). Each end probes for ground within 50cm up or down: where there is
-some, a ramp up to 1m long runs to it, ending wherever it would otherwise have to climb most steeply
-so no rock pokes through; where there isn't (a drop, a wall, no headroom), the end is fenced off.
-Ramps and fences are real colliders, so vehicles drive up onto the platform and can't fall off it.
-It needs a ramp on at least one end.
+under it may vary by up to 75cm). Each end follows the ground outward, column by column, as long as
+it stays within 1.5m up or down of the platform, and the ramp meets it at the nearest point that
+needs no steeper slope than about 30° (at least 75cm out where there's room, at most 2.5m), never
+cutting into rock or a building on the way; failing that, at the least steep point under 48°.
+Where there's no such ground (a sheer drop or wall, no headroom), the end is fenced off. Ramps
+and fences are real colliders, so vehicles drive up onto the platform and can't fall off it. It
+needs a ramp on at least one end.
+
+**Lights and loading.** Every material's shader depends on how many lights the scene has, so
+buildings and vehicles don't bring their own: their lamps ask the shared `LightPool`
+(`src/render/lightPool.tsx`) for one of a fixed set of lights, which go to the lit lamps nearest
+the middle of the view. Building something therefore never makes the renderer recompile
+everything. The loading screen (a pressure gauge, cogs and a glass tube filling with copper) stays
+up while `Preload` (in `Entities.tsx`) draws one of every building, a vehicle, falling rock, the
+placement holograms and the dig brush behind it and compiles their shaders, so the first of each
+built doesn't stall the game either. Building a shader still holds the main thread for up to half
+a second at a time (three.js builds them there), so everything on the loading screen that moves
+continuously is a CSS transform animation, which the browser's compositor keeps running anyway.
+
+**Dug cells are cleared out.** A cell ordered dug is set to empty once it gives way, rather than
+left just under the solid threshold, where the surface drawn through it would sit almost half a
+cell proud of the open air beside it. Level also sweeps out the loose skin of open cells above its
+floor that still hold some rock (along the foot of a slope), so the floor it leaves is flat.
 
 The slice is 2m deep (`DEPTH` in `src/config.ts`). Buildings and drones keep to a bay along the
 back wall (`BAY`, 1.25m), modelled as if the slice were that deep and pushed back by `BAY_Z`, so
@@ -182,8 +200,7 @@ The toolbar has three sections:
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 
-Open caverns with at least 80% oxygen have bats flitting and crickets hopping and chirping on their
-back walls (drawn in the back wall's shader), like the grotto beside the start cave. Drones shout the emotes from the design doc when their triggers fire (cave-in
+Drones shout the emotes from the design doc when their triggers fire (cave-in
 survivors, Carl's alcove, stuck drones, losses that still increased ore output, and so on).
 
 ## Architecture
