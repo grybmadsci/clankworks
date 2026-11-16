@@ -1,0 +1,62 @@
+# Clankworks — notes for Claude
+
+A 2.5D mining/colony game: React Three Fiber on `three/webgpu` (TSL node materials, compute
+shaders), rapier2d physics, a CPU voxel grid plus GPU fields. README.md has the full design and
+architecture; read its sections only when a task needs them. This file is the map.
+
+## Where things are
+- **Two threads.** The game (simulation, GPU kernels, renderer on an OffscreenCanvas) runs in a
+  worker: `src/worker/run.tsx` (entry `sim.worker.ts` → `shim.ts` → `run.tsx`). The page has only
+  the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
+  page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
+  `src/worker/state.ts` builds `HudState`.
+- `src/game/Game.ts` (~2.7k lines): all game logic (tools, buildings, depot siting, vehicles,
+  drones, struts, collapses, tutorial). `src/game/defs.ts`: what the HUD shares with it (tools,
+  costs, alerts, tutorial, material key), so the page never loads Game.ts. `tech.ts`: research
+  tree and building constants (`DEPOT`, `GIRDER`, ...). `inspect.ts`: the Info tool's cards.
+- `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
+  `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
+- `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
+  `Entities.tsx` (~1.3k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
+  `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
+  hologram shaders), `lightPool.tsx`, `renderGate.ts`, `input.ts`, `mount.tsx` (WallMount).
+- `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
+  Struts stand at `Z_STRUT` (−1.44) in Entities.tsx.
+
+## Rules that aren't obvious from one file
+- **Worker code has no DOM.** No `window`, `document`, `localStorage`, AudioContext or
+  `location` in anything under game/sim/gpu/render/worker. URL flags come from `src/params.ts`;
+  sounds go through `setSoundRemote` in `game/audio.ts`. The HUD sees only `HudState`; HUD
+  actions are `sim.call(...)` (whitelisted in `run.tsx`) or `sim.set(...)`.
+- **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of
+  16 real lights. Changing the light count recompiles every shader.
+- **Material variants share one shader.** Don't bake per-variant constants into TSL graphs; build
+  the graph once and read values with `materialReference` (see `rustGraph`, `hologramGraph`,
+  `digRingMaterial`). Each distinct graph is another slow shader compile on Windows.
+- **Anything that first appears mid-game goes in `Preload`** (Entities.tsx), or it compiles on
+  first draw and stalls the game. Check with the renderer's
+  `_pipelines.programs.fragment` count before and after.
+- **Buildings hang off the back wall** via `WallMount`, and use the base's kit
+  (baseModel.tsx). Keep their depth clear of the strut plane (the depot runs z −1.18 to −0.08).
+- Holograms reuse the building's `*Body` component with `material={holo}`; lights and glow
+  materials are skipped when `material` is passed.
+- Dig orders: cells whose centres are inside the brush; a dug cell is zeroed once it gives way
+  (terrain.ts `carve`).
+
+## Testing (WSL)
+- `npm run typecheck`, `npx vite build`.
+- Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
+  `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
+  `... scripts/debug-level.mjs` (10 checks). `HEADLESS=0` for profiling.
+- The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
+  `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
+  `window.__view`, `window.__quality`). Only HUD/DOM checks use `page.evaluate`. Smoke's
+  `fastForward` pauses the live frame loop so steps are exact.
+- Timing-sensitive smoke checks that occasionally flake: the vehicle climbing its drilled ramp.
+- Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
+  (`smoke-*.png`, `check-*.png`) aren't committed.
+
+## Conventions
+- Commit straight to main (no branches); don't push unless asked.
+- Comments explain why, in plain sentences, matching the surrounding density. Keep README.md's
+  relevant section in step with behaviour changes.
