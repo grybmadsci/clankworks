@@ -268,6 +268,8 @@ export class Game {
    * (`offset` is its height above its final resting place), then deploys; play starts after.
    */
   intro = { phase: 'drill' as 'drill' | 'deploy' | 'done', t: 0, offset: 0 };
+  /** The intro waits while this is set: the scene holds it until the loading screen is gone. */
+  introHeld = true;
   /** Initial / last-loaded fluid (water, magma, oxygen, toxic) and temperature per cell. */
   readonly fluidInit = new Float32Array(CELLS * 4);
   readonly tempInit = new Float32Array(CELLS);
@@ -1093,13 +1095,16 @@ export class Game {
     return this.room(i, j, di0, di1, rows);
   }
 
-  /** Whether columns i+di0..i+di1 have `rows` of open, unbuilt space from row j up: null if so. */
-  private room(i: number, j: number, di0: number, di1: number, rows: number): 'room' | 'built' | null {
+  /**
+   * Whether columns i+di0..i+di1 have `rows` of open, unbuilt space from row j up: null if so.
+   * `struts` false lets struts stand there (the vehicle depot stands in front of them).
+   */
+  private room(i: number, j: number, di0: number, di1: number, rows: number, struts = true): 'room' | 'built' | null {
     const t = this.terrain;
     for (let dj = 0; dj < rows; dj++) for (let di = di0; di <= di1; di++) {
       if (!t.isOpen(i + di, j + dj)) return 'room';
       const k = cellIndex(i + di, j + dj);
-      if (t.occupied[k] || t.strut[k] || t.girder[k]) return 'built';
+      if (t.occupied[k] || (struts && t.strut[k]) || t.girder[k]) return 'built';
     }
     return null;
   }
@@ -1253,7 +1258,9 @@ export class Game {
     }
     if (top - low > reach) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
     const site = { ...shed, y: top * CELL, foot: low * CELL, baseId: base.id };
-    const room = this.room(i, top, -3, 2, 5);
+    // Struts don't count: the depot stands in front of them (see DepotBody), so it can share
+    // their columns, and they never change where its ramps go.
+    const room = this.room(i, top, -3, 2, 5, false);
     if (room === 'room') return { ...site, error: 'Not enough room for a vehicle depot (needs 1.5m × 1.25m).' };
     if (room === 'built') return { ...site, error: 'Something is already built there.' };
     // Each end: follow the ground out column by column (it may step up or down, as long as it
@@ -1280,7 +1287,7 @@ export class Game {
           // Ground under the ramp may stand up to 10cm proud of it at the column's inner edge
           // (the wheels ride over that); and the ramp needs headroom above it.
           if (ground[c] > line(c * CELL) + 0.1) fits = false;
-          else if (this.room(edge + s * c, toCell(line((c + 0.5) * CELL) + 0.05), 0, 0, 2)) fits = false;
+          else if (this.room(edge + s * c, toCell(line((c + 0.5) * CELL) + 0.05), 0, 0, 2, false)) fits = false;
         }
         if (!fits) continue;
         if (slope <= DEPOT.slope && e + 1 >= minCells) { best = { run, y, slope }; break; }
@@ -1766,7 +1773,7 @@ export class Game {
     this.frames++;
     this.shake = Math.max(0, this.shake - dt * 2);
 
-    if (this.intro.phase !== 'done') this.updateIntro(dt);
+    if (this.intro.phase !== 'done' && !this.introHeld) this.updateIntro(dt);
     this.updateBots(dt);
     this.updateVehicles(dt);
     this.physics.timestep = dt;

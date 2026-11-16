@@ -106,7 +106,10 @@ floor that still hold some rock (along the foot of a slope), so the floor it lea
 The slice is 2m deep (`DEPTH` in `src/config.ts`). Buildings and drones keep to a bay along the
 back wall (`BAY`, 1.25m), modelled as if the slice were that deep and pushed back by `BAY_Z`, so
 the front 0.75m is a lane where vehicles drive past in front of the base and other buildings. The
-depot alone runs the full depth, so a vehicle parks inside it.
+depot reaches forward over the lane, so a vehicle parks inside it: its platform, ramps and shed run
+from just behind the cutaway back to just in front of the struts (which stand 1.44m back), hung
+off the wall plate behind on tie rods. Struts can stand behind it in the same columns, and they
+don't count when placing it or choosing its ramps.
 
 **Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, with
 ground to ramp down to on at least one end) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a

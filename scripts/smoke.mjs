@@ -20,14 +20,25 @@ page.on('pageerror', (e) => errors.push(e.message));
 
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) failed = true; };
-/** Advance the game with fixed 1/30s steps, yielding so readbacks and rendering can happen. */
+/**
+ * Advance the game with fixed 1/30s steps, yielding so readbacks and rendering can happen. The
+ * game's own frame loop is paused meanwhile, so exactly `seconds` pass: it runs in its worker
+ * alongside these steps, and would otherwise add however much real time they take.
+ */
 const fastForward = (seconds) => sim(async (s) => {
-  const g = window.__game;
-  for (let n = 0; n < s * 30; n++) {
-    g.update(1 / 30);
-    if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30));
+  const g = window.__game, paused = g.paused;
+  g.paused = true;
+  try {
+    for (let n = 0; n < s * 30; n++) {
+      g.update(1 / 30);
+      if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30));
+    }
+  } finally {
+    g.paused = paused;
   }
 }, seconds);
+/** Hold the game's own frame loop paused (or let it go), so input lands between exact steps. */
+const hold = (on) => sim((on) => { window.__game.paused = on; }, on);
 const shot = async (name) => { await page.waitForTimeout(600); await page.screenshot({ path: `smoke-${name}.png` }); };
 
 try {
@@ -566,6 +577,8 @@ try {
   // Smelters craft in batches: ore in, plate out; the Info card shows a progress ring and recipe.
   const craft = await sim(async () => {
     const g = window.__game, s = g.smelters[0];
+    // Start from an idle smelter: one partway through a batch would finish it first.
+    s.crafting = false; s.smeltTimer = 0;
     g.resources.ore += 2;
     const plates0 = g.platesMade;
     for (let n = 0; n < 30; n++) g.update(1 / 30);
@@ -745,7 +758,14 @@ try {
   check(room.max === 6, 'research lengthens girders');
   check(/dig range/.test(room.noRange) && /already has/.test(room.second) && room.depots === 1, 'one vehicle depot per base, within its dig range');
   check(room.vehicles === 1 && room.driving && Math.abs(room.y0 - room.floor - 0.41) < 0.08, `the depot builds one vehicle at a time, which sits on its raised floor (${(room.y0 - room.floor).toFixed(2)}m up) and is driven`);
-  const drive = async (keys, seconds) => { for (const k of keys) await page.keyboard.down(k); await fastForward(seconds); for (const k of keys) await page.keyboard.up(k); };
+  // Paused around the key presses too, so the vehicle drives for exactly `seconds`.
+  const drive = async (keys, seconds) => {
+    await hold(true);
+    for (const k of keys) await page.keyboard.down(k);
+    await fastForward(seconds);
+    for (const k of keys) await page.keyboard.up(k);
+    await hold(false);
+  };
   const vstate = () => sim(() => { const g = window.__game, v = g.vehicles[0], p = v.body.translation(); return { x: p.x, y: p.y, a: v.body.rotation(), bucket: { ...v.bucket }, ore: g.resources.ore }; });
   // Off the depot's ramp, over the girder and up to the copper face (pressed against a face for long,
   // the wheels start to climb it).

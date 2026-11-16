@@ -35,6 +35,8 @@ export const view = {
  */
 export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: () => void; onProgress?: (f: number) => void }) {
   const [loading, setLoading] = useState(true);
+  // The intro waits behind the loading screen (see Game.introHeld), so the player sees it all.
+  const done = () => { game.introHeld = false; setLoading(false); onLoaded?.(); };
   const setDpr = useThree((s) => s.setDpr);
   useEffect(() => { if (quality.low) setDpr(0.75); }, [setDpr]);
   useFrame((_, dt) => {
@@ -65,8 +67,8 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
       <GirderHologram game={game} />
       <ScrapHighlight game={game} />
       <Cursor game={game} preview={loading} />
-      {enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={() => { setLoading(false); onLoaded?.(); }} />}
-      {loading && !enabled('entities') && <Loaded onDone={() => { setLoading(false); onLoaded?.(); }} />}
+      {enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={done} />}
+      {loading && !enabled('entities') && <Loaded onDone={done} />}
       <CameraRig game={game} />
       {enabled('post') && !quality.low && <PostFx />}
       <Present />

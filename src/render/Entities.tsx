@@ -806,13 +806,18 @@ const DEPOT_MATS = {
  * roof carried on tie rods from the wall plate, with a rolled-up shutter, hazard-striped lintel,
  * a chain hoist, a workbench and a status lamp. Origin at its floor, centred.
  */
-/** The front face of the depot's platform and ramps (z). */
-const DEPOT_FRONT = -DEPTH / 2 + (DEPTH * 0.85) / 2;
+/**
+ * The depot's depth (world z): its platform, ramps and shed run from just behind the cutaway
+ * back to just in front of where struts stand (Z_STRUT, their footings reaching 0.19 either side),
+ * so a strut can stand behind it, in the same columns, without running through it. The shed hangs
+ * off the cavern wall behind on tie rods.
+ */
+const DEPOT_FRONT = -0.08, DEPOT_BACK = Z_STRUT + 0.26, DEPOT_DEPTH = DEPOT_FRONT - DEPOT_BACK, DEPOT_MID = (DEPOT_FRONT + DEPOT_BACK) / 2;
 /** A quad in side view (x, y pairs), extruded through the platform's depth. */
 function depotSlab(pts: number[]) {
   const shape = new THREE.Shape(Array.from({ length: pts.length / 2 }, (_, n) => new THREE.Vector2(pts[n * 2], pts[n * 2 + 1])));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPTH * 0.85, bevelEnabled: false });
-  g.translate(0, 0, DEPOT_FRONT - DEPTH * 0.85);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPOT_DEPTH, bevelEnabled: false });
+  g.translate(0, 0, DEPOT_BACK);
   return g;
 }
 
@@ -821,7 +826,7 @@ export interface DepotGround { foot: number; sides: DepotSide[] }
 
 export function DepotBody({ material, lamp, ground }: { material?: THREE.Material; lamp?: Ref<THREE.MeshBasicMaterial>; ground: DepotGround }) {
   const m = (own: THREE.Material) => material ?? own;
-  const w = DEPOT.width, h = DEPOT.height, back = -DEPTH * 0.9, top = DEPOT.deck;
+  const w = DEPOT.width, h = DEPOT.height, back = DEPOT_BACK + 0.03, top = DEPOT.deck;
   const { foot, sides } = ground;
   // The platform's foundation down to the lowest ground under it, and a ramp wedge per open side
   // from the platform's edge (x = 0, mirrored for the left) to the ground, sunk a little into it.
@@ -834,7 +839,7 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
     <>
       {/* The raised floor the vehicle parks on, with brass-edged ramps down to the cavern floor
           either side (the game gives them matching colliders) */}
-      <mesh position={[0, DEPOT.deck / 2, -DEPTH / 2]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[w, DEPOT.deck, DEPTH * 0.85]} /></mesh>
+      <mesh position={[0, DEPOT.deck / 2, DEPOT_MID]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[w, DEPOT.deck, DEPOT_DEPTH]} /></mesh>
       {foot < -0.01 && <mesh geometry={slabs.foundation} material={m(DEPOT_MATS.iron)} />}
       {[-1, 1].map((sx, n) => {
         const r = sides[n], ramp = slabs.ramps[n];
@@ -861,13 +866,14 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
       {[-w / 2, w / 2].map((x) => (
         <mesh key={x} position={[x, h / 2, back]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.06, h, 0.06]} /></mesh>
       ))}
-      {/* Tie rods from the top of the wall plate down to the roof's front corners */}
-      {[-w / 2 + 0.05, w / 2 - 0.05].map((x) => {
-        const z0 = wallZ(0) + 0.03, y0 = h + 0.42, z1 = -0.1, y1 = h + 0.06, len = Math.hypot(z1 - z0, y1 - y0);
-        return <mesh key={`t${x}`} position={[x, (y0 + y1) / 2, (z0 + z1) / 2]} rotation={[Math.atan2(z0 - z1, y0 - y1), 0, 0]} material={m(DEPOT_MATS.brass)}><cylinderGeometry args={[0.009, 0.009, len, 6]} /></mesh>;
-      })}
+      {/* Tie rods from the top of the wall plate down to the roof's corners, front and back: the
+          shed stands clear of the wall, struts can stand between */}
+      {[-w / 2 + 0.05, w / 2 - 0.05].flatMap((x) => [DEPOT_FRONT - 0.02, back].map((z1) => {
+        const z0 = wallZ(0) + 0.03, y0 = h + 0.42, y1 = h + 0.06, len = Math.hypot(z1 - z0, y1 - y0);
+        return <mesh key={`t${x}:${z1}`} position={[x, (y0 + y1) / 2, (z0 + z1) / 2]} rotation={[Math.atan2(z0 - z1, y0 - y1), 0, 0]} material={m(DEPOT_MATS.brass)}><cylinderGeometry args={[0.009, 0.009, len, 6]} /></mesh>;
+      }))}
       {/* Roof with a lip, the rolled-up shutter and a hazard-striped lintel */}
-      <mesh position={[0, h + 0.03, -DEPTH / 2 + 0.02]} rotation={[0.05, 0, 0]} material={m(DEPOT_MATS.wall)}><boxGeometry args={[w + 0.14, 0.05, DEPTH * 0.95]} /></mesh>
+      <mesh position={[0, h + 0.03, DEPOT_MID - 0.01]} rotation={[0.05, 0, 0]} material={m(DEPOT_MATS.wall)}><boxGeometry args={[w + 0.14, 0.05, DEPOT_DEPTH + 0.1]} /></mesh>
       <mesh position={[0, h - 0.05, -0.14]} rotation={[0, 0, Math.PI / 2]} material={m(DEPOT_MATS.frame)}><cylinderGeometry args={[0.055, 0.055, w - 0.06, 12]} /></mesh>
       {Array.from({ length: 10 }, (_, n) => (
         <mesh key={`s${n}`} position={[-w / 2 + 0.075 + n * ((w - 0.15) / 9), h - 0.13, -0.08]} rotation={[0, 0, 0.6]} material={m(n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe)}>
@@ -881,9 +887,9 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
       <mesh position={[0, h - 0.17, -0.06]} material={m(ELECTRO.copper)}><boxGeometry args={[w - 0.16, 0.018, 0.02]} /></mesh>
       <mesh position={[0, h - 0.17, -0.048]} material={m(ELECTRO.arc)}><boxGeometry args={[w - 0.2, 0.006, 0.006]} /></mesh>
       {/* Chain hoist on a beam */}
-      <mesh position={[0, h - 0.12, -DEPTH / 2]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.05, DEPTH * 0.8, 0.05]} /></mesh>
-      <mesh position={[0.2, h - 0.35, -DEPTH / 2]} material={m(DEPOT_MATS.brass)}><cylinderGeometry args={[0.006, 0.006, 0.42, 4]} /></mesh>
-      <mesh position={[0.2, h - 0.58, -DEPTH / 2]} rotation={[0, 0, Math.PI / 2]} material={m(DEPOT_MATS.brass)}><torusGeometry args={[0.03, 0.008, 6, 12, Math.PI * 1.4]} /></mesh>
+      <mesh position={[0, h - 0.12, DEPOT_MID]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.05, DEPOT_DEPTH * 0.9, 0.05]} /></mesh>
+      <mesh position={[0.2, h - 0.35, DEPOT_MID]} material={m(DEPOT_MATS.brass)}><cylinderGeometry args={[0.006, 0.006, 0.42, 4]} /></mesh>
+      <mesh position={[0.2, h - 0.58, DEPOT_MID]} rotation={[0, 0, Math.PI / 2]} material={m(DEPOT_MATS.brass)}><torusGeometry args={[0.03, 0.008, 6, 12, Math.PI * 1.4]} /></mesh>
       {/* Workbench with a toolbox, against the back wall */}
       <mesh position={[-0.5, 0.28, back + 0.16]} material={m(DEPOT_MATS.bench)}><boxGeometry args={[0.4, 0.04, 0.22]} /></mesh>
       {[-0.67, -0.33].map((x) => <mesh key={x} position={[x, 0.13, back + 0.16]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.03, 0.26, 0.18]} /></mesh>)}
@@ -911,13 +917,13 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
  */
 function DepotFence({ material }: { material?: THREE.Material }) {
   const m = (own: THREE.Material) => material ?? own;
-  const zs = [DEPOT_FRONT - 0.04, -DEPTH / 2, DEPOT_FRONT - DEPTH * 0.85 + 0.04], len = DEPTH * 0.85 - 0.08;
+  const zs = [DEPOT_FRONT - 0.04, DEPOT_MID, DEPOT_BACK + 0.04], len = DEPOT_DEPTH - 0.08;
   return (
     <group position={[-0.025, DEPOT.deck, 0]}>
       {zs.map((z) => <mesh key={z} position={[0, DEPOT.fence / 2, z]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[0.03, DEPOT.fence, 0.03]} /></mesh>)}
       {zs.map((z) => <mesh key={`c${z}`} position={[0, DEPOT.fence + 0.01, z]} material={m(DEPOT_MATS.brass)}><sphereGeometry args={[0.02, 8, 6]} /></mesh>)}
       {[DEPOT.fence * 0.55, DEPOT.fence - 0.03].map((y) => (
-        <mesh key={y} position={[0, y, -DEPTH / 2]} material={m(DEPOT_MATS.brass)}><boxGeometry args={[0.018, 0.018, len]} /></mesh>
+        <mesh key={y} position={[0, y, DEPOT_MID]} material={m(DEPOT_MATS.brass)}><boxGeometry args={[0.018, 0.018, len]} /></mesh>
       ))}
       {Array.from({ length: 8 }, (_, n) => (
         <mesh key={`k${n}`} position={[0, 0.03, DEPOT_FRONT - 0.04 - (n + 0.5) * (len / 8)]} material={m(n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe)}>
