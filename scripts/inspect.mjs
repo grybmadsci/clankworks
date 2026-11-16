@@ -1,7 +1,7 @@
 // Debug helper: node scripts/inspect.mjs [query] [seconds] — logs console output with timestamps
 // and samples game state once per second. Expects `npm run dev` on port 5287, or run it through
 // scripts/win.mjs.
-import { baseUrl, gotoApp, launchBrowser, newPage } from './browser.mjs';
+import { baseUrl, gotoApp, inSim, launchBrowser, newPage } from './browser.mjs';
 
 const [query = '', seconds = '8'] = process.argv.slice(2);
 const browser = await launchBrowser();
@@ -13,9 +13,10 @@ page.on('pageerror', (e) => console.log(`${stamp()} [pageerror] ${e.message.slic
 await gotoApp(page, new URL(query, baseUrl ?? 'http://localhost:5287/').href);
 for (let s = 0; s < Number(seconds); s++) {
   await page.waitForTimeout(1000);
-  const info = await page.evaluate(() => {
-    const g = window.__game, c = document.querySelector('canvas');
-    return g && { t: g.time.toFixed(1), frames: g.frames, low: c?.dataset.quality, canvas: c && `${c.width}x${c.height}`, bots: g.bots.map((b) => b.state).join(',') };
+  // The game runs in a worker (see browser.mjs's inSim).
+  const info = await inSim(page, () => {
+    const g = window.__game;
+    return g && { t: g.time.toFixed(1), frames: g.frames, low: window.__quality?.low, bots: g.bots.map((b) => b.state).join(',') };
   }).catch((e) => 'eval failed ' + e.message);
   console.log(`${stamp()} state ${JSON.stringify(info)}`);
 }

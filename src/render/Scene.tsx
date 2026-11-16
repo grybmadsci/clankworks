@@ -7,29 +7,27 @@ import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { CELL, DEPTH, H, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
-import { unlockAudio } from '../game/audio';
 import { BRUSH, type Game } from '../game/Game';
 import { DepotBody, type DepotGround, Entities, Preload, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { renderGate } from './renderGate';
+import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
 
-/** Shared with the DOM HUD, which projects speech bubbles itself. */
+/** The camera and what the pointer is over, for the tools and the HUD state (see worker/state). */
 export const view = {
   camera: null as THREE.PerspectiveCamera | null,
   /** Where the pointer meets the cutaway face (z = 0), or null when it is off the canvas. */
   cursor: null as { x: number; y: number } | null,
   /** The pointer's ray, refreshed every frame so it stays right while the camera moves. */
   ray: null as THREE.Ray | null,
-  /** Pointer position in CSS pixels, for HUD tooltips. */
-  mouse: { x: 0, y: 0 },
   /** Centre the camera on a world position (set up by the camera rig). */
   goto: (_x: number, _y: number) => {},
 };
-(window as unknown as { __view: typeof view }).__view = view;
+(globalThis as unknown as { __view: typeof view }).__view = view;
 
 /**
  * `onProgress` (0-1) as the shaders compile and `onLoaded` once every model's are (see Preload),
@@ -81,20 +79,18 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
  * Left mouse applies the active tool on the z=0 cutaway plane.
  */
 function CameraRig({ game }: { game: Game }) {
-  const { camera, gl } = useThree();
+  const { camera } = useThree();
   const state = useRef({ x: game.layout.depot.x, y: game.layout.depot.y + 1, dist: 16, following: true, ndc: null as THREE.Vector2 | null, recast: null as null | (() => void), keys: new Set<string>(), painting: false, panning: null as null | { x: number; y: number }, rightClick: null as null | { x: number; y: number } });
 
   useEffect(() => {
     view.camera = camera as THREE.PerspectiveCamera;
-    const el = gl.domElement;
     const s = state.current;
     view.goto = (x, y) => { s.x = x; s.y = y; };
     const raycaster = new THREE.Raycaster();
     const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-    const toWorld = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, camera);
+    const ndcOf = (x: number, y: number) => new THREE.Vector2((x / input.size.width) * 2 - 1, -(y / input.size.height) * 2 + 1);
+    const toWorld = (x: number, y: number) => {
+      raycaster.setFromCamera(ndcOf(x, y), camera);
       const hit = new THREE.Vector3();
       return raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
     };
@@ -106,75 +102,60 @@ function CameraRig({ game }: { game: Game }) {
       view.ray = raycaster.ray.clone();
       view.cursor = raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
     };
-    const track = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      view.mouse = { x: e.clientX, y: e.clientY };
-      const over = e.target === el && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      s.ndc = over ? new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1) : null;
-    };
-    const down = (e: PointerEvent) => {
-      unlockAudio();
-      if (e.button === 2 || e.button === 1) {
-        s.panning = { x: e.clientX, y: e.clientY };
-        // A right-click that doesn't drag (see `up`) resets the cursor; dragging pans.
-        s.rightClick = e.button === 2 ? { x: e.clientX, y: e.clientY } : null;
-        return;
+    // Input comes from the page (see render/input): positions are CSS px relative to the canvas.
+    return onInput((e) => {
+      switch (e.kind) {
+        case 'pointerdown': {
+          if (e.button === 2 || e.button === 1) {
+            s.panning = { x: e.x, y: e.y };
+            // A right-click that doesn't drag (see pointerup) resets the cursor; dragging pans.
+            s.rightClick = e.button === 2 ? { x: e.x, y: e.y } : null;
+            return;
+          }
+          const p = toWorld(e.x, e.y);
+          if (!p) return;
+          s.painting = true;
+          game.useTool(p.x, p.y, false);
+          return;
+        }
+        case 'pointermove': {
+          s.ndc = e.over ? ndcOf(e.x, e.y) : null;
+          const p = toWorld(e.x, e.y);
+          if (s.panning) {
+            const scale = s.dist * 0.0012;
+            s.x -= (e.x - s.panning.x) * scale;
+            s.y += (e.y - s.panning.y) * scale;
+            s.panning = { x: e.x, y: e.y };
+          } else if (s.painting && p) {
+            game.useTool(p.x, p.y, true);
+          }
+          return;
+        }
+        case 'pointerup': {
+          const rc = s.rightClick;
+          s.rightClick = null;
+          if (e.button === 2 && rc && Math.hypot(e.x - rc.x, e.y - rc.y) < 6) {
+            s.painting = false; s.panning = null;
+            game.resetCursor();
+            return;
+          }
+          if (s.painting) game.toolUp(toWorld(e.x, e.y)?.x);
+          s.painting = false; s.panning = null;
+          return;
+        }
+        case 'wheel':
+          s.dist = Math.min(42, Math.max(6, s.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+          return;
+        case 'keydown': case 'keyup': {
+          if (e.kind === 'keydown') s.keys.add(e.key.toLowerCase()); else s.keys.delete(e.key.toLowerCase());
+          // The same keys drive a vehicle, when the player is driving one. Space toggles the drill.
+          const k = (...names: string[]) => names.some((n) => s.keys.has(n)) ? 1 : 0;
+          const toggle = e.kind === 'keydown' && e.key === ' ' && !e.repeat && !!game.driving;
+          game.drive = { throttle: k('d', 'arrowright') - k('a', 'arrowleft'), tilt: k('w', 'arrowup') - k('s', 'arrowdown'), drill: game.drive.drill !== toggle };
+        }
       }
-      const p = toWorld(e);
-      if (!p) return;
-      s.painting = true;
-      el.setPointerCapture(e.pointerId);
-      game.useTool(p.x, p.y, false);
-    };
-    const move = (e: PointerEvent) => {
-      track(e);
-      const p = toWorld(e);
-      if (s.panning) {
-        const scale = s.dist * 0.0012;
-        s.x -= (e.clientX - s.panning.x) * scale;
-        s.y += (e.clientY - s.panning.y) * scale;
-        s.panning = { x: e.clientX, y: e.clientY };
-      } else if (s.painting && p) {
-        game.useTool(p.x, p.y, true);
-      }
-    };
-    const up = (e: PointerEvent) => {
-      const rc = s.rightClick;
-      s.rightClick = null;
-      if (e.button === 2 && rc && Math.hypot(e.clientX - rc.x, e.clientY - rc.y) < 6) {
-        s.painting = false; s.panning = null;
-        game.resetCursor();
-        return;
-      }
-      if (s.painting) game.toolUp(toWorld(e)?.x);
-      s.painting = false; s.panning = null;
-    };
-    const wheel = (e: WheelEvent) => { e.preventDefault(); s.dist = Math.min(42, Math.max(6, s.dist * (1 + Math.sign(e.deltaY) * 0.1))); };
-    const key = (e: KeyboardEvent) => {
-      if (e.type === 'keydown') s.keys.add(e.key.toLowerCase()); else s.keys.delete(e.key.toLowerCase());
-      // The same keys drive a vehicle, when the player is driving one. Space toggles the drill.
-      const k = (...names: string[]) => names.some((n) => s.keys.has(n)) ? 1 : 0;
-      const toggle = e.type === 'keydown' && e.key === ' ' && !e.repeat && !!game.driving;
-      game.drive = { throttle: k('d', 'arrowright') - k('a', 'arrowleft'), tilt: k('w', 'arrowup') - k('s', 'arrowdown'), drill: game.drive.drill !== toggle };
-    };
-    const menu = (e: Event) => e.preventDefault();
-    el.addEventListener('pointerdown', down);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    el.addEventListener('wheel', wheel, { passive: false });
-    el.addEventListener('contextmenu', menu);
-    window.addEventListener('keydown', key);
-    window.addEventListener('keyup', key);
-    return () => {
-      el.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      el.removeEventListener('wheel', wheel);
-      el.removeEventListener('contextmenu', menu);
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('keyup', key);
-    };
-  }, [camera, gl, game]);
+    });
+  }, [camera, game]);
 
   useFrame((_, dt) => {
     const s = state.current;

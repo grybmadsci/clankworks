@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-
-/** Where loading has got to: building the world, starting the GPU, compiling every model's shaders. */
-export type LoadStage = 'boot' | 'gpu' | 'compile' | 'done';
+import type { LoadStage } from '../worker/protocol';
 
 /** Where each stage starts on the gauge; compiling reports its own progress across its span. */
 const START: Record<LoadStage, number> = { boot: 0, gpu: 0.15, compile: 0.3, done: 1 };

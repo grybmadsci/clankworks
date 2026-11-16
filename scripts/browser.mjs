@@ -30,3 +30,22 @@ export async function gotoApp(page, url) {
     }
   }
 }
+
+/**
+ * Run `fn(arg)` in the game worker, where the game and camera live (window.__game, window.__view;
+ * `window` there stands for the worker's globals). Like page.evaluate, `fn` can't close over
+ * anything, and its result comes back as plain data.
+ */
+export function inSim(page, fn, arg) {
+  return page.evaluate(([src, a]) => window.__sim(src, a), [fn.toString(), arg]);
+}
+
+/** Like page.waitForFunction, for a condition on the game in its worker. */
+export async function waitForSim(page, fn, arg, { timeout = 30000, interval = 100 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (await inSim(page, fn, arg)) return;
+    if (Date.now() > end) throw new Error(`waitForSim timed out: ${fn.toString().slice(0, 120)}`);
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}

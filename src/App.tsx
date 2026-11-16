@@ -1,67 +1,53 @@
-import { Canvas } from '@react-three/fiber';
-import { useEffect, useState } from 'react';
-import * as THREE from 'three/webgpu';
-import { Game, type Level } from './game/Game';
-import { chooseQuality } from './render/quality';
-import { Scene } from './render/Scene';
+import { useEffect, useRef, useState } from 'react';
 import { Hud } from './ui/Hud';
-import { Loading, type LoadStage } from './ui/Loading';
+import { Loading } from './ui/Loading';
+import { sim, startSim } from './ui/sim';
+import type { LoadStage } from './worker/protocol';
 
 declare global {
-  interface Window { __game?: Game; __ready?: boolean }
+  interface Window { __ready?: boolean }
 }
 
-const gpuHandles: unknown[] = [];
-
+/**
+ * The page: a canvas the game worker draws on (see ui/sim), the loading screen while it starts,
+ * and the HUD once it's running. The game itself never runs on this thread.
+ */
 export function App() {
-  const [game, setGame] = useState<Game | null>(null);
-  const [gpuReady, setGpuReady] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [stage, setStage] = useState<LoadStage>('boot');
   const [compiled, setCompiled] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const stage: LoadStage = loaded ? 'done' : gpuReady ? 'compile' : game ? 'gpu' : 'boot';
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current || !canvas.current) return;
+    started.current = true;
+    if (!navigator.gpu) { setError('This game needs WebGPU (compute shaders). Try a recent Chrome or Edge.'); return; }
+    if (!('transferControlToOffscreen' in canvas.current)) { setError('This game needs OffscreenCanvas. Try a recent Chrome or Edge.'); return; }
+    startSim(canvas.current, (s, progress) => {
+      setStage(s);
+      if (progress !== undefined) setCompiled(progress);
+    }, setError);
+  }, []);
+
+  // The HUD needs the worker's first state; it comes with the first drawn frame.
+  const [hasState, setHasState] = useState(false);
+  useEffect(() => {
+    if (stage !== 'done' || hasState) return;
+    const id = setInterval(() => { if (sim.state) setHasState(true); }, 16);
+    return () => clearInterval(id);
+  }, [stage, hasState]);
+  const loaded = stage === 'done' && hasState;
   // Ready once the HUD is up too (a parent's effects run after its children's), so its key
   // handlers are listening by then.
   useEffect(() => { if (loaded) window.__ready = true; }, [loaded]);
 
-  useEffect(() => {
-    if (!navigator.gpu) { setError('This game needs WebGPU (compute shaders). Try a recent Chrome or Edge.'); return; }
-    const param = new URLSearchParams(location.search).get('level');
-    const level: Level = param === 'debug' ? param : 'normal';
-    Game.create(undefined, level).then((g) => { window.__game = g; setGame(g); }, (e) => setError(String(e)));
-  }, []);
-
   if (error) return <div className="splash error">{error}</div>;
-  // The loading screen stays in the same place in the tree throughout, so its gauge never resets.
   return (
     <>
-      {game && <Canvas
-        camera={{ fov: 38, near: 0.1, far: 120, position: [16, 40, 16] }}
-        dpr={new URLSearchParams(location.search).get('quality') === 'low' ? 0.75 : [1, 2]}
-        gl={async (props) => {
-          // Request the device ourselves and keep the adapter referenced for the page's lifetime;
-          // some Chromium builds drop the GPU instance when only the device is held.
-          const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-          const device = await adapter!.requestDevice({
-            requiredLimits: { maxStorageBufferBindingSize: adapter!.limits.maxStorageBufferBindingSize, maxBufferSize: adapter!.limits.maxBufferSize },
-          });
-          gpuHandles.push(adapter, device);
-          if (chooseQuality(adapter)) (props as { canvas: HTMLCanvasElement }).canvas.dataset.quality = 'low';
-          const renderer = new THREE.WebGPURenderer({ ...(props as object), antialias: true, device } as ConstructorParameters<typeof THREE.WebGPURenderer>[0]);
-          await renderer.init();
-          if (!(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend) {
-            setError('WebGPU is unavailable, so the compute shaders cannot run.');
-          }
-          renderer.toneMapping = THREE.ACESFilmicToneMapping;
-          game.attachGpu(renderer);
-          setGpuReady(true);
-          return renderer;
-        }}
-      >
-        {gpuReady && <Scene game={game} onProgress={setCompiled} onLoaded={() => setLoaded(true)} />}
-      </Canvas>}
-      {game && loaded && <Hud game={game} />}
-      <Loading stage={stage} progress={compiled} />
+      <canvas ref={canvas} className="view" />
+      {loaded && <Hud />}
+      <Loading stage={loaded ? 'done' : stage === 'done' ? 'compile' : stage} progress={stage === 'done' ? 1 : compiled} />
     </>
   );
 }

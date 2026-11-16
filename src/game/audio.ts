@@ -1,6 +1,15 @@
 // Synthesized scrapbot chirps. The AudioContext is created lazily on the first user gesture.
 let ctx: AudioContext | null = null;
 
+/** The sounds the game can play, by name, for sending them from the worker to the page. */
+export type Sound = 'chirp' | 'rumble' | 'creak' | 'alarm';
+/**
+ * Where sounds go instead of playing here. The game runs in a worker, which has no AudioContext,
+ * so it hands each sound to the page (see playSound) to play.
+ */
+let remote: ((sound: Sound, args: number[]) => void) | null = null;
+export function setSoundRemote(send: typeof remote) { remote = send; }
+
 let master: GainNode | null = null;
 let volume = 0.8;
 
@@ -26,6 +35,7 @@ export function unlockAudio() {
 
 /** A short warbling robot chirp; `mood` shifts pitch (positive = cheerful, negative = panic). */
 export function chirp(mood = 0, notes = 3) {
+  if (remote) return remote('chirp', [mood, notes]);
   if (!ctx || ctx.state !== 'running') return;
   const now = ctx.currentTime;
   const gain = ctx.createGain();
@@ -48,6 +58,7 @@ export function chirp(mood = 0, notes = 3) {
 
 /** Low thump for cave-ins and the drill. */
 export function rumble(strength = 1) {
+  if (remote) return remote('rumble', [strength]);
   if (!ctx || ctx.state !== 'running') return;
   const now = ctx.currentTime;
   const osc = ctx.createOscillator();
@@ -64,6 +75,7 @@ export function rumble(strength = 1) {
 
 /** Groaning rock: a detuned low sawtooth bending downward, for cracking ceilings. */
 export function creak(strength = 1) {
+  if (remote) return remote('creak', [strength]);
   if (!ctx || ctx.state !== 'running') return;
   const now = ctx.currentTime;
   const len = 0.35 + Math.random() * 0.4;
@@ -87,6 +99,7 @@ export function creak(strength = 1) {
 
 /** Two-tone klaxon for a new cave-in warning. */
 export function alarm() {
+  if (remote) return remote('alarm', []);
   if (!ctx || ctx.state !== 'running') return;
   const now = ctx.currentTime;
   const osc = ctx.createOscillator();
@@ -100,4 +113,9 @@ export function alarm() {
   osc.connect(gain).connect(out());
   osc.start(now);
   osc.stop(now + 0.8);
+}
+
+/** Play a sound the worker sent over (see setSoundRemote). */
+export function playSound(sound: Sound, args: number[]) {
+  ({ chirp, rumble, creak, alarm } as Record<Sound, (...a: number[]) => void>)[sound](...args);
 }

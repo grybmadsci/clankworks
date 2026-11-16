@@ -84,16 +84,19 @@ Where there's no such ground (a sheer drop or wall, no headroom), the end is fen
 and fences are real colliders, so vehicles drive up onto the platform and can't fall off it. It
 needs a ramp on at least one end.
 
-**Lights and loading.** Every material's shader depends on how many lights the scene has, so
-buildings and vehicles don't bring their own: their lamps ask the shared `LightPool`
-(`src/render/lightPool.tsx`) for one of a fixed set of lights, which go to the lit lamps nearest
-the middle of the view. Building something therefore never makes the renderer recompile
-everything. The loading screen (a pressure gauge, cogs and a glass tube filling with copper) stays
-up while `Preload` (in `Entities.tsx`) draws one of every building, a vehicle, falling rock, the
-placement holograms and the dig brush behind it and compiles their shaders, so the first of each
-built doesn't stall the game either. Building a shader still holds the main thread for up to half
-a second at a time (three.js builds them there), so everything on the loading screen that moves
-continuously is a CSS transform animation, which the browser's compositor keeps running anyway.
+**Lights and loading.** three.js writes each point light's code into every lit material's
+shader, so the number of lights sets how big, and how slow to compile, every shader is, and
+changing it recompiles them all. So nothing brings its own light: buildings, vehicles, drone head
+lamps, strut lamps and the base's lamps all ask the shared `LightPool` (`src/render/lightPool.tsx`)
+for one of 12 lights, which go (fading in and out) to the lit lamps nearest the middle of the view.
+The loading screen (a pressure gauge, cogs and a glass tube filling with copper) stays up while
+`Preload` (in `Entities.tsx`) draws one of every building, a vehicle, falling rock, the placement
+holograms and the dig brush behind it and compiles every shader with `compileAsync`, against the
+post-processing pass's own render target (`src/render/renderGate.ts`); nothing is drawn until
+that's done. A pipeline compiled on first draw instead is compiled synchronously, which stalls
+Chrome's GPU process and with it every frame on the page. The preloaded models stay mounted,
+hidden, afterwards: three.js releases a pipeline once nothing uses it, and the next building of
+that kind would compile it all over again.
 
 **Dug cells are cleared out.** A cell ordered dug is set to empty once it gives way, rather than
 left just under the solid threshold, where the surface drawn through it would sit almost half a
@@ -205,6 +208,22 @@ survivors, Carl's alcove, stuck drones, losses that still increased ore output, 
 
 ## Architecture
 
+**Threads (`src/worker`, `src/ui/sim.ts`).** The game runs in a web worker: the simulation, the
+GPU kernels and the renderer, which draws on the page's canvas handed over as an OffscreenCanvas
+(R3F's `createRoot` on it, in `src/worker/run.tsx`). Building shaders, meshing terrain and
+stepping physics therefore never hold up the page. The page's main thread only has the HUD, the
+loading screen, input and sound (`src/App.tsx`, `src/ui`). They talk in messages
+(`src/worker/protocol.ts`):
+- the page forwards pointer, wheel and key events (`src/render/input.ts` replays them for the
+  camera rig and tools), HUD actions as whitelisted game calls or settings patches, and resizes;
+- the worker sends loading progress, every frame a `HudState` snapshot of everything the HUD
+  shows (with world positions it pins things to already projected to the screen, and the Info
+  tool's card), and the sounds the game plays, which the page synthesises (the worker has no
+  AudioContext).
+What the HUD shares with the game (tools, costs, alerts, the tutorial, the material key) lives in
+`src/game/defs.ts`, so the page never loads the simulation's code. URL flags reach the worker
+through `src/params.ts`.
+
 The simulation is split between a CPU-authoritative 2D voxel grid and GPU-resident fields.
 
 **Chunks (`src/game/chunks.ts`, `src/sim/worldgen.ts`).** The 512×768-cell world is split into
@@ -286,6 +305,10 @@ Each kernel gets its own storage node over the shared attribute.
   `smoke-*.png` screenshots.
 - `tests/gpu.html` (served by `npm run dev`) builds the starting world and dispatches the
   kernels in stages. `?only=spawn` runs one stage; `?loop=readback` stress-tests the full update.
+- The game lives in a worker, so test scripts reach it through `inSim(page, fn, arg)` (and
+  `waitForSim`) from `scripts/browser.mjs`: it sends `fn`'s source to the worker, where `window`
+  stands for the worker's globals (`window.__game`, `window.__view`), and returns the result.
+  Checks on the HUD itself stay in `page.evaluate`.
 - Debug flags: `?no=post,mesh,fluid,particles,entities,sim,readback,meshfx,lamps,laser` disables
   subsystems.
   `?quality=low|high` overrides the automatic quality tier. Software adapters such as

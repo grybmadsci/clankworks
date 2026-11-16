@@ -1,0 +1,72 @@
+import * as THREE from 'three/webgpu';
+import { CELL, Z_ACTORS } from '../config';
+import { TUTORIAL } from '../game/defs';
+import { bucketTotal, type Game } from '../game/Game';
+import { inspect, type Inspection } from '../game/inspect';
+import { view } from '../render/Scene';
+import type { HudState, Ndc } from './protocol';
+
+const v = new THREE.Vector3();
+/** Where a world position lands on screen, in normalised device coordinates. */
+function ndc(x: number, y: number, z: number): Ndc {
+  if (!view.camera) return { nx: 0, ny: 0 };
+  v.set(x, y, z).project(view.camera);
+  return { nx: v.x, ny: v.y };
+}
+
+/** The Info tool's card, refreshed ten times a second rather than every frame. */
+let inspected: Inspection | null = null, inspectAt = 0;
+function inspection(game: Game, now: number) {
+  const ray = view.ray;
+  if (game.tool !== 'info' || game.paused || !ray || !view.cursor) return (inspected = null);
+  if (now < inspectAt) return inspected;
+  inspectAt = now + 100;
+  inspected = inspect(game, (z) => {
+    const t = (z - ray.origin.z) / ray.direction.z;
+    return { x: ray.origin.x + ray.direction.x * t, y: ray.origin.y + ray.direction.y * t };
+  });
+  if (inspected) game.tutorialNote(`saw:${inspected.kind}`);
+  return inspected;
+}
+
+/** Everything the HUD shows, as plain data for the page (see HudState). */
+export function hudState(game: Game, now: number): HudState {
+  const step = TUTORIAL[game.tutorial.step];
+  const d = game.driving;
+  const drag = game.tool === 'girder' ? game.girderDrag : null;
+  const girder = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : null;
+  return {
+    time: game.time,
+    resources: { ...game.resources },
+    drones: { alive: game.bots.filter((b) => !b.dead).length, capacity: game.droneCapacity },
+    platesMade: game.platesMade,
+    quota: game.quota,
+    intro: { phase: game.intro.phase, offset: game.intro.offset },
+    tool: game.tool,
+    overlay: game.overlay,
+    materialMask: game.materialMask,
+    paused: game.paused,
+    alerts: { ...game.alerts },
+    log: game.log.slice(-8).map((l) => ({ id: l.id, kind: l.kind, text: l.text })),
+    collapses: game.pendingCollapses.map((p) => ({ id: p.id, x: p.x, y: p.y, left: Math.max(0, p.due - game.time), ...ndc(p.x, p.y, 0) })),
+    driving: d && {
+      id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), pickup: d.pickup,
+      pickupDrones: game.bots.filter((b) => !b.dead && b.pickup === d.id).length, drill: game.drive.drill,
+    },
+    bucketSize: game.bucketSize,
+    strutConfirm: game.strutConfirm && ndc(game.strutConfirm.x, game.strutConfirm.y, 0),
+    tutorial: {
+      step: game.tutorial.step, checked: [...game.tutorial.checked], doneAt: game.tutorial.doneAt,
+      progress: step ? step.items.map((item) => item.progress?.(game) ?? null) : [],
+    },
+    researched: [...game.researched],
+    strutCost: game.strutCost,
+    girderMax: game.girderMax,
+    girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },
+    inspect: inspection(game, now),
+    bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
+    struts: game.alerts.strut ? game.struts.filter((s) => s.broken || s.atRisk)
+      .map((s) => ({ id: s.id, broken: s.broken, ...ndc((s.i + 0.5) * CELL, ((s.j0 + s.j1 + 1) / 2) * CELL, 0) })) : [],
+    unstable: game.alerts.structural ? game.unstable.map((u) => ({ key: u.key, ratio: u.ratio, ...ndc(u.x, u.y, 0) })) : [],
+  };
+}

@@ -473,11 +473,11 @@ function CogMount({ x, y, z, axle = true, width = 0.06 }: { x: number; y: number
 }
 
 /** Hex digits as nixie glyphs: fine red-orange wire strokes with a glow, drawn once and shared. */
-let nixieDigits: THREE.CanvasTexture[] | null = null;
+let nixieDigits: THREE.CanvasTexture<OffscreenCanvas>[] | null = null;
 function digits() {
   nixieDigits ??= '0123456789ABCDEF'.split('').map((ch) => {
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 96;
+    // Drawn on an OffscreenCanvas: the renderer runs in a worker, which has no document.
+    const c = new OffscreenCanvas(64, 96);
     const g = c.getContext('2d')!;
     g.font = '200 82px Georgia, serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';

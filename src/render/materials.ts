@@ -5,6 +5,8 @@ import { enabled } from '../debug';
 import { GpuSim } from '../gpu/GpuSim';
 import { noise2 } from '../gpu/kernels';
 import { quality } from './quality';
+import { MATERIAL_KEY } from '../game/defs';
+export { MATERIAL_KEY };
 import { boundaryWarp, crackMask, rockSurface } from './rock';
 
 type Node = any;
@@ -29,18 +31,6 @@ const PARTICLE_COLORS = [
 export const overlayMode = uniform(0, 'int');
 /** Materials shown by the material layer, one bit per material id. */
 export const materialMask = uniform(0x3fe, 'uint');
-/** High-contrast pastels for the material layer, by material id (also used by the HUD key). */
-export const MATERIAL_KEY = [
-  { id: 1, name: 'Dirt', color: '#f2d79a' },
-  { id: 2, name: 'Granite', color: '#9db8ff' },
-  { id: 3, name: 'Copper ore', color: '#ff9a6b' },
-  { id: 4, name: 'Ice', color: '#a6f2ff' },
-  { id: 5, name: 'Bedrock', color: '#c9c9d6' },
-  { id: 6, name: 'Rubble', color: '#e2a8ff' },
-  { id: 7, name: 'Junk', color: '#b4f59a' },
-  { id: 8, name: 'Iron ore', color: '#ff7a8a' },
-  { id: 9, name: 'Titanium ore', color: '#f5f2a0' },
-];
 const PASTELS = Array.from({ length: 10 }, (_, id) => new THREE.Color(MATERIAL_KEY.find((m) => m.id === id)?.color ?? '#000000'));
 /**
  * The Dig, Level and Cancel brush under the cursor, which hatches the rock it would act on: within

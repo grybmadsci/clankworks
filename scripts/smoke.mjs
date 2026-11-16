@@ -4,13 +4,16 @@
 //   npm run smoke:win             (WSL: Windows Chrome on the real GPU, headless)
 //   npm run smoke                 (Linux Chromium, headed; under WSL this is SwiftShader)
 //   HEADLESS=1 npm run smoke      (for machines where headless WebGPU presentation works)
-import { baseUrl, gotoApp, launchBrowser, newPage } from './browser.mjs';
+import { baseUrl, gotoApp, inSim, launchBrowser, newPage, waitForSim } from './browser.mjs';
 
 // With BASE_URL set, the caller (scripts/win.mjs) is already serving the app.
 const server = baseUrl ? null : await (await import('vite')).createServer({ server: { port: 5288, strictPort: true }, logLevel: 'error' });
 await server?.listen();
 const browser = await launchBrowser();
 const page = await newPage(browser);
+// The game runs in a worker: these run code there (see browser.mjs).
+const sim = (fn, arg) => inSim(page, fn, arg);
+const waitSim = (fn, arg, opts) => waitForSim(page, fn, arg, opts);
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(e.message));
@@ -18,7 +21,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) failed = true; };
 /** Advance the game with fixed 1/30s steps, yielding so readbacks and rendering can happen. */
-const fastForward = (seconds) => page.evaluate(async (s) => {
+const fastForward = (seconds) => sim(async (s) => {
   const g = window.__game;
   for (let n = 0; n < s * 30; n++) {
     g.update(1 / 30);
@@ -31,13 +34,13 @@ try {
   await gotoApp(page, baseUrl ?? 'http://localhost:5288/');
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
   // Opening: the base drills down from the surface and deploys. Watch it land, then carry on.
-  const intro = await page.evaluate(async () => {
+  const intro = await sim(async () => {
     const g = window.__game, d = g.layout.depot;
     const start = g.intro.offset;
     const shaftCell = () => g.terrain.density[Math.floor((d.y + start / 2) / 0.25) * 512 + Math.floor(d.x / 0.25)];
     const before = shaftCell();
     for (let n = 0; n < 30 * 24 && g.intro.phase !== 'done'; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); }
-    return { start, before, after: shaftCell(), phase: g.intro.phase, toolbar: [...document.querySelectorAll('.tool-group h4')].map((h) => h.firstChild.textContent) };
+    return { start, before, after: shaftCell(), phase: g.intro.phase };
   });
   console.log('intro', JSON.stringify(intro));
   check(intro.start > 25 && intro.before > 0.5 && intro.after < 0.5 && intro.phase === 'done',
@@ -50,7 +53,7 @@ try {
   }));
   check(groups.toolbar.join(',') === 'Orders,Buildings' && groups.layers.length === 5 && groups.stacked,
     `toolbar split into ${groups.toolbar.join(' / ')}, with ${groups.layers.length} layers stacked in their own panel`);
-  console.log('quality:', await page.evaluate(() => document.querySelector('canvas')?.dataset.quality ?? 'high'));
+  console.log('quality:', await sim(() => (window.__quality.low ? 'low' : 'high')));
   console.log('adapter:', await page.evaluate(async () => {
     const a = await navigator.gpu.requestAdapter();
     return `${a.info.vendor} ${a.info.architecture}${a.info.isFallbackAdapter ? ' (fallback)' : ''}`;
@@ -58,7 +61,7 @@ try {
   await fastForward(4);
   await shot('1-start');
 
-  const gpu = await page.evaluate(async () => {
+  const gpu = await sim(async () => {
     const g = window.__game;
     await g.gpu.readback();
     const f = g.gpu.fluidSnapshot, f0 = g.fluidInit, t = g.gpu.tempSnapshot, t0 = g.tempInit;
@@ -77,7 +80,7 @@ try {
   check(gpu.changed > 1000, `GPU fluid/thermal kernels evolved the state (${gpu.changed} cells changed)`);
   check(gpu.nan === 0, 'no NaNs in GPU fluid/thermal state');
   // Magma lies deep in the big world: stream a chamber in and let it heat the rock around it.
-  const magma = await page.evaluate(async () => {
+  const magma = await sim(async () => {
     const g = window.__game;
     const e = g.layout.emitters.find((m) => m.type === 3);
     window.__view.goto(e.x * 0.25, e.y * 0.25);
@@ -96,31 +99,43 @@ try {
   check(magma > 200, `magma conducts heat into surrounding rock (max rock ${magma.toFixed(0)}°C)`);
   check(gpu.meshVerts > 50000 && gpu.slots > 10, `GPU mesher built ${gpu.meshVerts} terrain vertices across ${gpu.slots} chunk slots`);
 
-  const startup = await page.evaluate(() => ({
-    warnings: window.__game.log.filter((l) => /structural warning|cave-in/i.test(l.text)).length,
-    goo: 'goo' in window.__game.resources || /goo/i.test(document.querySelector('.topbar').textContent),
-    terrarium: /terrarium/i.test(document.body.textContent),
-  }));
+  const startup = {
+    ...await sim(() => ({
+      warnings: window.__game.log.filter((l) => /structural warning|cave-in/i.test(l.text)).length,
+      gooRes: 'goo' in window.__game.resources,
+    })),
+    ...await page.evaluate(() => ({ gooHud: /goo/i.test(document.querySelector('.topbar').textContent), terrarium: /terrarium/i.test(document.body.textContent) })),
+  };
+  startup.goo = startup.gooRes || startup.gooHud;
   check(startup.warnings === 0, `the starting caves raise no structural warnings (${startup.warnings})`);
   check(!startup.goo && !startup.terrarium, 'no goo and no terrarium in the game or HUD');
-  const docked = await page.evaluate(() => window.__game.bots.map((b) => b.state));
+  const docked = await sim(() => window.__game.bots.map((b) => b.state));
   check(docked.length === 1 && docked[0] === 'docked', `the shift starts with one drone, docked at the base (${docked.join(',')})`);
 
   // Tutorial: a checklist per step that ticks itself as you do things, then moves on. Do each
   // step for real (pan, zoom, hover, hotkeys, clicks) and watch it advance.
-  const tut = () => page.evaluate(() => ({
-    step: window.__game.tutorial.step,
+  const tut = async () => ({
+    step: await sim(() => window.__game.tutorial.step),
+    ...await page.evaluate(() => ({
     title: document.querySelector('.tutorial h4')?.textContent ?? '',
     items: document.querySelectorAll('.checklist li').length,
     ticked: document.querySelectorAll('.checklist li.done').length,
     pointers: Math.min(document.querySelectorAll('.tut-focus').length, document.querySelectorAll('.tut-lines line').length),
-  }));
-  const toScreen = (x, y, z) => page.evaluate(([x, y, z]) => {
-    const cam = window.__view.camera, e = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements;
-    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
-    const r = document.querySelector('canvas').getBoundingClientRect();
-    return { x: r.left + ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w * 0.5 + 0.5) * r.width, y: r.top + (-(e[1] * x + e[5] * y + e[9] * z + e[13]) / w * 0.5 + 0.5) * r.height };
-  }, [x, y, z]);
+    })),
+  });
+  // A world position's place on the page: projected by the camera (in the worker), then mapped
+  // onto the canvas.
+  const toScreen = async (x, y, z) => {
+    const n = await sim(([x, y, z]) => {
+      const cam = window.__view.camera, e = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements;
+      const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+      return { nx: (e[0] * x + e[4] * y + e[8] * z + e[12]) / w, ny: (e[1] * x + e[5] * y + e[9] * z + e[13]) / w };
+    }, [x, y, z]);
+    return page.evaluate(({ nx, ny }) => {
+      const r = document.querySelector('canvas').getBoundingClientRect();
+      return { x: r.left + (nx * 0.5 + 0.5) * r.width, y: r.top + (-ny * 0.5 + 0.5) * r.height };
+    }, n);
+  };
   const tutorialLog = [];
   // Do the step's actions, check its items all ticked, then wait for it to move on by itself.
   // (The HUD redraws a few times a second, so give it a moment before reading it.)
@@ -132,17 +147,17 @@ try {
     await page.waitForFunction((n) => document.querySelectorAll('.checklist li.done').length >= n, before.items, { timeout: 2000 }).catch(() => {});
     const shown = await tut();
     const ticked = shown.step === before.step ? shown.ticked : before.items;
-    await page.waitForFunction((s) => window.__game.tutorial.step > s, before.step, { timeout: 8000 }).catch(() => {});
+    await waitSim((s) => window.__game.tutorial.step > s, before.step, { timeout: 8000 }).catch(() => {});
     const after = await tut();
     tutorialLog.push({ title: before.title, items: before.items, ticked, pointers: before.pointers, advanced: after.step === before.step + 1 });
   };
-  const d0 = await page.evaluate(() => window.__game.layout.depot);
+  const d0 = await sim(() => window.__game.layout.depot);
   await page.mouse.move(640, 420);
   await doStep(async () => {
     await page.keyboard.down('d'); await page.waitForTimeout(500); await page.keyboard.up('d');
     for (let n = 0; n < 3; n++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(60); }
   });
-  await page.evaluate((d) => window.__view.goto(d.x, d.y + 1), d0);
+  await sim((d) => window.__view.goto(d.x, d.y + 1), d0);
   await page.waitForTimeout(400);
   await doStep(async () => { await page.hover('.topbar .quota'); await page.waitForTimeout(300); });
   await doStep(async () => {
@@ -165,8 +180,8 @@ try {
     lines: document.querySelectorAll('.tut-lines line').length,
   }));
   check(/Objective 1/.test(objectiveUi.title) && objectiveUi.skips === 0 && objectiveUi.lines === 0, `objectives can't be skipped and draw no pointer lines (${objectiveUi.title})`);
-  await page.evaluate((d) => window.__view.goto(d.x, d.y + 1), d0);
-  await doStep(() => page.evaluate(() => {
+  await sim((d) => window.__view.goto(d.x, d.y + 1), d0);
+  await doStep(() => sim(() => {
     const g = window.__game, t = g.terrain, d = g.layout.depot;
     // Order a dig on the nearest copper ore in range, and pretend the drone has brought ore home.
     for (let r = 4; r < 44; r++) for (let j = Math.floor(d.y / 0.25) - r; j <= Math.floor(d.y / 0.25) + r; j++) for (const i of [Math.floor(d.x / 0.25) - r, Math.floor(d.x / 0.25) + r]) {
@@ -180,27 +195,27 @@ try {
     g.oreDelivered = 5;
   }));
   // Withdraw that order again so it doesn't skew the mining checks below.
-  await page.evaluate(() => { const o = window.__copperOrder; if (o) window.__game.designate(o.x, o.y, 0.3, false); });
-  await doStep(() => page.evaluate(() => {
+  await sim(() => { const o = window.__copperOrder; if (o) window.__game.designate(o.x, o.y, 0.3, false); });
+  await doStep(() => sim(() => {
     const g = window.__game, d = g.layout.depot;
     g.resources.scrap += 8;
     g.placeSmelter(d.x - 3.2, d.y + 0.5);
     g.platesMade = 3;
   }));
   await doStep(async () => {
-    await page.evaluate(() => { window.__game.resources.plates = 3; });
+    await sim(() => { window.__game.resources.plates = 3; });
     await page.waitForTimeout(300);
     await page.keyboard.press('b');
   });
   await page.waitForTimeout(400);
-  const tutorial = { steps: tutorialLog, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), drones: await page.evaluate(() => window.__game.bots.length) };
+  const tutorial = { steps: tutorialLog, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), drones: await sim(() => window.__game.bots.length) };
   console.log('tutorial', JSON.stringify(tutorial));
   check(tutorial.steps.length === 7 && tutorial.steps.every((s) => s.items > 0 && s.ticked === s.items && s.advanced),
     `tutorial checklists tick as each action is done and move on by themselves (${tutorial.steps.map((s) => `${s.ticked}/${s.items}`).join(' ')})`);
   check(tutorial.steps.slice(1, 4).every((s) => s.pointers > 0), 'tutorial steps about the HUD highlight it and draw a line to it');
   check(tutorial.done && tutorial.drones === 2, 'tutorial finishes after building a drone');
   // Buildings need flat ground, and drones route around them (or past them when they must).
-  const build = await page.evaluate(() => {
+  const build = await sim(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const x = d.x + 3.2, y = d.y + 0.5;
     const flat = g.smelterSite(x, y).error ?? 'ok';
@@ -224,10 +239,10 @@ try {
   check(build.around && build.around.through === 0 && build.past && build.past.through > 0, 'drones route around buildings, and straight past them when there is no way around');
 
   // A third drone for the mining tests below: the base starts with two pads, so research a third.
-  await page.evaluate(() => { const g = window.__game; g.resources.plates += 9; g.research('pads3'); g.buildBot(); });
+  await sim(() => { const g = window.__game; g.resources.plates += 9; g.research('pads3'); g.buildBot(); });
 
   // Dig orders outside the drones' range are refused.
-  const range = await page.evaluate(() => {
+  const range = await sim(() => {
     const g = window.__game;
     const c = g.digCenter;
     const count = () => g.terrain.digMark.reduce((n, v) => n + (v & 1), 0);
@@ -239,7 +254,7 @@ try {
 
   // Designate a strip of rock beside the base and let the drones work. Density is summed over
   // the strip's surroundings only: elsewhere, chunks streaming out turn into solid placeholders.
-  await page.evaluate(() => {
+  await sim(() => {
     window.stripDensity = (g) => {
       const d = g.layout.depot;
       let s = 0;
@@ -247,7 +262,7 @@ try {
       return s;
     };
   });
-  const before = await page.evaluate(() => {
+  const before = await sim(() => {
     const g = window.__game;
     const d = g.layout.depot;
     for (let x = 0; x < 2.4; x += 0.3) g.designate(d.x + 5.2 + x, d.y + 0.6, 0.7, true);
@@ -261,12 +276,12 @@ try {
     return { density: stripDensity(g), resources: { ...g.resources } };
   });
   // An order sealed inside solid rock is flagged unreachable; the strip beside the base is not.
-  await page.evaluate(() => {
+  await sim(() => {
     const g = window.__game, d = g.layout.depot;
     for (let f = 0; f <= 1; f += 0.1) g.designate(d.x - 6.5 + f * 1.5, d.y - 5 - f, 0.7, true);
   });
   await fastForward(4);
-  const marks = () => page.evaluate(() => {
+  const marks = () => sim(() => {
     const g = window.__game, d = g.layout.depot, m = g.terrain.digMark;
     const out = { strip: 0, stripReach: 0, sealed: 0, sealedReach: 0 };
     for (let k = 0; k < m.length; k++) {
@@ -280,10 +295,10 @@ try {
   const m0 = await marks();
   check(m0.strip > 0 && m0.stripReach === m0.strip && m0.sealed > 0 && m0.sealedReach === 0,
     `dig orders flagged reachable vs unreachable (${m0.stripReach}/${m0.strip} reachable beside the base, ${m0.sealedReach}/${m0.sealed} sealed in rock)`);
-  const launched = await page.evaluate(() => window.__game.bots.filter((b) => b.state !== 'docked').length);
+  const launched = await sim(() => window.__game.bots.filter((b) => b.state !== 'docked').length);
   check(launched > 0, `drones launched from the base for the dig orders (${launched} airborne)`);
   // Batteries: a drone running low abandons its job, flies home, and recharges on its pad.
-  const battery = await page.evaluate(async () => {
+  const battery = await sim(async () => {
     const g = window.__game;
     const b = g.bots.find((o) => o.state !== 'docked');
     if (!b) return null;
@@ -301,7 +316,7 @@ try {
   await fastForward(26);
   const m1 = await marks();
   check(m1.stripReach === 0, `drones finished every reachable dig order (${m1.stripReach} left)`);
-  const after = await page.evaluate(() => {
+  const after = await sim(() => {
     const g = window.__game;
     return {
       density: stripDensity(g),
@@ -312,14 +327,14 @@ try {
   });
   console.log('after dig', JSON.stringify(after));
   check(after.density < before.density - 15, `bots excavated terrain (Δdensity ${(before.density - after.density).toFixed(1)})`);
-  const eroded = await page.evaluate(() => window.__untouched.filter(([k, d0]) => { const d = window.__game.terrain.density[k]; return d > 0.01 && d < d0 - 1e-4; }).length);
+  const eroded = await sim(() => window.__untouched.filter(([k, d0]) => { const d = window.__game.terrain.density[k]; return d > 0.01 && d < d0 - 1e-4; }).length);
   check(eroded === 0, `mining lasers only cut rock that is ordered dug (${eroded} unordered cells nicked)`);
   check(after.cargo + after.resources.ore + after.resources.scrap > before.resources.ore + before.resources.scrap, 'mining yielded cargo or resources');
   await shot('2-digging');
 
   // Hollow out the rock under a slab to provoke a cave-in and falling rigidbodies: build a block
   // of soft dirt beside the base and cut two holes side by side, leaving an over-long ceiling.
-  await page.evaluate(() => {
+  await sim(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, x = d.x + 9.5, y = d.y - 4;
     const ci = Math.floor(x / 0.25), cj = Math.floor(y / 0.25);
     for (let j = cj - 8; j <= cj + 12; j++) for (let i = ci - 14; i <= ci + 14; i++) { t.density[j * 512 + i] = 1; t.material[j * 512 + i] = 1; }
@@ -328,7 +343,7 @@ try {
     t.carve(x + 1, y, 1.4, 3);
   });
   await fastForward(3.5);
-  const warning = await page.evaluate(() => {
+  const warning = await sim(() => {
     const g = window.__game;
     return {
       pending: g.pendingCollapses.length,
@@ -346,7 +361,7 @@ try {
   check(alerts.banner > 0 && alerts.tags > 0, `cave-in warnings shown as an alert banner and countdown tags (${alerts.banner} / ${alerts.tags})`);
   await shot('3-cracking');
   await fastForward(16);
-  const cave = await page.evaluate(() => {
+  const cave = await sim(() => {
     const g = window.__game;
     return { debris: g.debris.length, log: g.log.slice(-10).map((l) => l.text) };
   });
@@ -356,13 +371,13 @@ try {
   let remaining = -1;
   for (let n = 0; n < 45 && remaining !== 0; n++) {
     await fastForward(2);
-    remaining = await page.evaluate(() => window.__game.debris.length + window.__game.pendingCollapses.length);
+    remaining = await sim(() => window.__game.debris.length + window.__game.pendingCollapses.length);
   }
   check(remaining === 0, `collapse chain converged and rubble merged back into terrain (${remaining} bodies/warnings left)`);
 
   // A strut placed during the warning saves the ceiling. Hollow out a room in soft rock whose
   // roof spans too far, then brace the middle as soon as it starts cracking.
-  const braced = await page.evaluate(async () => {
+  const braced = await sim(async () => {
     const g = window.__game, d = g.layout.depot;
     const cx = d.x + 4.5, cy = d.y - 2.2;
     for (let x = -1.6; x <= 1.6; x += 0.2) for (let y = 0; y <= 0.8; y += 0.2) g.terrain.carve(cx + x, cy + y, 0.3, 4);
@@ -379,7 +394,7 @@ try {
 
   // A ceiling just under its safe span gets an early structural warning. Build a dirt block below
   // the base and hollow out a room 8 cells wide under it (dirt holds 9).
-  const strain = await page.evaluate(async () => {
+  const strain = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 128 * 4;
     const ci = Math.floor((d.x + 4.5) / 0.25), cj = Math.floor((d.y - 3) / 0.25);
     for (let j = cj - 2; j <= cj + 5; j++) for (let i = ci - 8; i <= ci + 8; i++) {
@@ -395,12 +410,12 @@ try {
   console.log('strain', JSON.stringify(strain));
   check(strain.warned && strain.unstable.length > 0 && strain.stress >= 24 && strain.pending === 0,
     `near-collapse ceiling flagged before it fails (stress ${strain.stress}/31, ${strain.unstable.join(',')}%)`);
-  await page.evaluate(() => { window.__game.overlay = 3; });
+  await sim(() => { window.__game.overlay = 3; });
   await shot('3b-integrity');
-  await page.evaluate(() => { window.__game.overlay = 0; });
+  await sim(() => { window.__game.overlay = 0; });
 
   // Fog of war: the base is explored, deep rock is not.
-  const fog = await page.evaluate(() => {
+  const fog = await sim(() => {
     const g = window.__game, d = g.layout.depot, m = g.terrain.digMark, W = 512;
     const at = (x, y) => m[Math.floor(y / 0.25) * W + Math.floor(x / 0.25)] & 4;
     return { base: !!at(d.x, d.y + 0.5), deep: !!at(d.x, d.y - 30) };
@@ -409,7 +424,7 @@ try {
 
   // Chunk streaming: carve a hole far from the base, fly away so its chunk is saved and unloaded,
   // then come back and check the hole is still there.
-  const away = await page.evaluate(async () => {
+  const away = await sim(async () => {
     const g = window.__game, d = g.layout.depot;
     const x = d.x - 40, y = d.y - 60;
     window.__view.goto(x, y);
@@ -434,7 +449,9 @@ try {
     `far chunk streamed in, saved on unload and restored with the player's changes (${away.resident} resident)`);
 
   // Struts follow the rock: build a dirt chamber 2m tall with a strut in it, then dig under it.
-  const telescope = await page.evaluate(async () => {
+  // In steps: the game's side runs in its worker (sharing state through window.__t there), and the
+  // confirmation question is checked and answered on the page.
+  const telescope = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 512;
     const run = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); } };
     const ci = Math.floor((d.x + 6) / 0.25), cj = Math.floor((d.y + 2) / 0.25);
@@ -459,23 +476,29 @@ try {
     order();
     const warned = g.log.some((l) => l.id > lastId && /undermine a strut/i.test(l.text));
     const atRisk = s.atRisk;
-    await new Promise((r) => setTimeout(r, 350));
-    const asked = !!document.querySelector('.confirm');
-    // The question sits by the held dig orders, not at a fixed spot on screen.
-    window.__view.goto(g.strutConfirm.x, g.strutConfirm.y + 1);
-    await new Promise((r) => setTimeout(r, 400));
-    const anchored = (() => {
-      const c = g.strutConfirm, cam = window.__view.camera, box = document.querySelector('.confirm')?.getBoundingClientRect();
-      if (!c || !box) return false;
-      const e = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements;
-      const w = e[3] * c.x + e[7] * c.y + e[15];
-      const sx = ((e[0] * c.x + e[4] * c.y + e[12]) / w * 0.5 + 0.5) * innerWidth, sy = (-(e[1] * c.x + e[5] * c.y + e[13]) / w * 0.5 + 0.5) * innerHeight;
-      return sx >= box.left - 20 && sx <= box.right + 20 && Math.min(Math.abs(sy - box.top), Math.abs(sy - box.bottom)) < 60;
-    })();
+    window.__t = { ci, cj, s, set, run, order };
+    return { placed, stretched, brokenAfterStretch, warned, atRisk };
+  });
+  await page.waitForTimeout(350);
+  telescope.asked = await page.evaluate(() => !!document.querySelector('.confirm'));
+  // The question sits by the held dig orders, not at a fixed spot on screen.
+  const held = await sim(() => { const c = window.__game.strutConfirm; window.__view.goto(c.x, c.y + 1); return { x: c.x, y: c.y }; });
+  await page.waitForTimeout(400);
+  const heldAt = await toScreen(held.x, held.y, 0);
+  telescope.anchored = await page.evaluate(({ x, y }) => {
+    const box = document.querySelector('.confirm')?.getBoundingClientRect();
+    return !!box && x >= box.left - 20 && x <= box.right + 20 && Math.min(Math.abs(y - box.top), Math.abs(y - box.bottom)) < 60;
+  }, heldAt);
+  telescope.held = await sim(() => {
+    const g = window.__game, d = g.layout.depot, { ci, cj } = window.__t;
     window.__view.goto(d.x, d.y + 1);
-    const held = !g.exposedTargets({ x: (ci + 0.5) * 0.25, y: (cj - 5) * 0.25 }, g.bots[0]).some((k) => Math.abs((k % W) - ci) <= 6);
-    // Cancel: the orders around the strut go and it is safe again.
-    document.querySelector('.confirm button:last-child').click();
+    return !g.exposedTargets({ x: (ci + 0.5) * 0.25, y: (cj - 5) * 0.25 }, g.bots[0]).some((k) => Math.abs((k % 512) - ci) <= 6);
+  });
+  // Cancel: the orders around the strut go and it is safe again.
+  await page.evaluate(() => document.querySelector('.confirm button:last-child').click());
+  await page.waitForTimeout(100);
+  Object.assign(telescope, await sim(async () => {
+    const g = window.__game, t = g.terrain, W = 512, { ci, cj, s, set, run, order } = window.__t;
     const marksLeft = (() => { let n = 0; for (let j = cj - 12; j < cj; j++) n += t.digMark[j * W + ci] & 1; return n; })();
     const safe = !s.atRisk && !g.strutConfirm;
     // Order it again and dig anyway.
@@ -485,11 +508,11 @@ try {
     for (let j = cj - 12; j < cj - 4; j++) for (let i = ci - 1; i <= ci + 1; i++) set(i, j, true);
     t.markDirty(ci - 2, cj - 13, ci + 2, cj - 4);
     await run(0.5);
-    const broken = s.broken, bitsCleared = t.strut[(cj + 2) * W + ci] === 0;
-    const tag = !!document.querySelector('.bubble.strut.broken');
-    g.designate((ci + 0.5) * 0.25, (cj - 8) * 0.25, 3, false);
-    return { placed, stretched, brokenAfterStretch, warned, atRisk, asked, anchored, held, marksLeft, safe, broken, bitsCleared, tag };
-  });
+    return { marksLeft, safe, broken: s.broken, bitsCleared: t.strut[(cj + 2) * W + ci] === 0 };
+  }));
+  await page.waitForTimeout(300);
+  telescope.tag = await page.evaluate(() => !!document.querySelector('.bubble.strut.broken'));
+  await sim(() => { const { ci, cj } = window.__t; window.__game.designate((ci + 0.5) * 0.25, (cj - 8) * 0.25, 3, false); delete window.__t; });
   console.log('telescope', JSON.stringify(telescope));
   check(telescope.placed === 8 && telescope.stretched === 12 && !telescope.brokenAfterStretch, `a strut stretches when the floor under it is dug out (${telescope.placed} → ${telescope.stretched} cells)`);
   check(telescope.warned && telescope.atRisk && telescope.asked && telescope.held, 'a dig order that would undermine a strut is held and asks for confirmation');
@@ -498,7 +521,7 @@ try {
   check(telescope.broken && telescope.bitsCleared && telescope.tag, 'a strut dug out past its limit stops supporting and is flagged');
 
   // The Scrap tool takes a strut down for 1 scrap back.
-  const scrapped = await page.evaluate(() => {
+  const scrapped = await sim(() => {
     const g = window.__game, s = g.struts.find((o) => !o.broken);
     const n = g.struts.length, scrap = g.resources.scrap;
     g.tool = 'scrap';
@@ -509,7 +532,7 @@ try {
   check(scrapped.removed === 1 && scrapped.refund === 1 && scrapped.bits === 0, 'Scrap tool removes a strut and refunds 1 scrap');
 
   // Struts are limited in height: the shaft above the base is far too tall to brace.
-  const tall = await page.evaluate(() => {
+  const tall = await sim(() => {
     const g = window.__game, d = g.layout.depot;
     const before = g.struts.length;
     g.resources.scrap += 2;
@@ -520,24 +543,19 @@ try {
   check(/too tall/i.test(tall.error) && tall.placed === 0, `struts refuse gaps over their height limit (${tall.span}m gap: "${tall.error}")`);
 
   // Plain cursor: the default tool, and hovering things describes them.
-  const project = (x, y, z) => page.evaluate(([x, y, z]) => {
-    const cam = window.__view.camera, e = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements;
-    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
-    const r = document.querySelector('canvas').getBoundingClientRect();
-    return { x: r.left + ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w * 0.5 + 0.5) * r.width, y: r.top + (-(e[1] * x + e[5] * y + e[9] * z + e[13]) / w * 0.5 + 0.5) * r.height };
-  }, [x, y, z]);
+  const project = toScreen;
   const hover = async (x, y, z) => {
     const p = await project(x, y, z);
     await page.mouse.move(p.x, p.y);
     await page.waitForTimeout(400);
     return page.evaluate(() => { const el = document.querySelector('.inspector'); return el.style.display === 'block' ? el.textContent : ''; });
   };
-  await page.evaluate(() => { window.__game.tool = 'select'; });
-  const base = await page.evaluate(() => window.__game.layout.depot);
+  await sim(() => { window.__game.tool = 'select'; });
+  const base = await sim(() => window.__game.layout.depot);
   // The default cursor is plain: hovering shows nothing. The Info tool (I) describes things.
   const plain = await hover(base.x, base.y + 0.45, -0.775);
   await page.keyboard.press('i');
-  const tool0 = await page.evaluate(() => window.__game.tool);
+  const tool0 = await sim(() => window.__game.tool);
   const hoverBase = await hover(base.x, base.y + 0.45, -0.775);
   const hoverRock = await hover(base.x, base.y - 1.2, 0);
   const icons = await page.evaluate(() => [...document.querySelectorAll('.tools button, .layers > button')].every((b) => b.querySelector('svg')));
@@ -546,7 +564,7 @@ try {
   check(icons, 'every tool and layer button has an icon');
 
   // Smelters craft in batches: ore in, plate out; the Info card shows a progress ring and recipe.
-  const craft = await page.evaluate(async () => {
+  const craft = await sim(async () => {
     const g = window.__game, s = g.smelters[0];
     g.resources.ore += 2;
     const plates0 = g.platesMade;
@@ -555,7 +573,7 @@ try {
     for (let n = 0; n < 60; n++) g.update(1 / 30);
     return { mid, made: g.platesMade - plates0, x: s.x, y: s.y };
   });
-  const smelterCard = await page.evaluate(async ({ x, y }) => {
+  const smelterCard = await sim(async ({ x, y }) => {
     window.__game.resources.ore += 1;
     for (let n = 0; n < 20; n++) window.__game.update(1 / 30);
     window.__view.goto(x, y + 0.5);
@@ -567,14 +585,14 @@ try {
   check(craft.mid.crafting && craft.mid.f > 0.2 && craft.made >= 1, `smelter takes ore and makes plates in batches (${craft.made} made)`);
   check(/Smelter/.test(card2) && /class="ring"/.test(cardHtml) && /class="recipe"/.test(cardHtml) && /\/min/.test(card2),
     'the smelter Info card shows job progress and its recipe');
-  await page.evaluate(() => { const d = window.__game.layout.depot; window.__view.goto(d.x, d.y + 1); });
-  await page.evaluate(() => { window.__game.tool = 'dig'; });
+  await sim(() => { const d = window.__game.layout.depot; window.__view.goto(d.x, d.y + 1); });
+  await sim(() => { window.__game.tool = 'dig'; });
   await hover(base.x + 3.5, base.y + 1.2, 0);
   await shot('8-dig-cursor');
 
   // Level digs down to the lowest open cell in the brush where it was first clicked, and no lower,
   // however far the drag then wanders.
-  const level = await page.evaluate(() => {
+  const level = await sim(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const marks = () => new Set([...g.marked]);
     // A two-cell bump on the cavern floor: Level clicked on it takes it down to the floor beside it.
@@ -611,31 +629,33 @@ try {
   // Settings can switch alerts off.
   await page.keyboard.press('1');
   await page.mouse.click(640, 300, { button: 'right' });
-  const rightClick = await page.evaluate(() => window.__game.tool);
+  const rightClick = await sim(() => window.__game.tool);
   await page.keyboard.press('3');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
-  const t0 = await page.evaluate(() => window.__game.time);
+  const t0 = await sim(() => window.__game.time);
   await page.waitForTimeout(500);
-  const paused = await page.evaluate((t0) => ({ menu: !!document.querySelector('.modal.menu'), frozen: window.__game.time === t0 && window.__game.paused }), t0);
+  const paused = { menu: await page.evaluate(() => !!document.querySelector('.modal.menu')), frozen: await sim((t0) => window.__game.time === t0 && window.__game.paused, t0) };
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByLabel(/Invalid actions and hints/).uncheck();
-  const silenced = await page.evaluate(() => {
-    const g = window.__game, n = g.log.length, last = g.log.at(-1)?.id;
+  await page.waitForTimeout(100);
+  const silenced = await sim(() => {
+    const g = window.__game, last = g.log.at(-1)?.id;
     g.placeStrut(0.5, 0.5);
-    return { hints: g.alerts.hints, logged: g.log.at(-1)?.id !== last, saved: JSON.parse(localStorage.getItem('clankworks-settings')).alerts.hints };
+    return { hints: g.alerts.hints, logged: g.log.at(-1)?.id !== last };
   });
+  silenced.saved = await page.evaluate(() => JSON.parse(localStorage.getItem('clankworks-settings')).alerts.hints);
   await page.getByLabel(/Invalid actions and hints/).check();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
-  const resumed = await page.evaluate(() => ({ menu: !!document.querySelector('.modal'), paused: window.__game.paused }));
+  const resumed = { menu: await page.evaluate(() => !!document.querySelector('.modal')), paused: await sim(() => window.__game.paused) };
   check(rightClick === 'select', `right-click returns to the plain cursor (${rightClick})`);
   check(paused.menu && paused.frozen, 'Esc opens the main menu from a building tool and pauses the game');
   check(silenced.hints === false && !silenced.logged && silenced.saved === false && !resumed.menu && !resumed.paused, 'Settings switch an alert category off (and Esc backs out of the dialogs)');
 
   // Expansion: ores by distance, research, smelting every ore, and outposts.
-  const expand = await page.evaluate(async () => {
+  const expand = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const far = (m) => g.layout.deposits.filter((p) => p.mat === m).map((p) => Math.hypot(p.x - d.x, p.y - d.y));
     const iron = far(8), ti = far(9);
@@ -646,8 +666,9 @@ try {
     g.resources.ironBars += 6; g.research('laser2');
     const cut2 = g.canCutTitanium;
     // Smelting: the free smelter picks whichever ore is most plentiful, so clear out the copper
-    // the drones have been bringing in.
+    // the drones have been bringing in, and any batch it's partway through.
     g.resources.ore = 0; g.resources.tiOre = 0;
+    for (const sm of g.smelters) { sm.crafting = false; sm.smeltTimer = 0; }
     g.resources.ironOre += 3;
     const bars0 = g.resources.ironBars;
     for (let n = 0; n < 30 * 6; n++) g.update(1 / 30);
@@ -678,7 +699,7 @@ try {
 
   // Girders, a vehicle depot and its vehicle, in a prepared room under the base: a floor with a
   // pit (bridged by a girder) and a copper face at the far end.
-  const room = await page.evaluate(async () => {
+  const room = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const ox = d.x + 4, oy = d.y - 4;
     window.__view.goto(ox, oy + 1);
@@ -725,7 +746,7 @@ try {
   check(/dig range/.test(room.noRange) && /already has/.test(room.second) && room.depots === 1, 'one vehicle depot per base, within its dig range');
   check(room.vehicles === 1 && room.driving && Math.abs(room.y0 - room.floor - 0.41) < 0.08, `the depot builds one vehicle at a time, which sits on its raised floor (${(room.y0 - room.floor).toFixed(2)}m up) and is driven`);
   const drive = async (keys, seconds) => { for (const k of keys) await page.keyboard.down(k); await fastForward(seconds); for (const k of keys) await page.keyboard.up(k); };
-  const vstate = () => page.evaluate(() => { const g = window.__game, v = g.vehicles[0], p = v.body.translation(); return { x: p.x, y: p.y, a: v.body.rotation(), bucket: { ...v.bucket }, ore: g.resources.ore }; });
+  const vstate = () => sim(() => { const g = window.__game, v = g.vehicles[0], p = v.body.translation(); return { x: p.x, y: p.y, a: v.body.rotation(), bucket: { ...v.bucket }, ore: g.resources.ore }; });
   // Off the depot's ramp, over the girder and up to the copper face (pressed against a face for long,
   // the wheels start to climb it).
   await drive(['d'], 1.8);
@@ -733,11 +754,11 @@ try {
   // Aiming up cuts a ramp even at a crawl: tap forward with the drill running and the vehicle
   // climbs. Then level the drill again.
   await drive(['w'], 1.2);
-  const aim = await page.evaluate(() => window.__game.vehicles[0].drillAngle);
+  const aim = await sim(() => window.__game.vehicles[0].drillAngle);
   const face = await vstate();
   // Space toggles the drill: it keeps running after the key comes up.
   await page.keyboard.press(' ');
-  const drillOn = await page.evaluate(() => window.__game.drive.drill);
+  const drillOn = await sim(() => window.__game.drive.drill);
   for (let n = 0; n < 16; n++) { await drive(['d'], 0.25); await fastForward(0.35); }
   const ramp = await vstate();
   await shot('9-ramp');
@@ -759,8 +780,8 @@ try {
   const drilled = await vstate();
   await shot('8-vehicle');
   // A full bucket switches the drill off; so does Space.
-  const fullOff = await page.evaluate(() => !window.__game.vehicles[0].fullWarned || !window.__game.drive.drill);
-  if (await page.evaluate(() => window.__game.drive.drill)) await page.keyboard.press(' ');
+  const fullOff = await sim(() => !window.__game.vehicles[0].fullWarned || !window.__game.drive.drill);
+  if (await sim(() => window.__game.drive.drill)) await page.keyboard.press(' ');
   await drive(['a'], 4);
   await fastForward(4);
   const home = await vstate();
@@ -768,11 +789,11 @@ try {
   check(across.x > (room.ci - 3 + 1) * 0.25 + 0.4 && Math.abs(across.y - room.floor - 0.26) < 0.1, 'the vehicle drives across the girder over the pit');
   check((drilled.bucket[3] ?? 0) > 2 && maxTilt < 0.7, `the drill cuts copper into the bucket (${(drilled.bucket[3] ?? 0).toFixed(1)} cells) without the vehicle rearing over (tilted at most ${maxTilt.toFixed(2)})`);
   await page.keyboard.press(' ');
-  const toggled = await page.evaluate(() => window.__game.drive.drill);
+  const toggled = await sim(() => window.__game.drive.drill);
   await page.keyboard.press(' ');
-  check(fullOff && toggled && await page.evaluate(() => !window.__game.drive.drill), 'Space switches the drill off again, as does a full bucket');
+  check(fullOff && toggled && await sim(() => !window.__game.drive.drill), 'Space switches the drill off again, as does a full bucket');
   check(Object.keys(home.bucket).length === 0 && home.ore - drilled.ore > 2, `parking at the depot empties the bucket into the stockpile (+${(home.ore - drilled.ore).toFixed(1)} ore)`);
-  const pickup = await page.evaluate(async () => {
+  const pickup = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, v = g.vehicles[0];
     const ci = Math.floor((d.x + 4) / 0.25), cj = Math.floor((d.y - 4) / 0.25);
     // A shaft up from the room until it opens into the base cavern.
@@ -786,20 +807,20 @@ try {
   // (It turns round first: it drove home facing left.)
   await drive(['d'], 2.6);
   await fastForward(1);
-  const delivered0 = await page.evaluate(() => { const g = window.__game; g.vehicles[0].bucket = { 3: 10, 1: 6 }; return g.oreDelivered; });
+  const delivered0 = await sim(() => { const g = window.__game; g.vehicles[0].bucket = { 3: 10, 1: 6 }; return g.oreDelivered; });
   await page.keyboard.press('p');
-  const asked = await page.evaluate(() => window.__game.vehicles[0].pickup);
+  const asked = await sim(() => window.__game.vehicles[0].pickup);
   let fetched = null;
   for (let n = 0; n < 15 && !fetched; n++) {
     await fastForward(2);
-    fetched = await page.evaluate(() => { const g = window.__game, v = g.vehicles[0]; return v.pickup || Object.keys(v.bucket).length ? null : { ore: g.resources.ore, busy: g.bots.filter((b) => b.state === 'toDepot' || b.state === 'loading').length }; });
+    fetched = await sim(() => { const g = window.__game, v = g.vehicles[0]; return v.pickup || Object.keys(v.bucket).length ? null : { ore: g.resources.ore, busy: g.bots.filter((b) => b.state === 'toDepot' || b.state === 'loading').length }; });
   }
   await fastForward(6);
-  const delivered = (await page.evaluate(() => window.__game.oreDelivered)) - delivered0;
-  const bots = await page.evaluate(() => { const g = window.__game, v = g.vehicles[0], q = g.bucketPos(v); return { v: [v.body.translation().x, v.body.translation().y], bucket: v.bucket, bots: g.bots.filter((b) => !b.dead).map((b) => [b.state, b.pickup, +b.body.translation().x.toFixed(1), +b.body.translation().y.toFixed(1)]), route: !!g.route(g.layout.depot.x, g.layout.depot.y + 1.5, q.x, q.y, 0.45) }; });
+  const delivered = (await sim(() => window.__game.oreDelivered)) - delivered0;
+  const bots = await sim(() => { const g = window.__game, v = g.vehicles[0], q = g.bucketPos(v); return { v: [v.body.translation().x, v.body.translation().y], bucket: v.bucket, bots: g.bots.filter((b) => !b.dead).map((b) => [b.state, b.pickup, +b.body.translation().x.toFixed(1), +b.body.translation().y.toFixed(1)]), route: !!g.route(g.layout.depot.x, g.layout.depot.y + 1.5, q.x, q.y, 0.45) }; });
   console.log('pickup', JSON.stringify({ ...pickup, asked, fetched, delivered, ...bots }));
   check(asked && fetched && delivered > 8, `P calls drones to empty the bucket and carry it home (${delivered.toFixed(1)} ore delivered)`);
-  const wrecked = await page.evaluate(async () => {
+  const wrecked = await sim(async () => {
     const g = window.__game, v = g.vehicles[0], t = g.terrain;
     const solid = () => { let n = 0; for (let k = 0; k < t.density.length; k++) if (t.density[k] > 0.5) n++; return n; };
     v.bucket = { 1: 5 };
@@ -825,46 +846,38 @@ try {
   check(wrecked.girderBack.left === 0 && wrecked.girderBack.refund === 0, 'girders can be scrapped (half of a 1-plate girder rounds to nothing)');
 
   // Real input path: toolbar button, canvas click, and hotkeys.
-  const ui = await page.evaluate(() => {
+  const ui = await sim(() => {
     const g = window.__game;
     g.resources.scrap += 10; g.resources.plates += 3; g.resources.ironBars += 5; g.research('pads4');
     g.tool = 'dig';
     const d = g.layout.depot;
-    const v = { x: d.x - 2.5, y: d.y + 1.2, z: 0 };
-    const cam = window.__view.camera;
-    // Project the world point to CSS pixels.
-    const m = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse);
-    const e = m.elements;
-    const w = e[3] * v.x + e[7] * v.y + e[11] * v.z + e[15];
-    const nx = (e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12]) / w;
-    const ny = (e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13]) / w;
-    const r = document.querySelector('canvas').getBoundingClientRect();
-    return { x: r.left + (nx * 0.5 + 0.5) * r.width, y: r.top + (-ny * 0.5 + 0.5) * r.height, struts: g.struts.length, bots: g.bots.length };
+    return { at: { x: d.x - 2.5, y: d.y + 1.2 }, struts: g.struts.length, bots: g.bots.length };
   });
+  Object.assign(ui, await toScreen(ui.at.x, ui.at.y, 0));
   await page.getByRole('button', { name: /Strut/ }).click();
   await page.mouse.click(ui.x, ui.y);
   await page.keyboard.press('b');
   await page.waitForTimeout(300);
-  const uiAfter = await page.evaluate(() => ({ struts: window.__game.struts.length, bots: window.__game.bots.length, tool: window.__game.tool }));
+  const uiAfter = await sim(() => ({ struts: window.__game.struts.length, bots: window.__game.bots.length, tool: window.__game.tool }));
   check(uiAfter.tool === 'strut' && uiAfter.struts === ui.struts + 1, `toolbar + canvas click placed a strut (${ui.struts} → ${uiAfter.struts})`);
   check(uiAfter.bots === ui.bots + 1, 'B hotkey built a new drone');
   await fastForward(1);
   await shot('4-ui');
 
-  await page.evaluate(() => { window.__game.overlay = 1; });
+  await sim(() => { window.__game.overlay = 1; });
   await shot('5-heat');
-  await page.evaluate(() => { window.__game.overlay = 2; });
+  await sim(() => { window.__game.overlay = 2; });
   await shot('6-oxygen');
   // Material layer with a clickable key: hiding a material clears its bit.
-  await page.evaluate(() => { window.__game.overlay = 4; });
+  await sim(() => { window.__game.overlay = 4; });
   await page.waitForTimeout(400);
   const key = await page.evaluate(() => [...document.querySelectorAll('.legend button')].map((b) => b.textContent));
   await page.getByRole('button', { name: 'Granite' }).click();
-  const mask = await page.evaluate(() => window.__game.materialMask);
+  const mask = await sim(() => window.__game.materialMask);
   check(key.length === 9 && ((mask >> 2) & 1) === 0 && ((mask >> 1) & 1) === 1, `material layer key lists ${key.length} materials and toggles them (mask ${mask.toString(2)})`);
   await shot('7-materials');
   await page.getByRole('button', { name: 'Granite' }).click();
-  await page.evaluate(() => { window.__game.overlay = 0; });
+  await sim(() => { window.__game.overlay = 0; });
 } catch (e) {
   check(false, `exception: ${e.message}`);
 }

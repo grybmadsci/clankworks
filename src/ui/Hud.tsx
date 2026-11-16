@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three/webgpu';
-import { MATERIALS, Z_ACTORS } from '../config';
-import { ALERTS, COST, TUTORIAL, bucketTotal, type AlertKind, type Game, type Overlay, type Tool } from '../game/Game';
+import { MATERIALS, type Resource } from '../config';
+import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
-import { MATERIAL_KEY } from '../render/materials';
-import { inspect, type Inspection } from '../game/inspect';
+import type { Inspection } from '../game/inspect';
+import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
 import { setVolume, unlockAudio } from '../game/audio';
-import { view } from '../render/Scene';
+import { sim } from './sim';
+
+/** The latest state from the game worker (always there once the HUD is up; see App). */
+const live = () => sim.state!;
+/** Whether the stockpiles cover a cost. */
+const affords = (s: HudState, cost: Cost) => Object.entries(cost).every(([k, v]) => s.resources[k as Resource] >= (v ?? 0));
+/** A projected position (see HudState) in px within a `w` × `h` area. */
+const toScreen = (p: Ndc, w: number, h: number) => ({ x: (p.nx * 0.5 + 0.5) * w, y: (-p.ny * 0.5 + 0.5) * h });
 
 interface ToolDef { id: Tool; key: string; label: string; hint: string }
 const ORDERS: ToolDef[] = [
@@ -34,14 +40,18 @@ const LAYERS = [
   { label: 'Material', icon: 'material', hint: 'What the ground is made of, in high-contrast colours. Click the key to show or hide each material' },
 ];
 
-/** DOM overlay: resources, tools, the status log, and emote speech bubbles. */
-export function Hud({ game }: { game: Game }) {
+/**
+ * DOM overlay: resources, tools, the status log, and emote speech bubbles. It shows the state the
+ * game worker sends every frame (see ui/sim), and sends actions back.
+ */
+export function Hud() {
   const [, force] = useState(0);
+  const game = live();
   // Main menu / settings dialog. The game is paused while either is open.
   const [menuState, setMenuState] = useState<null | 'main' | 'settings'>(null);
   const menu = useRef(menuState);
-  const setMenu = (m: null | 'main' | 'settings') => { menu.current = m; game.paused = m !== null; setMenuState(m); };
-  useEffect(() => { applySettings(game, loadSettings()); }, [game]);
+  const setMenu = (m: null | 'main' | 'settings') => { menu.current = m; sim.set({ paused: m !== null }); setMenuState(m); };
+  useEffect(() => { applySettings(loadSettings()); }, []);
   const [tech, setTechState] = useState(false);
   const techRef = useRef(false);
   const setTech = (v: boolean) => { techRef.current = v; setTechState(v); };
@@ -57,37 +67,37 @@ export function Hud({ game }: { game: Game }) {
         return;
       }
       if (menu.current) return;
+      const game = live();
       if (game.intro.phase !== 'done') {
-        if (e.key === ' ') game.skipIntro();
+        if (e.key === ' ') sim.call('skipIntro');
         return;
       }
       const tool = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
-      if (tool) game.tool = tool.id;
-      if (e.key === 'b') game.buildBot();
-      if (e.key === 'v') game.buildVehicle();
-      if (game.driving && e.key === 'e') game.dumpBucket();
-      if (game.driving && e.key === 'f') game.turnVehicle();
-      if (game.driving && e.key === 'p') game.requestPickup();
+      if (tool) sim.set({ tool: tool.id });
+      if (e.key === 'b') sim.call('buildBot');
+      if (e.key === 'v') sim.call('buildVehicle');
+      if (game.driving && e.key === 'e') sim.call('dumpBucket');
+      if (game.driving && e.key === 'f') sim.call('turnVehicle');
+      if (game.driving && e.key === 'p') sim.call('requestPickup');
       // Space toggles the drill while driving; keep it from pressing the focused button.
       if (game.driving && e.key === ' ') e.preventDefault();
       if (e.key === 'r') setTech(!techRef.current);
-      if (e.key === 't') game.overlay = ((game.overlay + 1) % LAYERS.length) as Overlay;
+      if (e.key === 't') sim.set({ overlay: ((game.overlay + 1) % LAYERS.length) as Overlay });
       force((n) => n + 1);
     };
     window.addEventListener('keydown', key);
     return () => { clearInterval(id); window.removeEventListener('keydown', key); };
-  }, [game]);
+  }, []);
 
   const r = game.resources;
-  const alive = game.bots.filter((b) => !b.dead);
   const fmt = (v: number) => (v < 10 ? v.toFixed(1) : Math.floor(v).toString());
   return (
     <div className="hud">
-      <header className="topbar" onMouseEnter={() => game.tutorialNote('hover:topbar')}>
+      <header className="topbar" onMouseEnter={() => sim.call('tutorialNote', 'hover:topbar')}>
         <div className="title">CLANKWORKS <span>Rustbucket Logistics</span></div>
         <i className="sep" aria-hidden="true" />
         {RESOURCES.map((res) => <Res key={res.key} res={res.key} label={res.short} value={fmt(r[res.key])} />)}
-        <Res res="drone" label="Drones" value={`${alive.length}/${game.droneCapacity}`} />
+        <Res res="drone" label="Drones" value={`${game.drones.alive}/${game.drones.capacity}`} />
         <i className="sep push" aria-hidden="true" />
         <div className="quota">
           <div>Quota {game.platesMade}/{game.quota} plates</div>
@@ -98,7 +108,7 @@ export function Hud({ game }: { game: Game }) {
       {game.intro.phase !== 'done' ? (
         <div className="intro">
           <div>{game.intro.phase === 'drill' ? `Drilling to the dig site — ${game.intro.offset.toFixed(0)}m to go` : 'Touchdown. Deploying the base…'}</div>
-          <button onClick={() => { unlockAudio(); game.skipIntro(); force((n) => n + 1); }}><kbd>Space</kbd>Skip</button>
+          <button onClick={() => { unlockAudio(); sim.call('skipIntro'); force((n) => n + 1); }}><kbd>Space</kbd>Skip</button>
         </div>
       ) : (
         <nav className="tools">
@@ -110,11 +120,11 @@ export function Hud({ game }: { game: Game }) {
             <button className={tech ? 'active' : ''} data-tip="Research tree: upgrades for the drones, the base, girders and struts, and the vehicles" onClick={() => setTech(!tech)}>
               <Icon name="research" /><span>Research</span><kbd>R</kbd>
             </button>
-            <button className="build" onClick={() => { unlockAudio(); game.buildBot(); force((n) => n + 1); }}
+            <button className="build" onClick={() => { unlockAudio(); sim.call('buildBot'); force((n) => n + 1); }}
               onMouseEnter={(e) => costCard.show(e.currentTarget, 'drone', 'Drone', 'A mining drone. It takes the next free landing pad on the base; there are four.')} onMouseLeave={() => costCard.hide()}>
               <Icon name="drone" /><span>Drone</span><kbd>B</kbd>
             </button>
-            <button className="build" onClick={() => { unlockAudio(); game.buildVehicle(); force((n) => n + 1); }}
+            <button className="build" onClick={() => { unlockAudio(); sim.call('buildVehicle'); force((n) => n + 1); }}
               onMouseEnter={(e) => costCard.show(e.currentTarget, 'vehicle', 'Mining vehicle', 'Built at a vehicle depot (one each) and driven by you: a drill on the front, a bucket on the back that empties at the depot. If every depot has its vehicle out, this takes the wheel of one.')} onMouseLeave={() => costCard.hide()}>
               <Icon name="vehicle" /><span>Vehicle</span><kbd>V</kbd>
             </button>
@@ -126,7 +136,7 @@ export function Hud({ game }: { game: Game }) {
         <aside className="panel layers">
           <h3>Layers <span>T cycles</span></h3>
           {LAYERS.map((l, n) => (
-            <button key={l.label} data-tip={l.hint} className={game.overlay === n ? 'active' : ''} onClick={() => { game.overlay = n as Overlay; force((k) => k + 1); }}>
+            <button key={l.label} data-tip={l.hint} className={game.overlay === n ? 'active' : ''} onClick={() => { sim.set({ overlay: n as Overlay }); force((k) => k + 1); }}>
               <Icon name={l.icon} />{l.label}
             </button>
           ))}
@@ -136,7 +146,7 @@ export function Hud({ game }: { game: Game }) {
                 const on = (game.materialMask >> m.id) & 1;
                 return (
                   <button key={m.id} className={on ? 'on' : 'off'} data-tip={`${on ? 'Hide' : 'Show'} ${m.name.toLowerCase()}`}
-                    onClick={() => { game.materialMask ^= 1 << m.id; force((k) => k + 1); }}>
+                    onClick={() => { sim.set({ materialMask: live().materialMask ^ (1 << m.id) }); force((k) => k + 1); }}>
                     <i style={{ background: m.color }} />{m.name}
                   </button>
                 );
@@ -147,11 +157,11 @@ export function Hud({ game }: { game: Game }) {
         </aside>
       )}
 
-      {game.pendingCollapses.length > 0 && game.alerts.caveIn && (
+      {game.collapses.length > 0 && game.alerts.caveIn && (
         <div className="alerts">
-          {game.pendingCollapses.slice(0, 3).map((p) => (
-            <button key={p.id} onClick={() => view.goto(p.x, p.y)} className={p.due - game.time < 5 ? 'urgent' : ''}>
-              ⚠ CAVE-IN in {Math.max(0, p.due - game.time).toFixed(0)}s — place a strut under the cracking rock
+          {game.collapses.slice(0, 3).map((p) => (
+            <button key={p.id} onClick={() => sim.goto(p.x, p.y)} className={p.left < 5 ? 'urgent' : ''}>
+              ⚠ CAVE-IN in {p.left.toFixed(0)}s — place a strut under the cracking rock
             </button>
           ))}
         </div>
@@ -165,25 +175,25 @@ export function Hud({ game }: { game: Game }) {
           <h3>Driving {game.driving.name}</h3>
           <div className="bucket">
             <span>Bucket</span>
-            <div className="bar"><div style={{ width: `${Math.min(100, (bucketTotal(game.driving) / game.bucketSize) * 100)}%` }} /></div>
-            <b>{bucketTotal(game.driving).toFixed(0)}/{game.bucketSize}</b>
+            <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.load / game.bucketSize) * 100)}%` }} /></div>
+            <b>{game.driving.load.toFixed(0)}/{game.bucketSize}</b>
           </div>
           <BucketContents bucket={game.driving.bucket} />
-          {game.driving.pickup && <p className="pickup">Pickup requested: {game.bots.filter((b) => !b.dead && b.pickup === game.driving!.id).length} drones on the way</p>}
-          <p><kbd>A</kbd><kbd>D</kbd> drive · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.drive.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>F</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
+          {game.driving.pickup && <p className="pickup">Pickup requested: {game.driving.pickupDrones} drones on the way</p>}
+          <p><kbd>A</kbd><kbd>D</kbd> drive · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>F</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
           <p className="sub">The bucket empties into the stockpiles when you park at the depot, or drones fetch it (P) while you're within a base's range.</p>
         </aside>
       )}
-      {game.strutConfirm && <StrutConfirm game={game} onDone={() => force((n) => n + 1)} />}
+      {game.strutConfirm && <StrutConfirm onDone={() => force((n) => n + 1)} />}
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
       {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} />}
-      {menuState === 'settings' && <Settings game={game} onBack={() => setMenu('main')} />}
+      {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
 
-      <Bubbles game={game} />
-      <Inspector game={game} />
-      <GirderLabel game={game} />
+      <Bubbles />
+      <Inspector />
+      <GirderLabel />
       <CostCard game={game} />
     </div>
   );
@@ -193,7 +203,7 @@ export function Hud({ game }: { game: Game }) {
  * Tutorial: a short tour that highlights each part of the HUD, then objectives (mine ore, smelt
  * plates, build a drone) that tick over by themselves as you play.
  */
-function Tutorial({ game, onChange }: { game: Game; onChange: () => void }) {
+function Tutorial({ game, onChange }: { game: HudState; onChange: () => void }) {
   const step = TUTORIAL[game.tutorial.step];
   const focus = step?.focus;
   const panel = useRef<HTMLElement>(null);
@@ -241,14 +251,14 @@ function Tutorial({ game, onChange }: { game: Game; onChange: () => void }) {
           <li key={k} className={t.checked[k] ? 'done' : ''}>
             <i aria-hidden="true" />
             <span>{item.label}</span>
-            {item.progress && !t.checked[k] && <em>{item.progress(game)}</em>}
+            {t.progress[k] && !t.checked[k] && <em>{t.progress[k]}</em>}
           </li>
         ))}
       </ul>
       <div className="buttons">
         <span className="status">{complete ? '✓ Done!' : ''}</span>
-        {tour && <button className="quiet" onClick={() => { game.tutorialNext(); onChange(); }}>Skip step</button>}
-        {tour && <button className="quiet" onClick={() => { game.skipTutorial(); onChange(); }}>Skip tutorial</button>}
+        {tour && <button className="quiet" onClick={() => { sim.call('tutorialNext'); onChange(); }}>Skip step</button>}
+        {tour && <button className="quiet" onClick={() => { sim.call('skipTutorial'); onChange(); }}>Skip tutorial</button>}
       </div>
     </aside>
     </>
@@ -259,18 +269,16 @@ function Tutorial({ game, onChange }: { game: Game; onChange: () => void }) {
  * The "this dig would undermine a strut" question, pinned to the held dig orders in the world
  * (it follows them as the camera moves, and points at them).
  */
-function StrutConfirm({ game, onDone }: { game: Game; onDone: () => void }) {
+function StrutConfirm({ onDone }: { onDone: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
-    const v = new THREE.Vector3();
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const c = game.strutConfirm, cam = view.camera, box = el.current;
-      if (!c || !cam || !box) return;
-      v.set(c.x, c.y, 0).project(cam);
+      const c = live().strutConfirm, box = el.current;
+      if (!c || !box) return;
       const W = innerWidth, H = innerHeight, w = box.offsetWidth, h = box.offsetHeight;
-      const px = (v.x * 0.5 + 0.5) * W, py = (-v.y * 0.5 + 0.5) * H;
+      const { x: px, y: py } = toScreen(c, W, H);
       // Sit above the orders (below them if there's no room), kept on screen.
       const above = py - h - 24 > 50;
       const x = Math.min(W - w - 8, Math.max(8, px - w / 2));
@@ -281,14 +289,14 @@ function StrutConfirm({ game, onDone }: { game: Game; onDone: () => void }) {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [game]);
+  }, []);
   return (
     <div ref={el} className="confirm panel">
       <h3>⚠ This dig would undermine a strut</h3>
       <p>A strut can only stretch to 4m. Dig here and it stops holding up the ceiling. The drones are holding off on these orders until you decide.</p>
       <div>
-        <button className="danger" onClick={() => { game.resolveStrutConfirm(true); onDone(); }}>Dig anyway</button>
-        <button onClick={() => { game.resolveStrutConfirm(false); onDone(); }}>Cancel these digs</button>
+        <button className="danger" onClick={() => { sim.call('resolveStrutConfirm', true); onDone(); }}>Dig anyway</button>
+        <button onClick={() => { sim.call('resolveStrutConfirm', false); onDone(); }}>Cancel these digs</button>
       </div>
     </div>
   );
@@ -306,9 +314,9 @@ function loadSettings(): SettingsData {
     return defaults;
   }
 }
-function applySettings(game: Game, s: SettingsData) {
+function applySettings(s: SettingsData) {
   setVolume(s.volume);
-  game.alerts = { ...s.alerts };
+  sim.set({ alerts: { ...s.alerts } });
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* storage unavailable: settings last this session */ }
 }
 
@@ -336,9 +344,9 @@ function MainMenu({ onResume, onSettings }: { onResume: () => void; onSettings: 
 }
 
 /** Settings: master volume, and which kinds of alert to show. */
-function Settings({ game, onBack }: { game: Game; onBack: () => void }) {
+function Settings({ onBack }: { onBack: () => void }) {
   const [s, setS] = useState(loadSettings);
-  const update = (next: SettingsData) => { setS(next); applySettings(game, next); };
+  const update = (next: SettingsData) => { setS(next); applySettings(next); };
   return (
     <div className="modal-backdrop">
       <div className="modal panel settings">
@@ -362,11 +370,11 @@ function Settings({ game, onBack }: { game: Game; onBack: () => void }) {
 }
 
 /** Cost chips (icon + amount), red when the stockpile is short. */
-function Chips({ game, cost }: { game: Game; cost: Cost }) {
+function Chips({ game, cost }: { game: HudState; cost: Cost }) {
   return (
     <>
       {Object.entries(cost).map(([res, n]) => {
-        const short = game.resources[res as keyof Game['resources']] < (n ?? 0);
+        const short = game.resources[res as Resource] < (n ?? 0);
         return (
           <b key={res} className={short ? 'short' : ''} style={{ color: short ? undefined : RESOURCE_COLOR[res] }} title={RESOURCE_NAME[res]}>
             <Icon name={RESOURCE_ICON[res]} size={14} />{n}
@@ -390,9 +398,9 @@ const nodeAt = (t: Tech) => ({ x: t.col * TREE.colW + (TREE.colW - TREE.nodeW) /
  * carry a live current. A pilot lamp shows each one's state (green done, amber ready, dark
  * locked). Click a project to read it on the plaque below, and research it from there.
  */
-function TechPanel({ game, onClose }: { game: Game; onClose: () => void }) {
+function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
   const [, force] = useState(0);
-  const has = (id: string) => game.researched.has(id);
+  const has = (id: string) => game.researched.includes(id);
   const isReady = (t: Tech) => (t.requires ?? []).every(has);
   const [selId, setSel] = useState(() => (TECHS.find((t) => !has(t.id) && isReady(t)) ?? TECHS[0]).id);
   const sel = TECHS.find((t) => t.id === selId)!;
@@ -408,8 +416,13 @@ function TechPanel({ game, onClose }: { game: Game; onClose: () => void }) {
     const ax = a.x + TREE.nodeW / 2, ay = a.y + TREE.nodeH, bx = b.x + TREE.nodeW / 2, my = b.y - (TREE.rowH - TREE.nodeH) / 2;
     return { key: `${id}>${t.id}`, d: `M${ax} ${ay} V${my} H${bx} V${b.y}`, state: has(id) ? (has(t.id) ? 'live' : 'primed') : 'cold' };
   })).sort((a, b) => PIPE_ORDER.indexOf(a.state) - PIPE_ORDER.indexOf(b.state));
-  const count = String(game.researched.size).padStart(2, '0') + '/' + String(TECHS.length).padStart(2, '0');
+  const count = String(game.researched.length).padStart(2, '0') + '/' + String(TECHS.length).padStart(2, '0');
   const selDone = has(sel.id), selReady = isReady(sel);
+  // Shown researched at once; the worker's state confirms it (or not, if it couldn't) next frame.
+  const research = (t: Tech) => {
+    sim.call('research', t.id);
+    if (!has(t.id) && isReady(t) && affords(game, t.cost)) game.researched.push(t.id);
+  };
   return (
     <div className="tech panel">
       <div className="tech-head">
@@ -427,10 +440,10 @@ function TechPanel({ game, onClose }: { game: Game; onClose: () => void }) {
           </svg>
           {TECHS.map((t) => {
             const { x, y } = nodeAt(t);
-            const state = has(t.id) ? 'done' : isReady(t) ? (game.canAfford(t.cost) ? 'ready' : 'short') : 'locked';
+            const state = has(t.id) ? 'done' : isReady(t) ? (affords(game, t.cost) ? 'ready' : 'short') : 'locked';
             return (
               <button key={t.id} className={`tnode ${state}${t.id === selId ? ' sel' : ''}`} style={{ left: x, top: y, width: TREE.nodeW, height: TREE.nodeH }}
-                onClick={() => setSel(t.id)} onDoubleClick={() => { if (game.research(t.id)) force((k) => k + 1); }}>
+                onClick={() => setSel(t.id)} onDoubleClick={() => { research(t); force((k) => k + 1); }}>
                 <i className="lamp" />
                 <strong>{t.name}</strong>
                 <span className="cost">{has(t.id) ? <em>Researched</em> : <Chips game={game} cost={t.cost} />}</span>
@@ -454,7 +467,7 @@ function TechPanel({ game, onClose }: { game: Game; onClose: () => void }) {
           {selDone ? <em>✓ Researched</em> : (
             <>
               <span className="cost"><Chips game={game} cost={sel.cost} /></span>
-              <button disabled={!selReady || !game.canAfford(sel.cost)} onClick={() => { if (game.research(sel.id)) force((k) => k + 1); }}>
+              <button disabled={!selReady || !affords(game, sel.cost)} onClick={() => { research(sel); force((k) => k + 1); }}>
                 {selReady ? 'Research' : 'Locked'}
               </button>
             </>
@@ -490,7 +503,7 @@ const PRICES: Partial<Record<Tool | 'drone' | 'vehicle', { cost: Record<string, 
  * cost at a glance (red when you can't afford it, green for a refund), then the description.
  */
 const costCard = { show: (_el: HTMLElement, _id: string, _title: string, _hint: string) => {}, hide: () => {} };
-function CostCard({ game }: { game: Game }) {
+function CostCard({ game }: { game: HudState }) {
   const [card, setCard] = useState<{ rect: DOMRect; id: string; title: string; hint: string } | null>(null);
   costCard.show = (el, id, title, hint) => setCard({ rect: el.getBoundingClientRect(), id, title, hint });
   costCard.hide = () => setCard(null);
@@ -517,10 +530,10 @@ function CostCard({ game }: { game: Game }) {
   );
 }
 
-function ToolButton({ t, game, onPick }: { t: ToolDef; game: Game; onPick: () => void }) {
+function ToolButton({ t, game, onPick }: { t: ToolDef; game: HudState; onPick: () => void }) {
   const priced = !!PRICES[t.id];
   return (
-    <button className={game.tool === t.id ? 'active' : ''} data-tip={priced ? undefined : t.hint} onClick={() => { game.tool = t.id; onPick(); }}
+    <button className={game.tool === t.id ? 'active' : ''} data-tip={priced ? undefined : t.hint} onClick={() => { sim.set({ tool: t.id }); onPick(); }}
       onMouseEnter={priced ? (e) => costCard.show(e.currentTarget, t.id, t.label, t.hint) : undefined} onMouseLeave={priced ? () => costCard.hide() : undefined}>
       <Icon name={t.id} /><span>{t.label}</span>{t.key === 'RMB' ? <kbd className="mouse"><MouseRight /></kbd> : <kbd>{t.key}</kbd>}
     </button>
@@ -532,61 +545,52 @@ function ToolButton({ t, game, onPick }: { t: ToolDef; game: Game; onPick: () =>
  * or the rock itself) with a few facts about it. Also keeps the canvas cursor matched
  * to the active tool.
  */
-function Inspector({ game }: { game: Game }) {
+function Inspector() {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let raf = 0, next = 0, tool = '';
-    const tick = (now: number) => {
+    let raf = 0, tool = '', shown: Inspection | null = null;
+    const tick = () => {
       raf = requestAnimationFrame(tick);
+      const game = live();
       const canvas = document.querySelector('canvas');
       if (canvas && tool !== game.tool) {
         tool = game.tool;
         // Strut and Smelter show holograms; the rest get an icon cursor.
         canvas.style.cursor = tool === 'strut' || tool === 'smelter' || tool === 'girder' || tool === 'depot' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
       }
-      const el = card.current, ray = view.ray;
+      const el = card.current, info = game.inspect;
       if (!el) return;
-      if (game.tool !== 'info' || game.paused || !ray || !view.cursor) { el.style.display = 'none'; return; }
-      el.style.transform = `translate(${view.mouse.x + 18}px, ${view.mouse.y + 14}px)`;
-      if (now < next) return;
-      next = now + 100;
-      const info = inspect(game, (z) => {
-        const t = (z - ray.origin.z) / ray.direction.z;
-        return { x: ray.origin.x + ray.direction.x * t, y: ray.origin.y + ray.direction.y * t };
-      });
-      if (!info) { el.style.display = 'none'; return; }
-      game.tutorialNote(`saw:${info.kind}`);
+      if (!info) { el.style.display = 'none'; shown = null; return; }
       el.style.display = 'block';
-      el.innerHTML = inspectorHtml(info);
+      el.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
+      if (info !== shown) { shown = info; el.innerHTML = inspectorHtml(info); }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [game]);
+  }, []);
   return <div ref={card} className="inspector" />;
 }
 
 /** While a girder is dragged out: its length and price beside the pointer (or why it can't go there). */
-function GirderLabel({ game }: { game: Game }) {
+function GirderLabel() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const box = el.current, drag = game.girderDrag;
+      const box = el.current, game = live(), site = game.girder;
       if (!box) return;
-      if (!drag || game.tool !== 'girder') { box.style.display = 'none'; return; }
-      const site = game.girderSite(drag.x0, drag.y0, drag.x1);
-      const length = (site.i1 - site.i0 + 1) * 0.25;
+      if (!site) { box.style.display = 'none'; return; }
       box.style.display = 'block';
-      box.style.transform = `translate(${view.mouse.x + 18}px, ${view.mouse.y + 14}px)`;
+      box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
       box.className = `inspector girder-label${site.error ? ' bad' : ''}`;
-      box.innerHTML = `<h4>${length.toFixed(2).replace(/\.?0+$/, '')}m of ${game.girderMax}m</h4>` +
+      box.innerHTML = `<h4>${site.length.toFixed(2).replace(/\.?0+$/, '')}m of ${game.girderMax}m</h4>` +
         `<div><b style="color:${RESOURCE_COLOR.plates}">${iconSvg('plates', 14)}${site.cost}</b> copper plates</div>` +
         (site.error ? `<div class="err">${esc(site.error)}</div>` : '');
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [game]);
+  }, []);
   return <div ref={el} className="inspector girder-label" />;
 }
 
@@ -672,20 +676,20 @@ function Res({ res, label, value }: { res: string; label: string; value: string 
   );
 }
 
-/** Floating emote speech bubbles, projected from world space every animation frame. */
-function Bubbles({ game }: { game: Game }) {
+/** Floating emote speech bubbles and warning tags, placed every animation frame where the worker projected them. */
+function Bubbles() {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const els = new Map<number | string, HTMLDivElement>();
-    const v = new THREE.Vector3();
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const cam = view.camera, host = root.current;
-      if (!cam || !host) return;
-      const live = new Set<number | string>();
+      const game = live(), host = root.current;
+      if (!host) return;
+      const W = host.clientWidth, H = host.clientHeight;
+      const seen = new Set<number | string>();
       for (const b of game.bubbles) {
-        live.add(b.id);
+        seen.add(b.id);
         let el = els.get(b.id);
         if (!el) {
           el = document.createElement('div');
@@ -694,28 +698,25 @@ function Bubbles({ game }: { game: Game }) {
           host.appendChild(el);
           els.set(b.id, el);
         }
-        v.set(b.x, b.y + 0.45, Z_ACTORS).project(cam);
-        el.style.transform = `translate(-50%, -100%) translate(${(v.x * 0.5 + 0.5) * host.clientWidth}px, ${(-v.y * 0.5 + 0.5) * host.clientHeight}px)`;
+        const p = toScreen(b, W, H);
+        el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y}px)`;
         el.style.opacity = String(Math.min(1, b.ttl * 2));
       }
       // Countdown tags over rock that is cracking ahead of a cave-in. Off-screen ones stick to the
       // screen edge with an arrow pointing at the danger; clicking a tag jumps the camera there.
-      const W = host.clientWidth, H = host.clientHeight;
-      for (const p of game.pendingCollapses) {
-        const id = -p.id;
-        live.add(id);
+      for (const c of game.collapses) {
+        const id = -c.id;
+        seen.add(id);
         let el = els.get(id);
         if (!el) {
           el = document.createElement('div');
           el.className = 'bubble collapse';
           el.title = 'Jump to the cracking rock';
-          el.onclick = () => view.goto(p.x, p.y);
+          el.onclick = () => sim.goto(c.x, c.y);
           host.appendChild(el);
           els.set(id, el);
         }
-        const left = Math.max(0, p.due - game.time);
-        v.set(p.x, p.y, 0).project(cam);
-        let sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H;
+        let { x: sx, y: sy } = toScreen(c, W, H);
         const inset = { x: 90, top: 70, bottom: 110 };
         const off = sx < inset.x || sx > W - inset.x || sy < inset.top || sy > H - inset.bottom;
         let arrow = '⚠';
@@ -725,16 +726,15 @@ function Bubbles({ game }: { game: Game }) {
           sx = cx + dx * k; sy = cy + dy * k;
           arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
         }
-        el.textContent = `${arrow} Cave-in ${left.toFixed(1)}s`;
+        el.textContent = `${arrow} Cave-in ${c.left.toFixed(1)}s`;
         el.classList.toggle('offscreen', off);
-        el.classList.toggle('urgent', left < 5);
+        el.classList.toggle('urgent', c.left < 5);
         el.style.transform = `translate(-50%, -50%) translate(${sx}px, ${sy}px)`;
       }
       // Struts that were dug out, or would be by pending dig orders.
       for (const s of game.struts) {
-        if ((!s.broken && !s.atRisk) || !game.alerts.strut) continue;
         const id = `s${s.id}`;
-        live.add(id);
+        seen.add(id);
         let el = els.get(id);
         if (!el) {
           el = document.createElement('div');
@@ -743,13 +743,13 @@ function Bubbles({ game }: { game: Game }) {
         }
         el.className = `bubble strut ${s.broken ? 'broken' : 'risk'}`;
         el.textContent = s.broken ? '⚠ Strut not supporting' : '⚠ Dig will undermine strut';
-        v.set((s.i + 0.5) * 0.25, ((s.j0 + s.j1 + 1) / 2) * 0.25, 0).project(cam);
-        el.style.transform = `translate(-50%, -50%) translate(${(v.x * 0.5 + 0.5) * W}px, ${(-v.y * 0.5 + 0.5) * H}px)`;
+        const p = toScreen(s, W, H);
+        el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
       }
       // Early warnings over ceilings close to their safe span.
-      for (const u of game.alerts.structural ? game.unstable : []) {
+      for (const u of game.unstable) {
         const id = 'u' + u.key;
-        live.add(id);
+        seen.add(id);
         let el = els.get(id);
         if (!el) {
           el = document.createElement('div');
@@ -758,13 +758,13 @@ function Bubbles({ game }: { game: Game }) {
           els.set(id, el);
         }
         el.textContent = `⚠ Unstable ${Math.round(u.ratio * 100)}%`;
-        v.set(u.x, u.y, 0).project(cam);
-        el.style.transform = `translate(-50%, -50%) translate(${(v.x * 0.5 + 0.5) * host.clientWidth}px, ${(-v.y * 0.5 + 0.5) * host.clientHeight}px)`;
+        const p = toScreen(u, W, H);
+        el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
       }
-      for (const [id, el] of els) if (!live.has(id)) { el.remove(); els.delete(id); }
+      for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [game]);
+  }, []);
   return <div ref={root} className="bubbles" />;
 }

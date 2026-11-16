@@ -15,12 +15,9 @@ import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
 import { DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost } from './tech';
 import { EMOTES, EmoteId } from './emotes';
+import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
+export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
-/** Brush radii (m) of the Dig and Level tools, and of Cancel. */
-export const BRUSH = { dig: 0.7, cancel: 0.9 };
-
-export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'smelter' | 'depot' | 'outpost' | 'scrap';
-export type Overlay = 0 | 1 | 2 | 3 | 4;
 type Vec = { x: number; y: number };
 
 const BOT_RADIUS = 0.14;
@@ -41,12 +38,6 @@ const DRILL_SPEED = 3;
 export const DEPLOY_TIME = 5;
 /** Collapses smaller than this just crumble to dust at once; anything that falls as a chunk is warned first. */
 const MIN_WARNED_COLLAPSE = 4;
-
-export const COST = {
-  strut: { scrap: 2 },
-  smelter: { scrap: 8 },
-  bot: { plates: 3 },
-} as const;
 
 // Collision groups: (membership << 16) | filter.
 const G_TERRAIN = 1, G_BOT = 2, G_DEBRIS = 4, G_VEHICLE = 8;
@@ -214,118 +205,6 @@ export interface Unstable { key: string; x: number; y: number; ratio: number }
 export interface Env { water: number; magma: number; o2: number; toxic: number; temp: number }
 
 let nextId = 1;
-
-/**
- * Alert categories the player can switch off in Settings. Switching one off silences its log
- * messages and sounds (and, for cave-ins, the alert banner); the game itself carries on the same.
- */
-export const ALERTS = {
-  caveIn: 'Cave-in warnings and collapses',
-  structural: 'Near-collapse ceiling warnings',
-  strut: 'Strut warnings',
-  drones: 'Drone status (battery, losses, new drones)',
-  chatter: 'Crew chatter (emotes)',
-  hints: 'Invalid actions and hints',
-} as const;
-export type AlertKind = keyof typeof ALERTS;
-
-/** Tutorial progress the checklist items look at. */
-export interface TutorialState {
-  step: number;
-  skipped: boolean;
-  /** Which of the current step's items have been ticked (they stay ticked). */
-  checked: boolean[];
-  /** The camera view when the step began, for the pan/zoom items. */
-  view0: { x: number; y: number; halfH: number } | null;
-  /** Things the player has done that the game doesn't otherwise keep, e.g. 'saw:base'. */
-  flags: Set<string>;
-  /** When every item was ticked; the step advances a moment later. */
-  doneAt: number | null;
-}
-
-/** One checklist item: ticked by the game when `done` first holds, with optional live progress. */
-export interface TutorialItem {
-  label: string;
-  done: (g: Game, t: TutorialState) => boolean;
-  progress?: (g: Game) => string;
-}
-
-/**
- * One tutorial step. Tour steps point at a UI area (`focus`) and can be skipped; objectives are
- * marked `objective` and must be completed (no pointer lines, no skipping).
- */
-export interface TutorialStep {
-  title: string;
-  text: string;
-  /** CSS selector of the UI area to highlight. */
-  focus?: string;
-  objective?: boolean;
-  items: TutorialItem[];
-}
-
-export const TUTORIAL: TutorialStep[] = [
-  {
-    title: 'Welcome to Clankworks',
-    text: 'Your base has dug in. Drones mine whatever rock you mark, and the base turns what they bring back into something useful. Take a quick look around first.',
-    items: [
-      { label: 'Pan the camera: drag with the right mouse button, or use WASD', done: (g, t) => !!t.view0 && Math.hypot(g.view.x - t.view0.x, g.view.y - t.view0.y) > 2 },
-      { label: 'Zoom: scroll the mouse wheel', done: (g, t) => !!t.view0 && Math.abs(g.view.halfH / t.view0.halfH - 1) > 0.15 },
-    ],
-  },
-  {
-    title: 'Stockpiles',
-    focus: '.topbar',
-    text: 'Ore, scrap, plates and your drone count. The bins beside the base fill up to match. The quota on the right is the long-term goal: 30 copper plates.',
-    items: [{ label: 'Hover the inventory bar at the top of the screen', done: (_, t) => t.flags.has('hover:topbar') }],
-  },
-  {
-    title: 'Orders and buildings',
-    focus: '.tools',
-    text: 'Orders tell drones what to do: Dig, Cancel, Scrap. Buildings cost resources: struts hold up ceilings, smelters turn ore into plates, and Drone builds another drone. Hover any button for details.',
-    items: [
-      { label: 'Pick the Dig tool (1)', done: (g) => g.tool === 'dig' },
-      { label: 'Pick a building: Strut (3) or Smelter (4)', done: (g) => g.tool === 'strut' || g.tool === 'smelter' },
-      { label: 'Go back to the Select cursor (right-click)', done: (g, t) => t.checked[0] && t.checked[1] && g.tool === 'select' },
-    ],
-  },
-  {
-    title: 'Layers',
-    focus: '.layers',
-    text: 'Switch how the world is drawn: heat, oxygen, structural stress, or the Material layer, which colour-codes rock so ore is easy to spot.',
-    items: [
-      { label: 'Show the Material layer', done: (g) => g.overlay === 4 },
-      { label: 'Click a material in its key to hide or show it', done: (g) => g.materialMask !== 0b1111111110 },
-      { label: 'Back to the Normal view', done: (g, t) => t.checked[0] && g.overlay === 0 },
-    ],
-  },
-  {
-    title: 'Mine some ore',
-    objective: true,
-    text: 'Copper ore is the rusty rock to the right of the base (the Material layer shows it in orange). Pick Dig and paint over it; your drone will mine it and bring it home.',
-    items: [
-      { label: 'Order a dig on copper ore', done: (_, t) => t.flags.has('order:copper') },
-      { label: 'Deliver 5 ore', done: (g) => g.oreDelivered >= 5, progress: (g) => `${Math.min(5, g.oreDelivered).toFixed(1)} / 5` },
-    ],
-  },
-  {
-    title: 'Smelt plates',
-    objective: true,
-    text: 'Build a Smelter on open floor near the base (it costs scrap). It turns each ore into a copper plate.',
-    items: [
-      { label: 'Build a smelter', done: (g) => g.smelters.length > 0 },
-      { label: 'Make 3 plates', done: (g) => g.platesMade >= 3, progress: (g) => `${Math.min(3, g.platesMade)} / 3` },
-    ],
-  },
-  {
-    title: 'Build a drone',
-    objective: true,
-    text: 'A new drone costs 3 plates. Press Drone (or B) to build one; it takes the next free landing pad.',
-    items: [
-      { label: 'Have 3 plates', done: (g) => g.resources.plates >= 3, progress: (g) => `${Math.min(3, Math.floor(g.resources.plates))} / 3` },
-      { label: 'Build a drone', done: (g) => g.bots.filter((b) => !b.dead).length >= 2 },
-    ],
-  },
-];
 
 export class Game {
   readonly layout: WorldLayout;
