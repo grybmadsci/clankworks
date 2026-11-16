@@ -278,21 +278,44 @@ export function backWallMaterial(gpu: GpuSim) {
  * `local`, so the rust is painted on in the mesh's own space instead of sliding over it.
  */
 export function rustMaterial(base: string, amount = 0.5, tint: [string, string] = ['#3a1a0e', '#6a3418'], local = false) {
-  const { color: tslColor } = TSL as any;
+  const g = rustGraph(local);
   const m = new THREE.MeshStandardNodeMaterial();
+  // The graph reads these off whichever material it's drawing (see rustGraph).
+  Object.assign(m, { rustBase: new THREE.Color(base), rustAmount: amount, rustDark: new THREE.Color(tint[0]), rustLight: new THREE.Color(tint[1]) });
+  m.colorNode = g.color;
+  m.roughnessNode = g.roughness;
+  m.metalnessNode = g.metalness;
+  if (g.normal) m.normalNode = g.normal;
+  return m;
+}
+
+/**
+ * The rust shader, built once (per space) and shared by every rustMaterial: its colours and amount
+ * are uniforms read off the material being drawn (materialReference with no material), not
+ * constants, so every rusty thing compiles to the same shader instead of one per variant.
+ */
+const rustGraphs = new Map<boolean, { color: Node; roughness: Node; metalness: Node; normal: Node | null }>();
+function rustGraph(local: boolean) {
+  const cached = rustGraphs.get(local);
+  if (cached) return cached;
+  const { materialReference } = TSL as any;
+  const amount = materialReference('rustAmount', 'float');
   const p = local ? positionLocal : positionWorld;
   const blotch = noise(p.xy.mul(3.3).add(p.z.mul(2.1))).mul(0.5).add(0.5).add(noise(p.xy.mul(13).add(p.z.mul(7))).mul(0.18));
-  const patches = smoothstep(0.85 - amount * 0.6, 0.95 - amount * 0.5, blotch);
+  const patches = smoothstep(float(0.85).sub(amount.mul(0.6)), float(0.95).sub(amount.mul(0.5)), blotch);
   // Drips: long thin noise along the vertical, strongest just below the patches.
   const drip = smoothstep(0.5, 0.85, noise(vec2(p.x.mul(30).add(p.z.mul(11)), p.y.mul(1.3))).mul(0.5).add(0.5)).mul(amount);
   const corrosion = clamp(patches.add(drip.mul(0.7)), 0, 1);
-  const rustColor = mix(tslColor(tint[0]), tslColor(tint[1]), noise(p.xy.mul(45).add(p.z.mul(20))).mul(0.5).add(0.5));
+  const rustColor = mix(materialReference('rustDark', 'color'), materialReference('rustLight', 'color'), noise(p.xy.mul(45).add(p.z.mul(20))).mul(0.5).add(0.5));
   const pits = smoothstep(0.72, 0.9, noise(p.xy.mul(70).add(p.z.mul(31))).mul(0.5).add(0.5)).mul(0.35);
-  m.colorNode = mix(tslColor(base), rustColor, corrosion).mul(pits.oneMinus());
-  m.roughnessNode = mix(float(0.62), float(0.95), corrosion);
-  m.metalnessNode = mix(float(0.45), float(0.05), corrosion);
-  if (!quality.low) m.normalNode = bumpNormal(corrosion.mul(0.0015).sub(pits.mul(0.002)));
-  return m;
+  const graph = {
+    color: mix(materialReference('rustBase', 'color'), rustColor, corrosion).mul(pits.oneMinus()),
+    roughness: mix(float(0.62), float(0.95), corrosion),
+    metalness: mix(float(0.45), float(0.05), corrosion),
+    normal: quality.low ? null : bumpNormal(corrosion.mul(0.0015).sub(pits.mul(0.002))),
+  };
+  rustGraphs.set(local, graph);
+  return graph;
 }
 
 /** Firebrick: staggered courses with recessed mortar, each brick a slightly different shade. */
@@ -330,15 +353,23 @@ export function groutMaterial() {
  * drawn additively. Set `tint` to recolour it (cyan for a valid site, red for an invalid one).
  */
 export function hologramMaterial() {
-  const { color, normalView, positionViewDirection } = TSL as any;
-  const tint = uniform(color('#5fe3ff'));
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  // One graph for every hologram, its tint read off the material (as rustGraph does), so they all
+  // share one shader. `tint.value` is that colour, for callers to set.
+  const tint = { value: new THREE.Color('#5fe3ff') };
+  Object.assign(m, { hologramTint: tint.value });
+  hologram ??= hologramGraph();
+  m.colorNode = hologram.color;
+  m.opacityNode = hologram.opacity;
+  return { material: m, tint };
+}
+let hologram: { color: Node; opacity: Node } | null = null;
+function hologramGraph() {
+  const { materialReference, normalView, positionViewDirection } = TSL as any;
   const scan = smoothstep(0.55, 0.95, sin(positionWorld.y.mul(60).sub(time.mul(6))).mul(0.5).add(0.5));
   const rim = float(1).sub(abs(dot(normalView, positionViewDirection))).pow(2);
   const flicker = sin(time.mul(37)).mul(sin(time.mul(11))).mul(0.08).add(0.92);
-  m.colorNode = tint.mul(1.4);
-  m.opacityNode = scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(flicker);
-  return { material: m, tint };
+  return { color: materialReference('hologramTint', 'color').mul(1.4), opacity: scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(flicker) };
 }
 
 export function particleMaterial(gpu: GpuSim) {

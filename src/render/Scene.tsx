@@ -11,7 +11,7 @@ import { BRUSH, type Game } from '../game/Game';
 import { DepotBody, type DepotGround, Entities, Preload, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
-import { renderGate } from './renderGate';
+import { drawFrame, renderGate } from './renderGate';
 import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 
@@ -441,22 +441,38 @@ function DigRange({ game }: { game: Game }) {
   return <>{game.bases.slice(0, count).map((b) => <DigRing key={b.id} game={game} x={b.x} y={b.y + 1} />)}</>;
 }
 
+/**
+ * The rings' shader, shared by every ring (its opacity read off the material, as rustMaterial's
+ * colours are), so an outpost's ring doesn't compile one of its own.
+ */
+let digRingGraph: { color: any; opacity: any } | null = null;
+function digRingMaterial() {
+  const { atan, materialReference, positionLocal, step, time } = TSL as any;
+  // 90 dashes that creep slowly around the ring.
+  digRingGraph ??= {
+    color: TSL.color('#7fd8ff'),
+    opacity: step(0.45, atan(positionLocal.y, positionLocal.x).mul(90 / (2 * Math.PI)).add(time.mul(0.6)).fract()).mul(materialReference('ringOpacity', 'float')),
+  };
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
+  Object.assign(m, { ringOpacity: 0.2 });
+  m.colorNode = digRingGraph.color;
+  m.opacityNode = digRingGraph.opacity;
+  return m as THREE.MeshBasicNodeMaterial & { ringOpacity: number };
+}
+
 function DigRing({ game, x, y }: { game: Game; x: number; y: number }) {
-  const { mesh, opacity } = useMemo(() => {
-    const { atan, positionLocal, step, time, uniform } = TSL as any;
-    const opacity = uniform(0.2);
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
-    m.colorNode = TSL.color('#7fd8ff');
-    // 90 dashes that creep slowly around the ring.
-    const dash = step(0.45, atan(positionLocal.y, positionLocal.x).mul(90 / (2 * Math.PI)).add(time.mul(0.6)).fract());
-    m.opacityNode = dash.mul(opacity);
+  const mesh = useMemo(() => {
     const r = game.digRadius;
-    const mesh = new THREE.Mesh(new THREE.RingGeometry(r - 0.05, r, 360), m);
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(r - 0.05, r, 360), digRingMaterial());
     mesh.position.set(x, y, 0.06);
     mesh.renderOrder = 19;
-    return { mesh, opacity };
+    // Never culled, so the loading screen's compile includes it while it's out of view.
+    mesh.frustumCulled = false;
+    return mesh;
   }, [game, x, y]);
-  useFrame(() => { opacity.value = game.tool === 'dig' || game.tool === 'level' || game.tool === 'cancel' || game.tool === 'outpost' || game.tool === 'depot' ? 0.75 : 0.18; });
+  useFrame(() => {
+    mesh.material.ringOpacity = game.tool === 'dig' || game.tool === 'level' || game.tool === 'cancel' || game.tool === 'outpost' || game.tool === 'depot' ? 0.75 : 0.18;
+  });
   return <primitive object={mesh} />;
 }
 
@@ -491,9 +507,7 @@ function PostFx() {
 function Present() {
   const { gl, scene, camera } = useThree();
   useFrame(() => {
-    if (!renderGate.open) return;
-    if (renderGate.post) renderGate.post.render();
-    else (gl as unknown as THREE.WebGPURenderer).render(scene, camera);
+    if (renderGate.open) drawFrame(gl as unknown as THREE.WebGPURenderer, scene, camera);
   }, 1);
   return null;
 }

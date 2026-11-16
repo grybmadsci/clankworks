@@ -45,6 +45,25 @@ const M = {
   black: mat('#141210', 0.3, 0.7),
 };
 
+/**
+ * One of each mesh the base only shows once it has deployed or filled its stockpiles (the ore
+ * lumps, and the stockpiles' instanced ore, scrap and plates), for the preload to compile ahead
+ * (see Preload in Entities).
+ */
+export function basePreloadMeshes(): THREE.Object3D[] {
+  const one = (geo: THREE.BufferGeometry, material: THREE.Material) => {
+    const m = new THREE.InstancedMesh(geo, material, 1);
+    m.setMatrixAt(0, new THREE.Matrix4());
+    return m;
+  };
+  return [
+    new THREE.Mesh(new THREE.DodecahedronGeometry(0.035), M.ore),
+    one(new THREE.DodecahedronGeometry(0.042), M.ore),
+    one(new THREE.BoxGeometry(0.08, 0.018, 0.035), M.steelScrap),
+    one(new THREE.BoxGeometry(0.22, 0.011, 0.24), M.copper),
+  ];
+}
+
 /** Lathe-turned profile (radius, height pairs), for domes, stacks and finials. */
 function lathe(profile: [number, number][], segments = 24) {
   return new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), segments);

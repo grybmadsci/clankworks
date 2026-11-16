@@ -11,7 +11,7 @@ import { CHASSIS, TURN_TIME, bucketTotal, cargoTotal } from '../game/Game';
 import { DEPOT, OUTPOST, RECIPES } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
-import { Base } from './Base';
+import { Base, basePreloadMeshes } from './Base';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
 import { compileScene, renderGate } from './renderGate';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
@@ -53,19 +53,24 @@ const nextFrames = (n: number) => new Promise<void>((done) => {
   tick();
 });
 
+/** Where the preloaded models are parked (world units): far below the world, out of every view. */
+const PRELOAD_AT = new THREE.Vector3(0, -400, 0);
+
 /**
- * While the loading screen is up: one of every model that only turns up once the game is under
- * way (each building, a vehicle, falling rock, the placement holograms), parked in the middle of
- * the view so the renderer compiles their shaders now, instead of stalling the game the first time
- * one is built. Reports how far compiling has got (0-1) to `onProgress`, and calls `onDone` once
- * they have been compiled and drawn. They stay mounted afterwards, hidden: three.js releases a
- * shader and its pipelines once nothing uses them, and the next of each built would compile them
- * all over again.
+ * Compiles every shader the game will need, in two steps so the loading screen can go as soon as
+ * possible. First the scene as it stands (the terrain, the base, the drones, the dig brush), for
+ * the target it's really drawn into, before anything is drawn (see renderGate); then `onDone`.
+ * Then, in the background, one of every model that only turns up once the game is under way (each
+ * building, a vehicle, falling rock, the placement holograms), parked far below the world and
+ * compiled with a camera of its own, so the first of each built doesn't stall the game. They
+ * stay there, hidden: three.js releases a shader and its pipelines once nothing uses them, and
+ * the next of each built would compile them all over again. Reports how far the first step has
+ * got (0-1) to `onProgress`.
  */
 export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () => void; onProgress?: (f: number) => void }) {
   const group = useRef<THREE.Group>(null!);
   const { gl, scene, camera } = useThree();
-  const { holo, fakes } = useMemo(() => {
+  const { holo, fakes, extras } = useMemo(() => {
     const still = (x: number, y: number) => ({ translation: () => ({ x, y }), linvel: () => ({ x: 0, y: 0 }), rotation: () => 0 });
     const vehicle = {
       id: -1, name: '', depotId: -1, body: still(0.6, 0.3), wheels: [still(0.3, 0.1), still(0.9, 0.1)], motors: [], facing: 1, turn: null,
@@ -73,7 +78,12 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       upset: 0, unloading: false, fullWarned: false, removed: false,
     } as unknown as Vehicle;
     const debris = { id: -1, cells: [{ x: 0, y: 0, mat: 2 }, { x: CELL, y: 0, mat: 3 }], removed: false, body: still(-0.5, 1.5) } as unknown as Debris;
+    // The base's stockpiles and decorations once deployed, and a strut's grout footing (struts
+    // in the start cavern are out of view while it loads).
+    const extras = [...basePreloadMeshes(), new THREE.Mesh(groutGeometry, groutMaterial())];
+    extras.forEach((o, n) => o.position.set(-4 + n * 0.5, -1, 0));
     return {
+      extras,
       holo: hologramMaterial().material,
       fakes: {
         vehicle, debris,
@@ -83,36 +93,38 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       },
     };
   }, []);
-  const [done, setDone] = useState(false);
-  useFrame(() => {
-    if (done) return;
-    // Where the middle of the view meets the cutaway face.
-    const dir = camera.getWorldDirection(new THREE.Vector3());
-    const p = camera.position.clone().addScaledVector(dir, -camera.position.z / dir.z);
-    group.current.position.set(p.x, p.y - 0.5, 0);
-  });
   useEffect(() => {
     let live = true;
+    const renderer = gl as unknown as THREE.WebGPURenderer;
     (async () => {
       await nextFrames(2);
-      // The whole scene, not just these, for the target it's really drawn into; compiling yields
-      // to the browser between materials. Nothing is drawn until it's done (see renderGate).
-      await compileScene(gl as unknown as THREE.WebGPURenderer, scene, camera as THREE.Camera, (f) => { if (live) onProgress?.(f); });
+      // The scene as it stands; compiling yields to the browser between materials.
+      await compileScene(renderer, scene, camera as THREE.Camera, (f) => { if (live) onProgress?.(f); });
       renderGate.open = true;
-      // Draw them a few times too, for anything only set up on first use (the post-processing
-      // passes' own shaders, for one).
-      await nextFrames(4);
-      if (live) { setDone(true); onDone(); }
+      // Draw a couple of frames before the loading screen goes, for anything only set up on first
+      // use (the post-processing passes' own shaders, for one).
+      await nextFrames(2);
+      if (!live) return;
+      onDone();
+      // Then the rest, while the game runs: shown only while it compiles, where no view can see it.
+      const cam = new THREE.PerspectiveCamera(38, 1.6, 0.1, 60);
+      cam.position.set(PRELOAD_AT.x, PRELOAD_AT.y + 1.5, 12);
+      cam.lookAt(PRELOAD_AT.x, PRELOAD_AT.y + 1.5, -0.6);
+      cam.updateMatrixWorld();
+      group.current.visible = true;
+      await compileScene(renderer, group.current, cam, undefined, scene);
+      group.current.visible = false;
     })();
     return () => { live = false; };
   }, []);
   return (
-    <group ref={group} visible={!done}>
+    <group ref={group} position={PRELOAD_AT} visible={false}>
       <SmelterModel smelter={fakes.smelter} game={game} />
       <OutpostModel base={fakes.outpost} game={game} />
       <DepotModel depot={fakes.depot} game={game} />
       <VehicleModel vehicle={fakes.vehicle} game={game} />
       <DebrisModel debris={fakes.debris} />
+      {extras.map((o, n) => <primitive key={n} object={o} />)}
       <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>
       <group position={[-1, -0.4, 0]}><GirderBody length={2} /></group>
       <group position={[0, 2.5, 0]}>

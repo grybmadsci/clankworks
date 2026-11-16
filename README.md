@@ -88,15 +88,21 @@ needs a ramp on at least one end.
 shader, so the number of lights sets how big, and how slow to compile, every shader is, and
 changing it recompiles them all. So nothing brings its own light: buildings, vehicles, drone head
 lamps, strut lamps and the base's lamps all ask the shared `LightPool` (`src/render/lightPool.tsx`)
-for one of 12 lights, which go (fading in and out) to the lit lamps nearest the middle of the view.
-The loading screen (a pressure gauge, cogs and a glass tube filling with copper) stays up while
-`Preload` (in `Entities.tsx`) draws one of every building, a vehicle, falling rock, the placement
-holograms and the dig brush behind it and compiles every shader with `compileAsync`, against the
-post-processing pass's own render target (`src/render/renderGate.ts`); nothing is drawn until
-that's done. A pipeline compiled on first draw instead is compiled synchronously, which stalls
-Chrome's GPU process and with it every frame on the page. The preloaded models stay mounted,
-hidden, afterwards: three.js releases a pipeline once nothing uses it, and the next building of
-that kind would compile it all over again.
+for one of 16 lights, which go (fading in and out) to the lit lamps nearest the middle of the view.
+Families of materials share one shader each: every rusty thing (`rustMaterial`), every placement
+hologram and every dig-range ring reads its colours and amounts off the material as uniforms
+(`materialReference`) rather than baking them in, so a new variant compiles nothing.
+
+Loading compiles in two steps (`Preload` in `Entities.tsx`, `src/render/renderGate.ts`). The
+loading screen (a pressure gauge, cogs and a glass tube filling with copper) stays up while the
+scene as it stands compiles with `compileAsync`, against the post-processing pass's own render
+target, and nothing is drawn until that's done: a pipeline compiled on first draw is compiled
+synchronously, which stalls Chrome's GPU process and with it every frame on the page. Then the
+game starts while one of every model that only turns up later (each building, a vehicle, falling
+rock, the holograms, the base's stockpiles, strut footings) compiles in the background, parked
+far below the world with a camera of its own. Those models stay there, hidden: three.js releases
+a pipeline once nothing uses it, and the next building of that kind would compile it all over
+again.
 
 **Dug cells are cleared out.** A cell ordered dug is set to empty once it gives way, rather than
 left just under the solid threshold, where the surface drawn through it would sit almost half a

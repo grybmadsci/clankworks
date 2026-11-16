@@ -34,7 +34,9 @@ export function PoolLight({ ref, color, distance = 0, decay = 2, intensity = 1, 
  * get one; a light that drops out fades away before its slot moves on, and a new one fades in, so
  * lamps never snap on or off as the camera moves.
  */
-const POOL = 12;
+const POOL = 16;
+/** Lamps further than this (m) from the middle of the view never get a light. */
+const REACH = 40;
 const at = new THREE.Vector3();
 /** In the scene and not hidden by any of its parents. */
 function shown(o: THREE.Object3D | null): boolean {
@@ -49,6 +51,7 @@ export function LightPool({ center }: { center: () => { x: number; y: number } }
     const c = center();
     const nearest = new Set([...wanted].filter((l) => l.intensity > 0.001 && shown(l))
       .map((l) => { l.getWorldPosition(at); return { l, d: Math.hypot(at.x - c.x, at.y - c.y) }; })
+      .filter((w) => w.d < REACH)
       .sort((a, b) => a.d - b.d)
       .slice(0, POOL)
       .map((w) => w.l));
