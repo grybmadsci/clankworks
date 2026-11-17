@@ -3,7 +3,7 @@
 import type { Resource } from '../config';
 import type { AlertKind, Overlay, Tool } from '../game/defs';
 import type { Inspection } from '../game/inspect';
-import type { Cost } from '../game/tech';
+import type { Cost, VehicleDesign } from '../game/tech';
 import type { Sound } from '../game/audio';
 
 /** Pointer and keyboard input from the page. Pointer positions are CSS px relative to the canvas. */
@@ -15,11 +15,11 @@ export type InputMsg =
   | { kind: 'keydown' | 'keyup'; key: string; repeat: boolean };
 
 /** Game methods the HUD may call (with plain-data arguments). */
-export type GameCall = 'skipIntro' | 'buildBot' | 'buildVehicle' | 'dumpBucket' | 'turnVehicle' | 'requestPickup'
+export type GameCall = 'skipIntro' | 'buildBot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
   | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research';
 
 /** Game settings the HUD may change directly. */
-export interface GamePatch { tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
+export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
 
 export type ToWorker =
   | { type: 'init'; canvas: OffscreenCanvas; width: number; height: number; dpr: number; search: string }
@@ -62,8 +62,19 @@ export interface HudState {
   alerts: Record<AlertKind, boolean>;
   log: { id: number; kind: string; text: string }[];
   collapses: ({ id: number; x: number; y: number; left: number } & Ndc)[];
-  driving: null | { id: number; name: string; bucket: Record<number, number>; load: number; pickup: boolean; pickupDrones: number; drill: boolean };
+  /** `cap`: what its bin holds. `bay`: its drone bay, if it has one, and the drone that calls it home. */
+  driving: null | {
+    id: number; name: string; bucket: Record<number, number>; load: number; cap: number; pickup: boolean; pickupDrones: number; drill: boolean;
+    bay: null | { drone: string | null; aboard: boolean };
+  };
+  /** What a small bin holds, with the bucket research done so far. */
   bucketSize: number;
+  /**
+   * The vehicle design panel, while it's open: for which depot, the design it opens with, the
+   * vehicle that depot has out (none can be built until it's back or scrapped), and the name the
+   * next vehicle gets unless it's named.
+   */
+  designer: null | { depotId: number; design: VehicleDesign; out: string | null; nextName: string };
   strutConfirm: Ndc | null;
   tutorial: { step: number; checked: boolean[]; doneAt: number | null; progress: (string | null)[] };
   researched: string[];

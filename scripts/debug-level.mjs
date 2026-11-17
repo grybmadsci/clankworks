@@ -1,6 +1,8 @@
 // The debug level and the vehicle turning around: loads the debug level from the main menu,
-// checks its start (stock, buildings, a braced cavern), then drives a vehicle both ways and
-// screenshots a turn part-way through.
+// checks its start (stock, buildings, a braced cavern), then builds a vehicle from the design
+// panel, drives it both ways and screenshots a turn part-way through. Later, designed vehicles:
+// one built from the panel's parts, light and heavy engines on a cut ramp with a full bin, and a
+// drone landing on a vehicle's bay.
 //
 //   node scripts/win.mjs scripts/debug-level.mjs     (WSL: Windows Chrome on the real GPU)
 import { baseUrl, gotoApp, inSim, launchBrowser, newPage, waitForSim } from './browser.mjs';
@@ -52,9 +54,18 @@ try {
   check(settled.unstable === 0 && settled.broken === 0 && settled.struts >= 6, `its struts brace the roof: nothing unstable (${settled.struts} struts)`);
   await page.screenshot({ path: 'smoke-debug-level.png' });
 
-  // Drive left: the vehicle turns round in place first, then drives off drill first.
+  // V opens the design panel at the depot; the default design builds the standard vehicle.
   await page.keyboard.press('v');
+  await page.waitForSelector('.designer', { timeout: 5000 });
+  const panel = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, build: !document.querySelector('.designer-act button')?.disabled }));
+  await page.screenshot({ path: 'smoke-designer.png' });
+  await page.locator('.designer-act button', { hasText: 'Build' }).click();
   await fastForward(1);
+  const first = await sim(() => { const g = window.__game, v = g.vehicles[0]; return { n: g.vehicles.length, wheels: v?.wheels.length, design: v && JSON.stringify(v.design), open: g.designing }; });
+  check(panel.cost === '8' && panel.build && first.n === 1 && first.wheels === 2 && first.open === null && first.design === JSON.stringify({ length: 'short', frame: 'light', bin: 'small', drill: 'light', engine: 'light', droneBay: false }),
+    `V opens the vehicle design panel; its default design costs 8 plates and Build makes the standard vehicle (${JSON.stringify({ panel, first })})`);
+
+  // Drive left: the vehicle turns round in place first, then drives off drill first.
   const parked = await vehicle();
   await page.keyboard.down('a');
   await fastForward(0.5);
@@ -112,6 +123,96 @@ try {
   check(research.done && research.sizes.join() === '40,80,160,160', `bucket research grows the bucket (${research.sizes.join(' → ')} cells)`);
   check(braced && braced.struts.every(([x]) => x > research.wall) && after.kept >= 1 && after.debris === 0,
     `the strut-laying arm braces a tunnel the vehicle digs before its ceiling gives (strut at ${braced?.struts.map(([x, h]) => `+${x}m, ${h}m tall`).join('; ')})`);
+
+  // Designed vehicles. Clicking the depot opens its design panel; pick a long, heavy-duty chassis
+  // with every heavy fitting but the engine, and a drone bay.
+  await sim(() => { const g = window.__game; for (const v of [...g.vehicles]) { v.bucket = {}; g.scrapVehicle(v); } g.resources.plates = 100; g.resources.ironBars = 100; });
+  await sim(() => { const g = window.__game, d = g.depots[0]; g.tool = 'select'; g.useTool(d.x + 0.5, d.y + 0.6, false); });
+  await page.waitForSelector('.designer', { timeout: 5000 });
+  for (const part of ['Long wheelbase', 'Heavy duty', 'Large bin', 'Heavy drill', 'Drone bay']) await page.locator('.parts button', { hasText: part }).first().click();
+  const drawn = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, note: document.querySelector('.designer-act p')?.textContent, axles: document.querySelectorAll('.blueprint circle[r="0.14"]').length }));
+  await page.screenshot({ path: 'smoke-designer-built.png' });
+  await page.locator('.title-block input').fill('Big Bertha');
+  // The smelter is still at work, so measure what Build takes right around the click.
+  const stock = await sim(() => ({ plates: window.__game.resources.plates, bars: window.__game.resources.ironBars }));
+  await page.locator('.designer-act button', { hasText: 'Build' }).click();
+  await fastForward(0.5);
+  const big = await sim((stock) => {
+    const g = window.__game, v = g.vehicles[0];
+    return {
+      name: v.name, wheels: v.wheels.length, cap: g.bucketCap(v), cost: JSON.stringify(v.stats.cost), bay: g.pads.includes(`vehicle${v.id}:0`),
+      paid: [+(stock.plates - g.resources.plates).toFixed(1), +(stock.bars - g.resources.ironBars).toFixed(1)],
+    };
+  }, stock);
+  console.log('designed', JSON.stringify({ drawn, big }));
+  check(drawn.axles === 3 && /Underpowered when full/.test(drawn.note) && big.name === 'Big Bertha' && big.wheels === 3 && big.cap === 280 && big.bay
+    && big.cost === JSON.stringify({ plates: 15, ironBars: 5 }) && Math.abs(big.paid[0] - 15) <= 1 && Math.abs(big.paid[1] - 5) <= 1,
+    `clicking the depot opens its design panel: a long heavy-duty build with a large bin, heavy drill and drone bay is drawn on three axles, warns it's underpowered full, costs 15 plates and 5 iron bars, and builds as designed (${big.wheels} wheels, a ${big.cap}-cell bin)`);
+
+  // A 26° ramp, shaved smooth like a drilled one, rising to the right of the base: with a full
+  // bin a light engine stalls at its foot, a heavy engine climbs it.
+  const ramp = await sim(() => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
+    const foot = i0 + 8, slope = Math.tan((26 * Math.PI) / 180);
+    for (let i = foot - 1; i <= i0 + 27; i++) {
+      const line = j0 * 0.25 + Math.max(0, (i + 0.5 - foot) * 0.25) * slope;
+      for (let j = j0; j <= j0 + 14; j++) {
+        const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * 0.25) / 0.25));
+        if (dens > t.density[k]) { t.density[k] = dens; t.material[k] = 1; }
+      }
+    }
+    t.markDirty(foot - 1, j0 - 1, i0 + 28, j0 + 15);
+    return { footX: foot * 0.25, y0: j0 * 0.25 };
+  });
+  const climb = (ramp) => sim(async (ramp) => {
+    const g = window.__game, v = g.vehicles[0], d = g.depots[0];
+    g.driving = v;
+    g.drive = { throttle: 1, tilt: 0, drill: false };
+    let maxX = -1e9, filled = false;
+    for (let n = 0; n < 10 * 30; n++) {
+      // Filled once it's clear of the depot, or it would unload there.
+      if (!filled && v.body.translation().x > d.x + 1.6) { v.bucket = { 1: g.bucketCap(v) }; filled = true; }
+      g.update(1 / 30);
+      maxX = Math.max(maxX, v.body.translation().x);
+      if (n % 10 === 0) await new Promise((r) => setTimeout(r, 5));
+    }
+    g.drive = { throttle: 0, tilt: 0, drill: false };
+    return +(maxX - ramp.footX).toFixed(2);
+  }, ramp);
+  const light = await climb(ramp);
+  await sim(() => {
+    const g = window.__game, v = g.vehicles[0];
+    v.bucket = {}; g.scrapVehicle(v);
+    g.buildVehicle({ ...v.design, engine: 'heavy' });
+  });
+  const heavy = await climb(ramp);
+  console.log('ramp', JSON.stringify({ light, heavy }));
+  check(light < 1.5 && heavy > 3, `with a full bin a light engine stalls at the foot of a 26° cut ramp (${light}m up it) and a heavy engine climbs it (${heavy}m)`);
+
+  // The drone bay: G calls the nearest drone, which lands on it, rides along, and drops what it
+  // mines into the bin.
+  await sim(() => { const g = window.__game, v = g.vehicles[0]; v.bucket = {}; g.driving = v; });
+  await page.keyboard.press('g');
+  let aboard = null;
+  for (let n = 0; n < 30 && !aboard; n++) {
+    await fastForward(0.5);
+    aboard = await sim(() => { const g = window.__game, v = g.vehicles[0], b = g.bayDrone(v); return b && b.state === 'docked' ? b.name : null; });
+  }
+  await page.keyboard.down('a');
+  await fastForward(2);
+  await page.keyboard.up('a');
+  const riding = await sim((ramp) => {
+    const g = window.__game, v = g.vehicles[0], b = g.bayDrone(v), s = g.padPos(b.pad), p = b.body.translation();
+    b.cargo = { ore: 2, scrap: 0.5 };
+    g.unload(b);
+    return { state: b.state, off: +Math.hypot(p.x - s.x, p.y - s.y).toFixed(3), bin: { ...v.bucket }, cargo: { ...b.cargo }, moved: +(v.body.translation().x - ramp.footX).toFixed(2) };
+  }, ramp);
+  await sim(() => { const p = window.__game.vehicles[0].body.translation(); window.__view.goto(p.x, p.y + 0.3); });
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: 'smoke-drone-bay.png' });
+  console.log('bay', JSON.stringify({ aboard, riding }));
+  check(!!aboard && riding.state === 'docked' && riding.off < 0.05 && riding.bin[3] === 2 && riding.bin[7] === 0.5 && !Object.keys(riding.cargo).length,
+    `G calls a drone onto the vehicle's bay (${aboard}); it rides along as the vehicle drives (${riding.off}m off its deck) and unloads into the bin, ore as copper ore and scrap as junk`);
   check(errors.length === 0, `no console errors (${errors.length})`);
   if (errors.length) console.log(errors.join('\n'));
 } finally {

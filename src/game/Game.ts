@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
-import { DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost, type VehicleDesign, type VehicleGeom, type VehicleStats, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -46,8 +46,6 @@ const groups = (member: number, filter: number) => (member << 16) | filter;
 const VEHICLE_NAMES = ['Digby', 'Old Bessie', 'Rumbletum', 'Grindle', 'Mudlark', 'Clodhopper'];
 /** Loose rock keeps its material when it lands if it is ore (or junk); anything else is rubble. */
 const KEEPS_MATERIAL = new Set<number>([Mat.Copper, Mat.Junk, Mat.Iron, Mat.Titanium]);
-/** Vehicle geometry (world units, chassis frame): hull half-size, wheel offsets and radius, drill pivot and length. */
-export const CHASSIS = { hw: 0.4, hh: 0.09, wheelX: 0.252, wheelY: -0.12, wheelR: 0.14, pivotX: 0.42, pivotY: 0.12, drillLen: 0.42 };
 /**
  * The bore the drill cuts: a band whose floor runs from just under the front wheel along the
  * drill's aim for `reach`, built from circles of `r` stacked up from that floor line. The band is
@@ -129,7 +127,11 @@ export interface Smelter { id: number; x: number; y: number; hp: number; smeltTi
 export interface Girder { id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider }
 
 /** A vehicle depot, belonging to the base it was built at. It keeps one vehicle at a time. */
-export interface Depot { id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[] }
+export interface Depot {
+  id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[];
+  /** The design last drawn up here, which the design panel opens with. */
+  design: VehicleDesign;
+}
 /** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
 export type DepotSide = { run: number; y: number } | null;
 /**
@@ -146,6 +148,14 @@ export interface Vehicle {
   id: number;
   name: string;
   depotId: number;
+  /** What it was built as (see VehicleDesign), its shape and its figures. */
+  design: VehicleDesign;
+  geom: VehicleGeom;
+  stats: VehicleStats;
+  /** The wheel motors' force cap last set (the engine's torque while driving, the brakes' otherwise). */
+  motorCap: number;
+  /** The physics mass last added for what's in the bin. */
+  loadMass: number;
   body: RAPIER.RigidBody;
   wheels: RAPIER.RigidBody[];
   motors: RAPIER.RevoluteImpulseJoint[];
@@ -189,6 +199,10 @@ export interface Vehicle {
 
 /** Cells of rock in a vehicle's bucket. */
 export const bucketTotal = (v: Vehicle) => Object.values(v.bucket).reduce((a, n) => a + n, 0);
+/** A vehicle's drone bay, as a landing pad (see Game.pads). */
+const bayPad = (v: Vehicle) => `vehicle${v.id}:0`;
+/** What a bay drone's cargo goes into its vehicle's bin as: the rock that yields it, one to one. */
+const CARGO_MATERIAL: Partial<Record<Resource, number>> = { ore: Mat.Copper, ironOre: Mat.Iron, tiOre: Mat.Titanium, scrap: Mat.Junk };
 
 /** A base: the main one the shift starts at, or an outpost. Each has landing pads and a dig range. */
 export interface BaseSite { id: string; kind: 'main' | 'outpost'; x: number; y: number }
@@ -241,6 +255,8 @@ export class Game {
   vehicles: Vehicle[] = [];
   /** The vehicle the player is driving (the camera follows it, and the keys steer it). */
   driving: Vehicle | null = null;
+  /** The depot whose vehicle design panel is open (see openDesigner), or null. */
+  designing: number | null = null;
   /** Driving input, set by the camera rig from the keys: throttle and drill tilt -1..1, and the drill toggle. */
   drive = { throttle: 0, tilt: 0, drill: false };
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
@@ -367,7 +383,7 @@ export class Game {
     this.placeSmelter(cellCenter(i0 + 12), y);
     this.placeDepot((i0 - 12) * CELL + 0.1, y);
     fill();
-    this.info('Debug level: 100 of everything, a smelter and a vehicle depot. Press V for a vehicle.');
+    this.info('Debug level: 100 of everything, a smelter and a vehicle depot. Click the depot (or press V) to design a vehicle.');
   }
 
   // ---------------------------------------------------------------- chunk streaming
@@ -809,6 +825,7 @@ export class Game {
     this.tool = 'select';
     this.girderDrag = null;
     this.driving = null;
+    this.designing = null;
     this.drive.drill = false;
   }
 
@@ -824,6 +841,10 @@ export class Game {
   /** The plain cursor: click a vehicle to drive it, anywhere else to stop driving. */
   private selectAt(x: number, y: number) {
     const v = this.vehicleAt(x, y);
+    // A depot (anywhere but its vehicle) opens its design panel; anywhere else closes it.
+    const depot = v ? undefined : this.depotAt(x, y);
+    if (depot) return this.openDesigner(depot.id);
+    this.designing = null;
     if (v === this.driving) return;
     this.driving = v ?? null;
     this.drive.drill = false;
@@ -881,12 +902,26 @@ export class Game {
     return 2 + (this.researched.has('pads3') ? 1 : 0) + (this.researched.has('pads4') ? 1 : 0);
   }
 
-  /** Every usable landing pad, main base first. */
-  get pads() { return this.bases.flatMap((b) => Array.from({ length: this.padsAt(b) }, (_, n) => `${b.id}:${n}`)); }
+  /** Every usable landing pad: the bases' (main base first), then each vehicle's drone bay. */
+  get pads() {
+    return [...this.bases.flatMap((b) => Array.from({ length: this.padsAt(b) }, (_, n) => `${b.id}:${n}`)), ...this.vehicles.filter((v) => v.design.droneBay).map(bayPad)];
+  }
   get droneCapacity() { return this.pads.length; }
 
-  /** Where a pad is: on the boiler at the main base, on the deck at an outpost. */
+  /** The vehicle whose drone bay a pad is, if it is one. */
+  padVehicle(pad: string) {
+    return pad.startsWith('vehicle') ? this.vehicles.find((v) => bayPad(v) === pad) : undefined;
+  }
+  /** The drone that calls a vehicle's bay home, if any. */
+  bayDrone(v: Vehicle) {
+    const pad = bayPad(v);
+    return this.bots.find((b) => !b.dead && b.pad === pad);
+  }
+
+  /** Where a pad is: on the boiler at the main base, on the deck at an outpost, on a vehicle's roof. */
   padPos(pad: string) {
+    const v = this.padVehicle(pad);
+    if (v) return this.chassisPoint(v, v.geom.bayX, v.geom.bayY + 0.1);
     const [id, n] = pad.split(':');
     const b = this.bases.find((o) => o.id === id) ?? this.bases[0];
     if (b.kind === 'main') return dockSlot(this.layout.depot, Number(n));
@@ -1320,57 +1355,173 @@ export class Game {
       colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
       this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
     });
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders });
+    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN } });
     this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
-    this.info('Vehicle depot built. Press Vehicle (V) to build a mining vehicle there.');
+    this.info('Vehicle depot built. Click it (or press Vehicle, V) to design a mining vehicle there.');
+  }
+
+  /** The depot under a world position, if any: its shed, floor to roof. */
+  depotAt(x: number, y: number) {
+    return this.depots.find((d) => Math.abs(x - d.x) <= DEPOT.width / 2 && y >= d.y - 0.1 && y <= d.y + DEPOT.deck + DEPOT.height + 0.1);
   }
 
   /**
-   * The Vehicle button: build one at a depot that doesn't have one and take the wheel, or if every
-   * depot's vehicle is already out, take the wheel of the next one.
+   * The Vehicle button: open the design panel at a depot that doesn't have its vehicle out (or the
+   * one given), or if every depot's vehicle is already out, take the wheel of the next one.
    */
-  buildVehicle() {
+  openDesigner(depotId?: number) {
     if (this.intro.phase !== 'done') return;
     if (!this.depots.length) return this.warn('Build a vehicle depot first (7).', 'hints');
-    const free = this.depots.find((d) => !this.vehicles.some((v) => v.depotId === d.id));
-    if (!free) {
-      const next = this.vehicles[(this.vehicles.indexOf(this.driving!) + 1) % this.vehicles.length];
-      if (next && next !== this.driving) this.selectAt(next.body.translation().x, next.body.translation().y);
-      else this.warn('Each depot keeps one vehicle at a time. Scrap one to build another.', 'hints');
-      return;
-    }
-    if (!this.pay(VEHICLE.cost)) return this.warn('A vehicle needs 8 copper plates.', 'hints');
-    const v = this.spawnVehicle(free);
+    const depot = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
+    if (!depot) return this.nextVehicle();
+    this.designing = depot.id;
+    this.tutorialNote('open:designer');
+  }
+
+  /** Take the wheel of the next vehicle out, if there is another to take. */
+  private nextVehicle() {
+    const next = this.vehicles[(this.vehicles.indexOf(this.driving!) + 1) % this.vehicles.length];
+    if (next && next !== this.driving) this.selectAt(next.body.translation().x, next.body.translation().y);
+    else this.warn('Each depot keeps one vehicle at a time. Scrap one to build another.', 'hints');
+  }
+
+  /** The vehicle a depot has out, if any. */
+  vehicleOf(d: Depot) { return this.vehicles.find((v) => v.depotId === d.id); }
+
+  /** What the next vehicle built will be called, unless the player names it. */
+  get nextVehicleName() {
+    const n = this.vehiclesBuilt;
+    return VEHICLE_NAMES[n % VEHICLE_NAMES.length] + (n >= VEHICLE_NAMES.length ? ' II' : '');
+  }
+
+  /**
+   * Build a vehicle to `design` at a depot (the one given, else the first without its vehicle out)
+   * and take the wheel. Without a depot free, take the wheel of the next vehicle instead.
+   */
+  buildVehicle(design: VehicleDesign = DEFAULT_DESIGN, depotId?: number, name?: string) {
+    if (this.intro.phase !== 'done') return;
+    if (!this.depots.length) return this.warn('Build a vehicle depot first (7).', 'hints');
+    const free = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
+    if (!free) return this.nextVehicle();
+    const out = this.vehicleOf(free);
+    if (out) return this.warn(`Each depot keeps one vehicle at a time: ${out.name} is out. Scrap it to build another.`, 'hints');
+    const d = { ...DEFAULT_DESIGN, ...design };
+    const stats = vehicleStats(d, this.bucketSize);
+    if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
+    if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
+    free.design = d;
+    const v = this.spawnVehicle(free, d, name?.trim().slice(0, 20) || undefined);
+    this.designing = null;
     this.info(`${v.name} rolls out of the depot.`);
     chirp(1, 4);
     this.selectAt(v.body.translation().x, v.body.translation().y);
   }
 
-  private spawnVehicle(depot: Depot) {
+  private spawnVehicle(depot: Depot, design: VehicleDesign, name?: string) {
+    const geom = vehicleGeom(design), stats = vehicleStats(design, this.bucketSize);
     const x = depot.x, y = depot.y + DEPOT.deck + 0.3;
     const chassisGroups = groups(G_VEHICLE, G_TERRAIN | G_DEBRIS);
     const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true).setAngularDamping(1.5));
-    this.physics.createCollider(RAPIER.ColliderDesc.cuboid(CHASSIS.hw, CHASSIS.hh).setDensity(3).setFriction(0.05).setCollisionGroups(chassisGroups), body);
+    // The design's whole mass (fittings and all), shared between the hull and the wheels (see
+    // VEHICLE.wheelShare), so a heavier design is harder for its engine to haul uphill.
+    const mass = stats.mass * VEHICLE.massScale, hullShare = 1 - VEHICLE.wheelShare * geom.wheelXs.length;
+    this.physics.createCollider(RAPIER.ColliderDesc.cuboid(geom.hw, geom.hh).setDensity((mass * hullShare) / (4 * geom.hw * geom.hh)).setFriction(0.05).setCollisionGroups(chassisGroups), body);
+    const wheelDensity = (mass * VEHICLE.wheelShare) / (Math.PI * geom.wheelR ** 2);
     const wheels: RAPIER.RigidBody[] = [], motors: RAPIER.RevoluteImpulseJoint[] = [];
-    for (const side of [-1, 1]) {
-      const wx = side * CHASSIS.wheelX;
-      const wheel = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + CHASSIS.wheelY).setCcdEnabled(true));
-      this.physics.createCollider(RAPIER.ColliderDesc.ball(CHASSIS.wheelR).setDensity(1.5).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
-      const joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: CHASSIS.wheelY }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
+    for (const wx of geom.wheelXs) {
+      const wheel = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + geom.wheelY).setCcdEnabled(true));
+      this.physics.createCollider(RAPIER.ColliderDesc.ball(geom.wheelR).setDensity(wheelDensity).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
+      const joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: geom.wheelY }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
       wheels.push(wheel);
       motors.push(joint);
     }
-    const n = this.vehiclesBuilt++;
     const v: Vehicle = {
-      id: nextId++, name: VEHICLE_NAMES[n % VEHICLE_NAMES.length] + (n >= VEHICLE_NAMES.length ? ' II' : ''), depotId: depot.id,
+      id: nextId++, name: name ?? this.nextVehicleName, depotId: depot.id, design: { ...design }, geom, stats, motorCap: -1, loadMass: 0,
       body, wheels, motors, facing: 1, turn: null, drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
     };
+    this.vehiclesBuilt++;
     this.vehicles.push(v);
     this.entityVersion++;
     return v;
   }
   private vehiclesBuilt = 0;
+
+  /** Cells a vehicle's bin holds: its bin's share of the researched bucket size. */
+  bucketCap(v: Vehicle) { return vehicleStats(v.design, this.bucketSize).holds; }
+
+  /**
+   * The drone bay key (G) on the vehicle being driven: call the nearest drone to land on it, or if
+   * one already calls it home, send that one back to a free pad at a base.
+   */
+  callDrone() {
+    const v = this.driving;
+    if (!v) return;
+    if (!v.design.droneBay) return this.warn(`${v.name} has no drone bay. Build one with a bay at its depot.`, 'hints');
+    const crew = this.bayDrone(v);
+    if (crew) {
+      const pad = this.freeBasePad();
+      if (!pad) return this.warn(`Every landing pad at the bases is taken: ${crew.name} stays aboard ${v.name}.`, 'hints');
+      this.movePad(crew, pad);
+      return this.info(`${crew.name} leaves ${v.name}'s bay and flies home.`, 'drones');
+    }
+    const p = v.body.translation();
+    const free = this.bots.filter((b) => !b.dead && !this.padVehicle(b.pad))
+      .sort((a, b) => dist(a.body.translation(), p) - dist(b.body.translation(), p));
+    if (!free.length) return this.warn('No drone to call: every drone already rides a vehicle.', 'hints');
+    this.movePad(free[0], bayPad(v));
+    this.info(`${free[0].name} is coming to land on ${v.name}.`, 'drones');
+  }
+
+  /** A base landing pad no drone calls home, if any. */
+  private freeBasePad() {
+    const used = new Set(this.bots.filter((b) => !b.dead).map((b) => b.pad));
+    return this.pads.find((pad) => !used.has(pad) && !pad.startsWith('vehicle'));
+  }
+
+  /** Give a drone a new home pad: one sitting on its old pad takes off for the new one. */
+  private movePad(bot: Bot, pad: string) {
+    bot.pad = pad;
+    if (bot.state === 'docked') { bot.path = []; this.goDepot(bot); }
+  }
+
+  /**
+   * A vehicle carrying a drone has gone: the drone flies to a free pad at a base, or with none
+   * free it's packed away for parts, its cargo into the stockpiles.
+   */
+  private rehome(bot: Bot, why: string) {
+    const pad = this.freeBasePad();
+    if (pad) {
+      if (bot.state === 'docked') bot.state = 'idle';
+      bot.pad = pad;
+      this.goDepot(bot);
+      return this.info(`${why}: ${bot.name} flies home to a pad at a base.`, 'drones');
+    }
+    for (const [res, n] of Object.entries(bot.cargo) as [Resource, number][]) this.resources[res] += n;
+    bot.dead = true;
+    this.releaseClaim(bot);
+    this.physics.removeRigidBody(bot.body);
+    this.bubbles = this.bubbles.filter((b) => b.bot !== bot);
+    for (const [res, n] of Object.entries(COST.bot) as [Resource, number][]) this.resources[res] += n;
+    this.info(`${why}, and ${bot.name} had no free pad to fly home to: packed away for parts (+${COST.bot.plates} plates).`, 'drones');
+  }
+
+  /**
+   * A bay drone's cargo into its vehicle's bin, as much as fits, as the rock it came from (ore as
+   * ore, scrap as junk), so the bin unloads to the same stockpiles. Returns what's left over.
+   */
+  private cargoToBin(bot: Bot, v: Vehicle) {
+    let room = this.bucketCap(v) - bucketTotal(v);
+    for (const [res, n] of Object.entries(bot.cargo) as [Resource, number][]) {
+      const mat = CARGO_MATERIAL[res];
+      if (!mat || !n) continue;
+      const take = Math.max(0, Math.min(n, room));
+      room -= take;
+      if (take > 0) v.bucket[mat] = (v.bucket[mat] ?? 0) + take;
+      if (n - take <= 1e-6) delete bot.cargo[res]; else bot.cargo[res] = n - take;
+    }
+    return cargoTotal(bot);
+  }
 
   /** The vehicle under a world position, if any. */
   vehicleAt(x: number, y: number) {
@@ -1379,10 +1530,12 @@ export class Game {
 
   private removeVehicle(v: Vehicle) {
     v.removed = true;
+    const crew = this.bayDrone(v);
     for (const w of v.wheels) this.physics.removeRigidBody(w);
     this.physics.removeRigidBody(v.body);
     this.vehicles = this.vehicles.filter((o) => o !== v);
     if (this.driving === v) this.driving = null;
+    if (crew) this.rehome(crew, `${v.name} is gone`);
     this.entityVersion++;
   }
 
@@ -1390,10 +1543,10 @@ export class Game {
   scrapVehicle(v: Vehicle) {
     const p = v.body.translation();
     this.removeVehicle(v);
-    for (const [res, n] of Object.entries(VEHICLE.cost) as [Resource, number][]) this.resources[res] += n;
+    for (const [res, n] of Object.entries(v.stats.cost) as [Resource, number][]) this.resources[res] += n;
     const spilled = this.spill(p.x, p.y, v.bucket, 0);
     this.gpu?.burst(p.x, p.y, 60, ParticleKind.Spark, 3, 0.3);
-    this.info(`${v.name} scrapped (+${VEHICLE.cost.plates} plates)${spilled ? `; ${spilled} cells of rock spilled from the bucket` : ''}.`);
+    this.info(`${v.name} scrapped (+${costText(v.stats.cost)})${spilled ? `; ${spilled} cells of rock spilled from the bucket` : ''}.`);
   }
 
   /** Tip the bucket out behind the vehicle being driven. */
@@ -1426,7 +1579,7 @@ export class Game {
 
   /** Where drones hover to load from a vehicle: over its bucket. */
   bucketPos(v: Vehicle) {
-    return this.chassisPoint(v, -v.facing * 0.46, 0.38);
+    return this.chassisPoint(v, -v.facing * v.geom.bucketX, 0.38);
   }
 
   /** A point in a vehicle's hull frame (x forward-right, y up), in world space. */
@@ -1487,7 +1640,8 @@ export class Game {
   /** Where the drill bit is, in world space. */
   drillTip(v: Vehicle) {
     const arm = this.armAngle(v);
-    return this.chassisPoint(v, v.facing * (CHASSIS.pivotX + Math.cos(arm) * CHASSIS.drillLen), CHASSIS.pivotY + Math.sin(arm) * CHASSIS.drillLen);
+    const g = v.geom;
+    return this.chassisPoint(v, v.facing * (g.pivotX + Math.cos(arm) * g.drillLen), g.pivotY + Math.sin(arm) * g.drillLen);
   }
 
   /**
@@ -1497,8 +1651,8 @@ export class Game {
    * wheels drive onto is the floor the drill cut, at the slope it was aimed.
    */
   private boreLine(v: Vehicle) {
-    const wheel = v.wheels[v.facing === 1 ? 1 : 0].translation();
-    const ground = { x: wheel.x + v.facing * CHASSIS.wheelR * 0.7, y: wheel.y - CHASSIS.wheelR + 0.02 };
+    const wheel = v.wheels[v.facing === 1 ? v.wheels.length - 1 : 0].translation();
+    const ground = { x: wheel.x + v.facing * v.geom.wheelR * 0.7, y: wheel.y - v.geom.wheelR + 0.02 };
     const dx = v.facing * Math.cos(v.drillAngle), dy = Math.sin(v.drillAngle);
     let b = v.bore;
     const along = (q: Vec) => (q.x - b!.x) * dx + (q.y - b!.y) * dy;
@@ -1541,9 +1695,9 @@ export class Game {
     // the bit can dip below the ramp it is starting. The clearance tapers with the cone: kept as
     // fat as its base all the way along, it gouges the ramp just ahead of the front wheel into a
     // lip the wheel can't climb.
-    const arm = this.armAngle(v), base = 0.08, len = CHASSIS.drillLen - base;
-    for (let s = base; s <= CHASSIS.drillLen + 1e-6; s += 0.06) {
-      const q = this.chassisPoint(v, v.facing * (CHASSIS.pivotX + Math.cos(arm) * s), CHASSIS.pivotY + Math.sin(arm) * s);
+    const g = v.geom, arm = this.armAngle(v), base = 0.08, len = g.drillLen - base;
+    for (let s = base; s <= g.drillLen + 1e-6; s += 0.06) {
+      const q = this.chassisPoint(v, v.facing * (g.pivotX + Math.cos(arm) * s), g.pivotY + Math.sin(arm) * s);
       t.carve(q.x, q.y, BORE.bit * (1 - (s - base) / len) + BORE.margin, amount, got, room);
     }
     const xa = b.x + dx * from, xb = b.x + dx * (s0 + BORE.reach);
@@ -1614,13 +1768,19 @@ export class Game {
       // the wall, until it has settled back to a ramp's pitch.
       const pitch = Math.atan2(Math.sin(v.body.rotation()), Math.cos(v.body.rotation()));
       const uphill = throttle * pitch > 0;
-      if (uphill && Math.abs(pitch) > DRILL_AIM + 0.15) v.slipping = true;
+      if (uphill && Math.abs(pitch) > VEHICLE.grip) v.slipping = true;
       else if (!uphill || Math.abs(pitch) < DRILL_AIM) v.slipping = false;
       const rearing = v.slipping;
       // Wheels spin clockwise (negative) to roll right.
       // The motor pushes in proportion to how far the wheel is off its target speed, so a crawl
-      // stiffens it to keep the same pull from a standstill: enough to climb a ramp slowly.
+      // stiffens it to keep the same pull from a standstill: enough to climb a ramp slowly. Under
+      // power it pushes no harder than the engine's torque, so a heavy load can stall it on a steep
+      // climb; the brakes have no such limit. The axles are locked together, so the torque goes to
+      // the wheels with grip: each wheel may take half of it, and on three axles one wheel lifted
+      // or barely touching (as at the foot of a ramp) doesn't waste its share.
       const want = Math.abs(throttle) * VEHICLE.wheelSpeed, speed = Math.sign(throttle) * Math.min(want, v.crawl);
+      const force = throttle ? v.stats.torque / 2 : 1e6;
+      if (force !== v.motorCap) { v.motorCap = force; for (const m of v.motors) m.setMotorMaxForce(force); }
       for (const m of v.motors) {
         if (rearing) m.configureMotorVelocity(0, 0);
         else m.configureMotorVelocity(-speed, throttle ? (30 * want) / Math.abs(speed) : v.turn ? 40 : 12);
@@ -1630,9 +1790,16 @@ export class Game {
       const p = v.body.translation();
       if (p.y < -2) { this.removeVehicle(v); continue; }
 
-      const load = bucketTotal(v);
-      v.drilling = input.drill && !v.turn && load < this.bucketSize;
-      if (input.drill && load >= this.bucketSize) {
+      const load = bucketTotal(v), cap = this.bucketCap(v);
+      // What's in the bin weighs on it, shared like the rest of its mass, re-massed every 4 cells.
+      const extra = Math.round(load / 4) * 4 * VEHICLE.loadPerCell * VEHICLE.massScale;
+      if (extra !== v.loadMass) {
+        v.loadMass = extra;
+        v.body.setAdditionalMass(extra * (1 - VEHICLE.wheelShare * v.wheels.length), true);
+        for (const w of v.wheels) w.setAdditionalMass(extra * VEHICLE.wheelShare, true);
+      }
+      v.drilling = input.drill && !v.turn && load < cap;
+      if (input.drill && load >= cap) {
         // The drill is a toggle: a full bucket switches it off.
         if (v === this.driving) this.drive.drill = false;
         if (!v.fullWarned) {
@@ -1644,11 +1811,13 @@ export class Game {
       if (v.drilling) {
         const tip = this.drillTip(v), t = this.terrain;
         const k = cellIndex(Math.max(0, Math.min(W - 1, toCell(tip.x))), Math.max(0, Math.min(H - 1, toCell(tip.y))));
-        const hard = Math.max(0.4, t.density[k] > ISO ? t.hardness(k) : 1);
+        // A heavy drill is slowed less by hard rock: cutting takes hardness^hardExp as long.
+        const hard = Math.max(0.4, t.density[k] > ISO ? t.hardness(k) : 1) ** v.stats.hardExp;
+        const rate = VEHICLE.drillRate * this.drillBoost * v.stats.drillRate;
         if (Number.isFinite(hard)) {
           const got: Yield = {};
-          const room = () => bucketTotal(v) + Object.values(got).reduce((s, n) => s + n, 0) < this.bucketSize;
-          this.cutBore(v, (dt * VEHICLE.drillRate * this.drillBoost) / hard, got, room);
+          const room = () => bucketTotal(v) + Object.values(got).reduce((s, n) => s + n, 0) < cap;
+          this.cutBore(v, (dt * rate) / hard, got, room);
           let cut = 0;
           let hardest = 0;
           for (const [m, n] of Object.entries(got)) {
@@ -1658,7 +1827,7 @@ export class Game {
           }
           // Cutting a face, advance about three cells per cell's worth of cutting in the hardest
           // rock: the bore reaches well ahead of the wheel, so that keeps it on the cut floor.
-          if (cut > 1e-3) v.crawl = (3 * CELL * VEHICLE.drillRate * this.drillBoost) / Math.max(0.4, hardest) / CHASSIS.wheelR;
+          if (cut > 1e-3) v.crawl = (3 * CELL * rate) / Math.max(0.4, hardest) ** v.stats.hardExp / v.geom.wheelR;
           if (cut > 0 && Math.random() < dt * 20) {
             this.gpu?.burst(tip.x, tip.y, 5, t.material[k] || Mat.Dirt, 2, 0.12);
             if (hard > 1.4) this.gpu?.burst(tip.x, tip.y, 3, ParticleKind.Spark, 3, 0.06);
@@ -2265,8 +2434,15 @@ export class Game {
 
   /** Sitting on the pad, rotors idle. Launch straight up when there is reachable work. */
   private botDocked(bot: Bot, dt: number) {
-    const slot = this.slotOf(bot);
-    this.steer(bot, slot, dt, true);
+    const slot = this.slotOf(bot), ride = this.padVehicle(bot.pad);
+    if (ride) {
+      // On a vehicle's bay it rides along, settling onto the deck, and empties into the bin; with
+      // the bin full it holds what's left and waits aboard until there's room.
+      const p = bot.body.translation(), k = Math.min(1, dt * 12), rv = ride.body.linvel();
+      bot.body.setTranslation({ x: p.x + (slot.x - p.x) * k, y: p.y + (slot.y - p.y) * k }, true);
+      bot.body.setLinvel(rv, true);
+      if (cargoTotal(bot) > 0.05 && this.cargoToBin(bot, ride) > 0.05) return;
+    } else this.steer(bot, slot, dt, true);
     if (this.time < bot.replanAt || bot.lowBattery) return;
     bot.replanAt = this.time + 0.6 + Math.random() * 0.4;
     if (this.findWork(bot)) {
@@ -2311,6 +2487,8 @@ export class Game {
    * the drones already on their way will take: plan a route to it.
    */
   private findPickup(bot: Bot) {
+    // A bay drone's load goes into its own vehicle's bin, so fetching from a bin gets nowhere.
+    if (this.padVehicle(bot.pad)) return false;
     const p = bot.body.translation();
     for (const v of this.vehicles) {
       const vp = v.body.translation();
@@ -2467,6 +2645,8 @@ export class Game {
       const path = findRoute(this.terrain, p.x, p.y, goal.x, goal.y, goal.r, 40000);
       if (path) bot.path = [...path, bot.state === 'toDepot' ? slot : goal];
     }
+    // Flying home to a vehicle's bay, the last leg follows the vehicle about.
+    if (bot.state === 'toDepot' && bot.path.length && this.padVehicle(bot.pad)) bot.path[bot.path.length - 1] = this.slotOf(bot);
     while (bot.path.length && dist(p, bot.path[0]) < 0.3) bot.path.shift();
     if (!bot.path.length) {
       if (bot.state === 'toDepot') this.unload(bot);
@@ -2523,6 +2703,14 @@ export class Game {
   }
 
   private unload(bot: Bot) {
+    const ride = this.padVehicle(bot.pad);
+    if (ride) {
+      // Into the vehicle's bin, not the stockpiles: it unloads them at its depot (see botDocked).
+      this.cargoToBin(bot, ride);
+      bot.state = 'docked';
+      bot.replanAt = this.time + 0.5;
+      return;
+    }
     const ore = Math.floor(((bot.cargo.ore ?? 0) + (bot.cargo.ironOre ?? 0) + (bot.cargo.tiOre ?? 0)) * 10) / 10;
     for (const [res, n] of Object.entries(bot.cargo) as [Resource, number][]) this.resources[res] += n;
     this.oreDelivered += bot.cargo.ore ?? 0;
@@ -2573,6 +2761,12 @@ export class Game {
     const k = Math.min(1, dt * 7);
     body.setLinvel({ x: v.x + (desired.x - v.x) * k, y: v.y + (desired.y - v.y) * k }, true);
   }
+}
+
+/** A cost in words, e.g. "8 copper plates, 2 iron bars". */
+function costText(cost: Cost) {
+  const names: Record<string, string> = { plates: 'copper plates', ironBars: 'iron bars', tiBars: 'titanium bars', scrap: 'scrap', ore: 'copper ore', ironOre: 'iron ore', tiOre: 'titanium ore' };
+  return Object.entries(cost).filter(([, n]) => n).map(([r, n]) => `${n} ${names[r] ?? r}`).join(', ');
 }
 
 function dist(a: Vec, b: Vec) {

@@ -85,11 +85,156 @@ export const DEPOT = {
 
 /** The wheeled mining vehicle: a drill on the front, a bucket on the back. */
 export const VEHICLE = {
+  /** What the default design costs (see vehicleStats). */
   cost: { plates: 8 } as Cost,
-  /** What the bucket holds, in cells of rock: before research, then with each Vehicles bucket project. */
+  /** What the small bin holds, in cells of rock: before research, then with each Vehicles bucket project. */
   bucket: [40, 80, 160],
   /** Drilling speed (density per second at hardness 1). */
   drillRate: 4,
   /** Top wheel speed (rad/s). */
   wheelSpeed: 14,
+  /**
+   * Physics mass per tonne of the whole vehicle, and each wheel's share of it (the hull carries the
+   * rest). The wheels keep their share however heavy it gets: on wheels too light for the hull,
+   * the joints go soft and it stalls at the foot of a ramp whatever the engine.
+   */
+  massScale: 0.3085,
+  wheelShare: 0.15,
+  /** Tonnes a cell of rock in the bin weighs, so a full bin is harder to haul uphill. */
+  loadPerCell: 0.015,
+  /** Steepest pitch (radians) the wheels keep their grip at while driving uphill (see updateVehicles). */
+  grip: 0.6,
 };
+
+/**
+ * A vehicle as drawn up at a depot (see the design panel in the HUD): a chassis short or long and
+ * light or heavy duty, a cargo bin, a drill, an engine and, if wanted, a bay one drone can land on.
+ */
+export interface VehicleDesign {
+  length: 'short' | 'long';
+  frame: 'light' | 'heavy';
+  bin: 'small' | 'large';
+  drill: 'light' | 'heavy';
+  engine: 'light' | 'heavy';
+  droneBay: boolean;
+}
+export const DEFAULT_DESIGN: VehicleDesign = { length: 'short', frame: 'light', bin: 'small', drill: 'light', engine: 'light', droneBay: false };
+
+/**
+ * One fitting a design can choose. `mass` is in tonnes; a fitting's mass counts against the
+ * frame's payload rating and `deck` against the chassis's deck space. The chassis's own figures:
+ * `payload` (frame) and `deckSpace` (length).
+ */
+export interface VehiclePart {
+  name: string;
+  blurb: string;
+  cost: Cost;
+  mass: number;
+  deck?: number;
+  payload?: number;
+  deckSpace?: number;
+  /** Engines: total torque at the wheels (physics units: the wheel motors' combined force cap). */
+  torque?: number;
+  /** Drills: speed against the light drill, and how hardness slows it (cut time goes as hardness^hardExp). */
+  rate?: number;
+  hardExp?: number;
+  /** Bins: what it holds against the small bin. */
+  holds?: number;
+}
+
+/** Every fitting, by slot and choice. The default design adds up to VEHICLE.cost. */
+export const VEHICLE_PARTS = {
+  length: {
+    short: { name: 'Short wheelbase', blurb: 'Two axles. Nimble, cheap, and fits a small bin and a drone bay or a large bin.', cost: { plates: 3 }, mass: 0.8, deckSpace: 2 },
+    long: { name: 'Long wheelbase', blurb: 'Three axles: rides rough ground and gaps more steadily, with deck room for a large bin and a drone bay.', cost: { plates: 5 }, mass: 1.1, deckSpace: 3 },
+  },
+  frame: {
+    light: { name: 'Light duty', blurb: 'Pressed copper rails, rated for 2 t of fittings.', cost: {}, mass: 0, payload: 2 },
+    heavy: { name: 'Heavy duty', blurb: 'Riveted iron I-beams, rated for 3.5 t of fittings. Heavier, so it presses its wheels down harder.', cost: { ironBars: 2 }, mass: 0.5, payload: 3.5 },
+  },
+  bin: {
+    small: { name: 'Small bin', blurb: 'A dump tub: holds the base load (more with research).', cost: { plates: 1 }, mass: 0.3, deck: 1, holds: 1 },
+    large: { name: 'Large bin', blurb: 'A deep hopper holding 75% more. Full, it is a lot of rock to haul uphill.', cost: { plates: 3 }, mass: 0.6, deck: 2, holds: 1.75 },
+  },
+  drill: {
+    light: { name: 'Light drill', blurb: 'A tricone bit on a single boom.', cost: { plates: 2 }, mass: 0.4, rate: 1, hardExp: 1 },
+    heavy: { name: 'Heavy drill', blurb: 'A bigger tricone with twin field coils: cuts 75% faster, and hard rock slows it less.', cost: { plates: 2, ironBars: 3 }, mass: 0.8, rate: 1.75, hardExp: 0.75 },
+  },
+  engine: {
+    light: { name: 'Light engine', blurb: 'A single boiler. Enough torque to climb a cut ramp with a modest load.', cost: { plates: 2 }, mass: 0.5, torque: 1 },
+    heavy: { name: 'Heavy engine', blurb: 'A bigger boiler, twin stacks and a flywheel: twice the torque, for heavy loads up steep ramps.', cost: { plates: 2, ironBars: 2 }, mass: 0.9, torque: 2 },
+  },
+  droneBay: {
+    false: { name: 'No bay', blurb: 'Nothing on the roof.', cost: {}, mass: 0, deck: 0 },
+    true: { name: 'Drone bay', blurb: 'A landing deck on the roof for one drone. It charges there, rides along, and drops what it mines into the bin.', cost: { plates: 3 }, mass: 0.3, deck: 1 },
+  },
+} satisfies Record<keyof VehicleDesign, Record<string, VehiclePart>>;
+
+/** The parts a design is made of, slot by slot. */
+export function designParts(d: VehicleDesign): Record<keyof VehicleDesign, VehiclePart> {
+  return {
+    length: VEHICLE_PARTS.length[d.length], frame: VEHICLE_PARTS.frame[d.frame], bin: VEHICLE_PARTS.bin[d.bin],
+    drill: VEHICLE_PARTS.drill[d.drill], engine: VEHICLE_PARTS.engine[d.engine], droneBay: VEHICLE_PARTS.droneBay[d.droneBay ? 'true' : 'false'],
+  };
+}
+
+/**
+ * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
+ * wheel offsets (left to right) and radius, drill pivot and length, how far back the bucket sits,
+ * and the drone bay's deck. The hull is the same whichever way it faces, so the deck stays put.
+ */
+export interface VehicleGeom {
+  hw: number; hh: number; wheelXs: number[]; wheelY: number; wheelR: number;
+  pivotX: number; pivotY: number; drillLen: number; bucketX: number; bayX: number; bayY: number;
+}
+export function vehicleGeom(d: VehicleDesign): VehicleGeom {
+  const long = d.length === 'long', hw = long ? 0.6 : 0.4;
+  return {
+    hw, hh: 0.09, wheelXs: long ? [-0.44, 0, 0.44] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14,
+    pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42, bucketX: hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bayX: 0.04, bayY: 0.34,
+  };
+}
+
+/** A design's figures, as the design panel shows them and the game drives them. */
+export interface VehicleStats {
+  cost: Cost;
+  /** Tonnes, empty. */
+  mass: number;
+  /** Fittings' tonnes against the frame's rating, and deck slots used against the chassis's. */
+  payload: { used: number; max: number };
+  deck: { used: number; max: number };
+  torque: number;
+  /** Cells the bin holds, with the bucket research done (`bucketBase` is the small bin's size). */
+  holds: number;
+  drillRate: number;
+  hardExp: number;
+  /** Steepest climb (degrees) empty and with a full bin: the engine's pull, or where the wheels lose grip. */
+  climb: { empty: number; full: number };
+  wheels: number;
+  /** What's wrong with it, if anything: it can't be built until these are fixed. */
+  errors: string[];
+}
+export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats {
+  const parts = designParts(d), list = Object.values(parts);
+  const cost: Cost = {};
+  for (const p of list) for (const [r, n] of Object.entries(p.cost)) cost[r as Resource] = (cost[r as Resource] ?? 0) + (n ?? 0);
+  const fittings = parts.bin.mass + parts.drill.mass + parts.engine.mass + parts.droneBay.mass;
+  const mass = parts.length.mass * (d.frame === 'heavy' ? 1.6 : 1) + fittings;
+  const payload = { used: fittings, max: parts.frame.payload! };
+  const deck = { used: parts.bin.deck! + parts.droneBay.deck!, max: parts.length.deckSpace! };
+  const holds = Math.round(bucketBase * parts.bin.holds!);
+  const g = vehicleGeom(d), torque = parts.engine.torque!;
+  // The wheels' pull against the weight along the slope.
+  const climbAt = (tonnes: number) => {
+    const s = torque / g.wheelR / (tonnes * VEHICLE.massScale * 9.81);
+    return (Math.min(VEHICLE.grip, s >= 1 ? Math.PI / 2 : Math.asin(s)) * 180) / Math.PI;
+  };
+  const errors: string[] = [];
+  if (payload.used > payload.max + 1e-6) errors.push(`Overloaded: the ${parts.frame.name.toLowerCase()} frame is rated for ${payload.max} t of fittings, these come to ${payload.used.toFixed(1)} t.`);
+  if (deck.used > deck.max) errors.push(`No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`);
+  return {
+    cost, mass, payload, deck, torque, holds, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!,
+    climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell) }, wheels: g.wheelXs.length, errors,
+  };
+}
+

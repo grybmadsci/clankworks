@@ -32,7 +32,8 @@ function inspection(game: Game, now: number) {
 /** Everything the HUD shows, as plain data for the page (see HudState). */
 export function hudState(game: Game, now: number): HudState {
   const step = TUTORIAL[game.tutorial.step];
-  const d = game.driving;
+  const d = game.driving, bay = d && d.design.droneBay ? game.bayDrone(d) : null;
+  const designing = game.depots.find((p) => p.id === game.designing);
   const drag = game.tool === 'girder' ? game.girderDrag : null;
   const girder = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : null;
   return {
@@ -50,10 +51,12 @@ export function hudState(game: Game, now: number): HudState {
     log: game.log.slice(-8).map((l) => ({ id: l.id, kind: l.kind, text: l.text })),
     collapses: game.pendingCollapses.map((p) => ({ id: p.id, x: p.x, y: p.y, left: Math.max(0, p.due - game.time), ...ndc(p.x, p.y, 0) })),
     driving: d && {
-      id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), pickup: d.pickup,
+      id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), cap: game.bucketCap(d), pickup: d.pickup,
       pickupDrones: game.bots.filter((b) => !b.dead && b.pickup === d.id).length, drill: game.drive.drill,
+      bay: d.design.droneBay ? { drone: bay?.name ?? null, aboard: bay?.state === 'docked' } : null,
     },
     bucketSize: game.bucketSize,
+    designer: designing ? { depotId: designing.id, design: { ...designing.design }, out: game.vehicleOf(designing)?.name ?? null, nextName: game.nextVehicleName } : null,
     strutConfirm: game.strutConfirm && ndc(game.strutConfirm.x, game.strutConfirm.y, 0),
     tutorial: {
       step: game.tutorial.step, checked: [...game.tutorial.checked], doneAt: game.tutorial.doneAt,

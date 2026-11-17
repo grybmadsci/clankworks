@@ -5,13 +5,13 @@ import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech 
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
+import { Designer } from './Designer';
+import { Chips, RESOURCES, RESOURCE_COLOR, RESOURCE_ICON, RESOURCE_NAME, affords } from './resources';
 import { setVolume, unlockAudio } from '../game/audio';
 import { sim } from './sim';
 
 /** The latest state from the game worker (always there once the HUD is up; see App). */
 const live = () => sim.state!;
-/** Whether the stockpiles cover a cost. */
-const affords = (s: HudState, cost: Cost) => Object.entries(cost).every(([k, v]) => s.resources[k as Resource] >= (v ?? 0));
 /** A projected position (see HudState) in px within a `w` × `h` area. */
 const toScreen = (p: Ndc, w: number, h: number) => ({ x: (p.nx * 0.5 + 0.5) * w, y: (-p.ny * 0.5 + 0.5) * h });
 
@@ -59,7 +59,15 @@ export function Hud() {
     const id = setInterval(() => force((n) => n + 1), 200);
     const key = (e: KeyboardEvent) => {
       unlockAudio();
-      // Esc: the main menu (over anything else open); from the menu it backs out again.
+      // Typing in a text box (the design panel's name) isn't a command, bar Esc.
+      if (e.target instanceof HTMLInputElement && e.target.type === 'text' && e.key !== 'Escape') return;
+      // Esc: the main menu (over anything else open); from the menu it backs out again. The
+      // vehicle design panel it just closes.
+      if (e.key === 'Escape' && !menu.current && live().designer) {
+        sim.set({ designing: null });
+        force((n) => n + 1);
+        return;
+      }
       if (e.key === 'Escape') {
         if (menu.current) setMenu(menu.current === 'settings' ? 'main' : null);
         else { setTech(false); setMenu('main'); }
@@ -75,7 +83,8 @@ export function Hud() {
       const tool = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
       if (tool) sim.set({ tool: tool.id });
       if (e.key === 'b') sim.call('buildBot');
-      if (e.key === 'v') sim.call('buildVehicle');
+      if (e.key === 'v') sim.call('openDesigner');
+      if (game.driving && e.key === 'g') sim.call('callDrone');
       if (game.driving && e.key === 'e') sim.call('dumpBucket');
       if (game.driving && e.key === 'f') sim.call('turnVehicle');
       if (game.driving && e.key === 'p') sim.call('requestPickup');
@@ -124,8 +133,8 @@ export function Hud() {
               onMouseEnter={(e) => costCard.show(e.currentTarget, 'drone', 'Drone', 'A mining drone. It takes the next free landing pad on the base; there are four.')} onMouseLeave={() => costCard.hide()}>
               <Icon name="drone" /><span>Drone</span><kbd>B</kbd>
             </button>
-            <button className="build" onClick={() => { unlockAudio(); sim.call('buildVehicle'); force((n) => n + 1); }}
-              onMouseEnter={(e) => costCard.show(e.currentTarget, 'vehicle', 'Mining vehicle', 'Built at a vehicle depot (one each) and driven by you: a drill on the front, a bucket on the back that empties at the depot. If every depot has its vehicle out, this takes the wheel of one.')} onMouseLeave={() => costCard.hide()}>
+            <button className="build" onClick={() => { unlockAudio(); sim.call('openDesigner'); force((n) => n + 1); }}
+              onMouseEnter={(e) => costCard.show(e.currentTarget, 'vehicle', 'Mining vehicle', 'Opens the design panel at a vehicle depot (or click the depot): pick a chassis, bin, drill, engine and drone bay, then build it (one per depot) and drive it. If every depot has its vehicle out, this takes the wheel of one.')} onMouseLeave={() => costCard.hide()}>
               <Icon name="vehicle" /><span>Vehicle</span><kbd>V</kbd>
             </button>
           </ToolGroup>
@@ -175,17 +184,22 @@ export function Hud() {
           <h3>Driving {game.driving.name}</h3>
           <div className="bucket">
             <span>Bucket</span>
-            <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.load / game.bucketSize) * 100)}%` }} /></div>
-            <b>{game.driving.load.toFixed(0)}/{game.bucketSize}</b>
+            <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.load / game.driving.cap) * 100)}%` }} /></div>
+            <b>{game.driving.load.toFixed(0)}/{game.driving.cap}</b>
           </div>
           <BucketContents bucket={game.driving.bucket} />
           {game.driving.pickup && <p className="pickup">Pickup requested: {game.driving.pickupDrones} drones on the way</p>}
+          {game.driving.bay && (
+            <p className="pickup">Drone bay: {game.driving.bay.drone ? `${game.driving.bay.drone} ${game.driving.bay.aboard ? 'aboard' : 'out working'} · ` : 'empty · '}
+              <kbd>G</kbd> {game.driving.bay.drone ? 'send it home to a base' : 'call the nearest drone'}</p>
+          )}
           <p><kbd>A</kbd><kbd>D</kbd> drive · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>F</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
           <p className="sub">The bucket empties into the stockpiles when you park at the depot, or drones fetch it (P) while you're within a base's range.</p>
         </aside>
       )}
       {game.strutConfirm && <StrutConfirm onDone={() => force((n) => n + 1)} />}
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
+      {game.designer && !tech && <Designer game={game} onClose={() => { sim.set({ designing: null }); force((n) => n + 1); }} />}
       {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} />}
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
@@ -369,22 +383,6 @@ function Settings({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Cost chips (icon + amount), red when the stockpile is short. */
-function Chips({ game, cost }: { game: HudState; cost: Cost }) {
-  return (
-    <>
-      {Object.entries(cost).map(([res, n]) => {
-        const short = game.resources[res as Resource] < (n ?? 0);
-        return (
-          <b key={res} className={short ? 'short' : ''} style={{ color: short ? undefined : RESOURCE_COLOR[res] }} title={RESOURCE_NAME[res]}>
-            <Icon name={RESOURCE_ICON[res]} size={14} />{n}
-          </b>
-        );
-      })}
-    </>
-  );
-}
-
 /** Research tree layout (px): a grid cell per project, the node drawn inside it. */
 const TREE = { colW: 118, rowH: 100, nodeW: 104, nodeH: 66, top: 30 };
 const PIPE_ORDER = ['cold', 'primed', 'live'];
@@ -514,7 +512,7 @@ function CostCard({ game }: { game: HudState }) {
   return (
     <div className="cost-card" style={{ left: card.rect.left, top: card.rect.top - 8 }}>
       <div className="cost-bar">
-        <span>{price.refund ? 'Refund' : card.id === 'girder' ? 'Per metre' : 'Cost'}</span>
+        <span>{price.refund ? 'Refund' : card.id === 'girder' ? 'Per metre' : card.id === 'vehicle' ? 'From' : 'Cost'}</span>
         {Object.entries(price.cost).map(([res, n]) => {
           const short = !price.refund && (r[res] ?? 0) < n;
           return (
@@ -594,21 +592,6 @@ function GirderLabel() {
   return <div ref={el} className="inspector girder-label" />;
 }
 
-/** Every stockpiled resource, in top-bar order: name, short label, icon and colour. */
-const RESOURCES = [
-  { key: 'ore', name: 'Copper ore', short: 'Cu ore', icon: 'ore', color: '#e08a4f' },
-  { key: 'ironOre', name: 'Iron ore', short: 'Fe ore', icon: 'ore', color: '#c4584a' },
-  { key: 'tiOre', name: 'Titanium ore', short: 'Ti ore', icon: 'ore', color: '#9fb4d8' },
-  { key: 'plates', name: 'Copper plates', short: 'Plates', icon: 'plates', color: '#f0b84a' },
-  { key: 'ironBars', name: 'Iron bars', short: 'Fe bars', icon: 'bar', color: '#c9ced6' },
-  { key: 'tiBars', name: 'Titanium bars', short: 'Ti bars', icon: 'bar', color: '#a9e1ff' },
-  { key: 'scrap', name: 'Scrap', short: 'Scrap', icon: 'nut', color: '#a9b2bc' },
-] as const;
-/** Colour, icon and name for each resource key (and the drone count). */
-export const RESOURCE_COLOR: Record<string, string> = { ...Object.fromEntries(RESOURCES.map((r) => [r.key, r.color])), drone: '#7fd8ff' };
-const RESOURCE_NAME: Record<string, string> = Object.fromEntries(RESOURCES.map((r) => [r.key, r.name]));
-/** Icon for each resource key. */
-const RESOURCE_ICON: Record<string, string> = { ...Object.fromEntries(RESOURCES.map((r) => [r.key, r.icon])), drone: 'drone' };
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const RES_ICON: Record<string, string> = { ore: 'ore', ironOre: 'ore', tiOre: 'ore', plates: 'plates', ironBars: 'bar', tiBars: 'bar', scrap: 'nut' };

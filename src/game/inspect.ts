@@ -1,7 +1,7 @@
 import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
-import { DEPOT, OUTPOST, RECIPES, VEHICLE } from './tech';
+import { DEPOT, OUTPOST, RECIPES, VEHICLE, designParts, type VehicleDesign } from './tech';
 
 /** Where the cursor ray crosses depth z (the scene's things sit at different depths). */
 export type RayAt = (z: number) => { x: number; y: number };
@@ -67,9 +67,11 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       kind: 'vehicle',
       title: `Mining vehicle ${v.name}`,
       lines: [
+        designSummary(v.design),
         v === game.driving ? (v.drilling ? 'Drilling' : v.unloading ? 'Unloading at the depot' : 'You are driving') : 'Parked: click it with Select to drive',
         ...(v.pickup ? [`Pickup requested: ${game.bots.filter((b) => !b.dead && b.pickup === v.id).length} drones on the way`] : []),
-        `Bucket ${load.toFixed(1)} / ${game.bucketSize} cells${held.length ? ` · ${held.join(', ')}` : ''}`,
+        `Bucket ${load.toFixed(1)} / ${game.bucketCap(v)} cells${held.length ? ` · ${held.join(', ')}` : ''}`,
+        ...(v.design.droneBay ? [`Drone bay: ${game.bayDrone(v)?.name ?? 'empty (G calls a drone over while driving)'}`] : []),
         'Empties into the stockpiles at its depot',
       ],
     };
@@ -116,7 +118,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       kind: 'depot',
       title: 'Vehicle depot',
       lines: [
-        v ? `Its vehicle: ${v.name}` : `No vehicle out: press Vehicle (V) to build one (${VEHICLE.cost.plates} plates)`,
+        v ? `Its vehicle: ${v.name}` : `No vehicle out: click the depot to design one (from ${VEHICLE.cost.plates} plates)`,
         `Serves the ${base?.kind === 'outpost' ? 'outpost' : 'main base'} (one depot per base)`,
         'Vehicles unload here',
       ],
@@ -181,4 +183,11 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
   const crack = marks >>> CRACK_SHIFT;
   if (crack) lines.push(`Cracking: falls in ${Math.max(0, COLLAPSE_DELAY - (game.time - (crack - 1) / 10)).toFixed(0)}s`);
   return { kind: 'rock', title: name, lines };
+}
+
+/** A vehicle's build in a line, e.g. "Long heavy-duty chassis · large bin · heavy drill · light engine · drone bay". */
+export function designSummary(d: VehicleDesign) {
+  const p = designParts(d);
+  return [`${d.length === 'long' ? 'Long' : 'Short'} ${d.frame}-duty chassis`, p.bin.name, p.drill.name, p.engine.name, ...(d.droneBay ? ['drone bay'] : [])]
+    .map((t, n) => (n ? t.toLowerCase() : t)).join(' · ');
 }

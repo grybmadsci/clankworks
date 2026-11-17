@@ -79,7 +79,11 @@ export function startSim(canvas: HTMLCanvasElement, onStage: (stage: LoadStage, 
   const up = (e: PointerEvent) => input({ kind: 'pointerup', ...at(e), button: e.button });
   const wheel = (e: WheelEvent) => { e.preventDefault(); input({ kind: 'wheel', deltaY: e.deltaY }); };
   const menu = (e: Event) => e.preventDefault();
-  const key = (e: KeyboardEvent) => input({ kind: e.type as 'keydown' | 'keyup', key: e.key, repeat: e.repeat });
+  // Keys typed into a text box (the design panel's name) don't drive or pan.
+  const key = (e: KeyboardEvent) => {
+    if (e.type === 'keydown' && e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+    input({ kind: e.type as 'keydown' | 'keyup', key: e.key, repeat: e.repeat });
+  };
   canvas.addEventListener('pointerdown', down);
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);

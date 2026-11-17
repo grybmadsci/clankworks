@@ -1,0 +1,265 @@
+// The vehicle design panel, opened by clicking a depot (or Vehicle, V): a blueprint of the vehicle
+// on a drafting sheet, redrawn as the parts are picked from the list beside it, with its figures
+// along the bottom and the Build lever.
+import { useEffect, useState } from 'react';
+import { DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, vehicleGeom, vehicleStats } from '../game/tech';
+import type { HudState } from '../worker/protocol';
+import { Chips, affords } from './resources';
+import { sim } from './sim';
+
+type Slot = keyof VehicleDesign;
+/** The parts list, in order: each slot's heading, its callout letter on the drawing, and its choices. */
+const SLOTS: { slot: Slot; label: string; tag: string; choices: { value: VehicleDesign[Slot]; part: VehiclePart }[] }[] = [
+  { slot: 'length', label: 'Chassis', tag: 'A', choices: [{ value: 'short', part: VEHICLE_PARTS.length.short }, { value: 'long', part: VEHICLE_PARTS.length.long }] },
+  { slot: 'frame', label: 'Frame', tag: 'B', choices: [{ value: 'light', part: VEHICLE_PARTS.frame.light }, { value: 'heavy', part: VEHICLE_PARTS.frame.heavy }] },
+  { slot: 'bin', label: 'Cargo bin', tag: 'C', choices: [{ value: 'small', part: VEHICLE_PARTS.bin.small }, { value: 'large', part: VEHICLE_PARTS.bin.large }] },
+  { slot: 'drill', label: 'Drill', tag: 'D', choices: [{ value: 'light', part: VEHICLE_PARTS.drill.light }, { value: 'heavy', part: VEHICLE_PARTS.drill.heavy }] },
+  { slot: 'engine', label: 'Engine', tag: 'E', choices: [{ value: 'light', part: VEHICLE_PARTS.engine.light }, { value: 'heavy', part: VEHICLE_PARTS.engine.heavy }] },
+  { slot: 'droneBay', label: 'Drone bay', tag: 'F', choices: [{ value: false, part: VEHICLE_PARTS.droneBay.false }, { value: true, part: VEHICLE_PARTS.droneBay.true }] },
+];
+/** The slope a vehicle cuts aiming its drill fully up (degrees): it has to climb that to follow its own ramp. */
+const RAMP = 26;
+
+/** A drawing number for the title block, from the design: e.g. CW-SL-1L1L0. */
+const drawingNo = (d: VehicleDesign) =>
+  `CW-${d.length[0].toUpperCase()}${d.frame[0].toUpperCase()}-${d.bin === 'large' ? 2 : 1}${d.drill[0].toUpperCase()}${d.engine === 'heavy' ? 2 : 1}${d.engine[0].toUpperCase()}${d.droneBay ? 1 : 0}`;
+
+export function Designer({ game, onClose }: { game: HudState; onClose: () => void }) {
+  const info = game.designer!;
+  const [design, setDesign] = useState<VehicleDesign>(() => ({ ...DEFAULT_DESIGN, ...info.design }));
+  const [name, setName] = useState('');
+  const [hover, setHover] = useState<Slot | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  // Another depot clicked while the panel is open: start from that depot's design.
+  useEffect(() => { setDesign({ ...DEFAULT_DESIGN, ...info.design }); }, [info.depotId]);
+  const stats = vehicleStats(design, game.bucketSize);
+  const can = !info.out && !stats.errors.length && affords(game, stats.cost);
+  const pick = (slot: Slot, value: VehicleDesign[Slot]) => setDesign((d) => ({ ...d, [slot]: value }));
+  const build = () => {
+    if (!can) return;
+    sim.call('buildVehicle', design, info.depotId, name.trim() || undefined);
+    onClose();
+  };
+  return (
+    <div className="designer panel">
+      <div className="tech-head">
+        <h3>Vehicle Design Bureau</h3>
+        <span className="sub">Draw up a vehicle, then build it at this depot</span>
+        <button className="quiet" onClick={onClose}>Close <kbd>Esc</kbd></button>
+      </div>
+      <div className="designer-body">
+        <div className="sheet">
+          <Blueprint design={design} stats={stats} hover={hover} />
+          <p className="note">{note ?? (stats.errors[0] ? <b>{stats.errors[0]}</b> : 'Pick the parts from the list. Hover one to see it on the drawing.')}</p>
+          <div className="title-block">
+            <div className="tb-firm">Clankworks · Rustbucket Logistics<small>Vehicle division</small></div>
+            <label className="tb-name"><small>Name</small>
+              <input value={name} maxLength={20} placeholder={info.nextName} spellCheck={false} onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') build(); if (e.key !== 'Escape') e.stopPropagation(); }} />
+            </label>
+            <div><small>Dwg no.</small>{drawingNo(design)}</div>
+            <div><small>Scale</small>1 : 20</div>
+            <div><small>Sheet</small>1 of 1</div>
+          </div>
+          {info.out && <div className="stamp">{info.out} is out<small>One vehicle per depot: scrap it to build another</small></div>}
+        </div>
+        <div className="parts">
+          {SLOTS.map(({ slot, label, tag, choices }) => (
+            <section key={slot} onMouseEnter={() => setHover(slot)} onMouseLeave={() => { setHover(null); setNote(null); }}>
+              <h4><i>{tag}</i>{label}</h4>
+              <div className="choices">
+                {choices.map(({ value, part }) => (
+                  <button key={String(value)} className={design[slot] === value ? 'on' : ''} onClick={() => pick(slot, value)}
+                    onMouseEnter={() => setNote(`${part.name}: ${part.blurb}`)}>
+                    <strong>{part.name}</strong>
+                    <span className="part-cost">{Object.keys(part.cost).length ? <Chips game={game} cost={part.cost} /> : <em>—</em>}</span>
+                    <span className="mass">{part.payload ? `rated ${part.payload} t` : part.deckSpace ? `${part.deckSpace} deck slots` : `${part.mass.toFixed(1)} t`}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+      <Specs stats={stats} />
+      <div className="tech-detail designer-act">
+        <div>
+          <h4>{name.trim() || info.nextName} <small>{stats.wheels} axles · {stats.mass.toFixed(1)} t</small></h4>
+          <p>{info.out ? `${info.out} is out from this depot.` : stats.errors.length ? stats.errors.join(' ') : climbNote(stats)}</p>
+        </div>
+        <div className="act">
+          <span className="cost"><Chips game={game} cost={stats.cost} /></span>
+          <button disabled={!can} onClick={build}>Build</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A line on how it will cope with the ramps it cuts, empty and with a full bin. */
+function climbNote(s: VehicleStats) {
+  if (s.climb.full >= RAMP) return `Climbs ${Math.round(s.climb.empty)}° empty and ${Math.round(s.climb.full)}° with a full bin: up the ramps it cuts (${RAMP}°) even fully laden.`;
+  if (s.climb.empty >= RAMP) return `Underpowered when full: it climbs only ${Math.round(s.climb.full)}° with a full bin, short of the ${RAMP}° ramps it cuts. A heavy engine, or a lighter build, would help.`;
+  return `Underpowered: it climbs only ${Math.round(s.climb.empty)}° even empty.`;
+}
+
+/** The figures along the bottom of the sheet, as gauges against the best any design reaches. */
+function Specs({ stats }: { stats: VehicleStats }) {
+  const top = vehicleStats({ length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }, 1);
+  const rows: { label: string; value: string; f: number; marks?: { f: number; label: string }[]; warn?: boolean; f2?: number }[] = [
+    { label: 'Torque', value: `${(stats.torque * 10).toFixed(0)} kN·m`, f: stats.torque / top.torque },
+    {
+      label: 'Climb', value: `${Math.round(stats.climb.empty)}° / ${Math.round(stats.climb.full)}° full`, f: stats.climb.empty / 35, f2: stats.climb.full / 35,
+      marks: [{ f: RAMP / 35, label: 'cut ramp' }], warn: stats.climb.full < RAMP,
+    },
+    { label: 'Drill', value: `×${stats.drillRate.toFixed(2)}${stats.hardExp < 1 ? ', hard rock less' : ''}`, f: stats.drillRate / top.drillRate },
+    { label: 'Bin', value: `${stats.holds} cells`, f: stats.holds / (VEHICLE.bucket[2] * 1.75) },
+    { label: 'Payload', value: `${stats.payload.used.toFixed(1)} / ${stats.payload.max} t`, f: stats.payload.used / 3.5, marks: [{ f: stats.payload.max / 3.5, label: 'rating' }], warn: stats.payload.used > stats.payload.max + 1e-6 },
+    { label: 'Deck', value: `${stats.deck.used} / ${stats.deck.max} slots`, f: stats.deck.used / 3, marks: [{ f: stats.deck.max / 3, label: 'room' }], warn: stats.deck.used > stats.deck.max },
+  ];
+  return (
+    <div className="specs">
+      {rows.map((r) => (
+        <div key={r.label} className={`spec${r.warn ? ' warn' : ''}`}>
+          <span>{r.label}</span>
+          <div className="gauge">
+            <i style={{ width: `${Math.min(100, r.f * 100)}%` }} />
+            {r.f2 !== undefined && <i className="full" style={{ width: `${Math.min(100, r.f2 * 100)}%` }} />}
+            {r.marks?.map((m) => <em key={m.label} style={{ left: `${Math.min(100, m.f * 100)}%` }} title={m.label} />)}
+          </div>
+          <b>{r.value}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The side elevation, drawn from the same geometry the game builds (see vehicleGeom), in metres
+ * with y up: hull and frame, boiler and stacks, wheels, drill, bin and bay, each a group the
+ * parts list can highlight, with callout letters and dimension lines. Each group is keyed by
+ * its part, so a changed part is redrawn (its lines ink in again).
+ */
+function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null }) {
+  const g = vehicleGeom(d), hw = g.hw;
+  const heavyEngine = d.engine === 'heavy';
+  const grow = d.bin === 'large' ? 1.3 : 1;
+  const bx = -(g.bucketX + (grow - 1) * 0.12);
+  const tub = [[-0.1, 0], [0.1, 0], [0.1, 0.2], [-0.17, 0.2]].map(([x, y]) => [bx + x * grow, 0.03 + y * grow]);
+  const bit = d.drill === 'heavy' ? 1.18 : 1;
+  const tip = g.pivotX + g.drillLen * bit * 0.86;
+  const stacks = d.droneBay ? (heavyEngine ? [-0.2, -0.28] : [-0.2]) : heavyEngine ? [-0.13, -0.21] : [-0.13];
+  const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
+  const bw = 0.15 * (heavyEngine ? 1.1 : 1), br = 0.07 * (heavyEngine ? 1.2 : 1);
+  const cls = (slot: Slot | Slot[]) => ((Array.isArray(slot) ? slot : [slot]).includes(hover!) ? 'part hot' : 'part');
+  const pts = (p: number[][]) => p.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(' ');
+  // Callout balloons: a letter in a circle, with a leader line to the part.
+  const callouts: { tag: string; slot: Slot; at: [number, number]; to: [number, number] }[] = [
+    { tag: 'A', slot: 'length', at: [0.75, -0.53], to: [g.wheelXs[g.wheelXs.length - 1] + 0.1, g.wheelY - 0.1] },
+    { tag: 'B', slot: 'frame', at: [-0.75, -0.53], to: [-hw + 0.03, d.frame === 'heavy' ? -0.085 : -0.05] },
+    { tag: 'C', slot: 'bin', at: [bx - 0.18, 0.5], to: [bx - 0.05, 0.2 * grow] },
+    { tag: 'D', slot: 'drill', at: [tip + 0.02, 0.42], to: [tip - 0.12, g.pivotY + 0.03] },
+    { tag: 'E', slot: 'engine', at: [-0.42, 0.62], to: [stacks[stacks.length - 1], 0.38] },
+    ...(d.droneBay ? [{ tag: 'F', slot: 'droneBay' as Slot, at: [0.4, 0.66] as [number, number], to: [g.bayX + 0.12, g.bayY + 0.01] as [number, number] }] : []),
+  ];
+  const span = (x0: number, x1: number, y: number, label: string) => (
+    <g className="dim">
+      <line x1={x0} y1={-y} x2={x1} y2={-y} markerStart="url(#bp-arrow)" markerEnd="url(#bp-arrow)" />
+      <line x1={x0} y1={-y + 0.03} x2={x0} y2={-y - 0.03} /><line x1={x1} y1={-y + 0.03} x2={x1} y2={-y - 0.03} />
+      <text x={(x0 + x1) / 2} y={-y + 0.013}>{label}</text>
+    </g>
+  );
+  return (
+    <svg className="blueprint" viewBox="-1.3 -0.85 2.6 1.45" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <marker id="bp-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" /></marker>
+        <pattern id="bp-hatch" width="0.04" height="0.04" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.04" /></pattern>
+      </defs>
+      {/* The ground it stands on, hatched */}
+      <rect className="ground" x={-1.25} y={-ground} width={2.5} height={0.05} />
+      <line className="ground-line" x1={-1.25} y1={-ground} x2={1.25} y2={-ground} />
+      {/* A: chassis and wheels */}
+      <g key={`w${d.length}`} className={cls('length')}>
+        {g.wheelXs.map((wx) => (
+          <g key={wx}>
+            <circle cx={wx} cy={-g.wheelY} r={g.wheelR} />
+            <circle cx={wx} cy={-g.wheelY} r={0.093} />
+            <circle className="thin dashed" cx={wx} cy={-g.wheelY} r={0.07} />
+            <path className="thin" d={`M${wx - 0.168 * Math.cos(0.5)} ${-g.wheelY - 0.168 * Math.sin(0.5)} A0.168 0.168 0 0 1 ${wx + 0.168 * Math.cos(0.5)} ${-g.wheelY - 0.168 * Math.sin(0.5)}`} />
+            <line className="center" x1={wx} y1={-g.wheelY - 0.17} x2={wx} y2={-g.wheelY + 0.17} />
+          </g>
+        ))}
+        <polyline points={pts([[-(hw - 0.14), 0], [-(hw - 0.14), 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
+        <circle className="thin" cx={-0.12} cy={-0.06} r={0.028} />
+        <path className="thin" d={`M0.155 -0.13 A0.065 0.065 0 0 1 0.285 -0.13`} />
+      </g>
+      {/* B: the frame, and the heavy-duty I-beam under it */}
+      <g key={`f${d.length}${d.frame}`} className={cls('frame')}>
+        <rect x={-hw - 0.01} y={-0.01} width={2 * hw + 0.02} height={0.08} />
+        {d.frame === 'heavy' && (
+          <>
+            <rect x={-hw + 0.04} y={0.07} width={2 * hw - 0.08} height={0.03} />
+            {Array.from({ length: Math.round(hw * 20) }, (_, n) => <circle key={n} className="rivet" cx={-hw + 0.06 + (n * (2 * hw - 0.12)) / (Math.round(hw * 20) - 1)} cy={0.03} r={0.008} />)}
+          </>
+        )}
+      </g>
+      {/* E: boiler, stacks and the heavy engine's flywheel */}
+      <g key={`e${d.engine}${d.droneBay}`} className={cls('engine')}>
+        <rect x={-0.04 - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
+        {[-0.15, 0.15].map((x) => <line key={x} className="thin" x1={-0.04 + x * (bw / 0.15)} y1={-0.19 - br} x2={-0.04 + x * (bw / 0.15)} y2={-0.19 + br} />)}
+        <path d={`M${0.02 - 0.035} ${-0.19 - br} A0.035 0.035 0 0 1 ${0.02 + 0.035} ${-0.19 - br}`} />
+        {stacks.map((x) => <polyline key={x} points={pts([[x - 0.028, 0.25], [x - 0.024, 0.365], [x - 0.042, 0.405], [x + 0.042, 0.405], [x + 0.024, 0.365], [x + 0.028, 0.25]])} />)}
+        {heavyEngine && (
+          <g>
+            <circle cx={0.1} cy={-0.19} r={0.05} />
+            {[0, 1, 2].map((n) => <line key={n} className="thin" x1={0.1 + 0.05 * Math.cos((n * Math.PI) / 3)} y1={-0.19 - 0.05 * Math.sin((n * Math.PI) / 3)} x2={0.1 - 0.05 * Math.cos((n * Math.PI) / 3)} y2={-0.19 + 0.05 * Math.sin((n * Math.PI) / 3)} />)}
+          </g>
+        )}
+      </g>
+      {/* D: the drill on its boom, drawn level */}
+      <g key={`d${d.drill}${d.length}`} className={cls('drill')}>
+        <polyline points={pts([[g.pivotX - 0.36, g.pivotY - 0.05], [g.pivotX, g.pivotY - 0.01], [g.pivotX, g.pivotY + 0.035], [g.pivotX - 0.36, g.pivotY - 0.005]])} />
+        <circle cx={g.pivotX} cy={-g.pivotY} r={0.04} />
+        <rect x={g.pivotX + 0.04 * bit} y={-g.pivotY - 0.07 * bit} width={0.04 * bit} height={0.14 * bit} />
+        {d.drill === 'heavy' && <rect className="thin" x={g.pivotX + 0.005} y={-g.pivotY - 0.062 * bit} width={0.03} height={0.124 * bit} />}
+        <polyline points={pts([[g.pivotX + 0.08 * bit, g.pivotY + 0.1 * bit], [g.pivotX + 0.2 * bit, g.pivotY + 0.105 * bit], [tip, g.pivotY], [g.pivotX + 0.2 * bit, g.pivotY - 0.105 * bit], [g.pivotX + 0.08 * bit, g.pivotY - 0.1 * bit]])} />
+        {[0.13, 0.19, 0.25].map((x) => <line key={x} className="thin" x1={g.pivotX + x * bit} y1={-g.pivotY - 0.09 * bit} x2={g.pivotX + (x + 0.04) * bit} y2={-g.pivotY + 0.09 * bit} />)}
+        <line className="center" x1={g.pivotX - 0.05} y1={-g.pivotY} x2={tip + 0.06} y2={-g.pivotY} />
+      </g>
+      {/* C: the bin, its near side cut away (hatched where the load would show) */}
+      <g key={`c${d.bin}${d.length}`} className={cls('bin')}>
+        <polygon points={pts(tub)} />
+        <polygon className="fill" points={pts([tub[0], tub[1], [tub[1][0], tub[1][1] + 0.12 * grow], [tub[0][0] + (tub[3][0] - tub[0][0]) * 0.6, tub[1][1] + 0.12 * grow]])} />
+        <circle className="thin" cx={bx - 0.1 * grow} cy={-0.025} r={0.014} />
+      </g>
+      {/* F: the drone bay, with a phantom drone over it */}
+      {d.droneBay && (
+        <g key="bay" className={cls('droneBay')}>
+          <rect x={g.bayX - 0.15} y={-g.bayY - 0.007} width={0.3} height={0.014} />
+          {[-0.125, 0.125].map((x) => <line key={x} x1={g.bayX + x} y1={-0.12} x2={g.bayX + x} y2={-g.bayY + 0.007} />)}
+          <g className="phantom">
+            <ellipse cx={g.bayX} cy={-g.bayY - 0.1} rx={0.09} ry={0.05} />
+            {[-1, 1].map((s) => <line key={s} x1={g.bayX + s * 0.04} y1={-g.bayY - 0.13} x2={g.bayX + s * 0.13} y2={-g.bayY - 0.16} />)}
+            {[-1, 1].map((s) => <line key={`r${s}`} x1={g.bayX + s * 0.2} y1={-g.bayY - 0.165} x2={g.bayX + s * 0.06} y2={-g.bayY - 0.165} />)}
+          </g>
+        </g>
+      )}
+      {/* Dimensions: overall length, wheelbase and height */}
+      {span(back, tip, ground - 0.18, `${(tip - back).toFixed(2)} m`)}
+      {span(g.wheelXs[0], g.wheelXs[g.wheelXs.length - 1], ground - 0.09, `wheelbase ${(g.wheelXs[g.wheelXs.length - 1] - g.wheelXs[0]).toFixed(2)} m`)}
+      <g className="dim">
+        <line x1={1.12} y1={-ground} x2={1.12} y2={-(d.droneBay ? g.bayY + 0.007 : 0.405)} markerStart="url(#bp-arrow)" markerEnd="url(#bp-arrow)" />
+        <text x={1.15} y={-(ground + (d.droneBay ? g.bayY : 0.405)) / 2} className="side">{((d.droneBay ? g.bayY + 0.007 : 0.405) - ground).toFixed(2)} m</text>
+      </g>
+      {callouts.map((c) => (
+        <g key={c.tag} className={`callout${hover === c.slot ? ' hot' : ''}`}>
+          <line x1={c.at[0]} y1={-c.at[1]} x2={c.to[0]} y2={-c.to[1]} />
+          <circle cx={c.at[0]} cy={-c.at[1]} r={0.045} />
+          <text x={c.at[0]} y={-c.at[1] + 0.017}>{c.tag}</text>
+        </g>
+      ))}
+      <text className="caption" x={-1.25} y={-0.74}>Side elevation · {stats.wheels} axles · {stats.mass.toFixed(1)} t empty</text>
+    </svg>
+  );
+}
+

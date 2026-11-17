@@ -452,3 +452,112 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 /* Right-click hint: a little mouse with its right button lit */
 kbd.mouse { display: inline-flex; align-items: center; justify-content: center; padding-top: 1px; padding-bottom: 1px; }
 kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
+
+/* Vehicle design panel: a blueprint on a drafting sheet, in the research tree's brass frame */
+.designer {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1060px; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
+  overflow-y: auto; z-index: 25; pointer-events: auto; padding: 16px 20px 18px; border: 3px solid #8a6a32; border-radius: 10px;
+  background: radial-gradient(ellipse at 30% 0%, #2a221b, #15110d 70%);
+  box-shadow: inset 0 0 0 1px #2a1e10, inset 0 0 0 4px #1a140e, inset 0 0 0 5px #5a4630, inset 0 0 50px rgba(0, 0, 0, 0.75), 0 14px 50px rgba(0, 0, 0, 0.7);
+}
+.designer .tech-head .sub { color: var(--muted); font-size: 12px; font-style: italic; }
+.designer button { font: inherit; cursor: pointer; color: var(--text); }
+.designer .tech-head button.quiet { padding: 4px 10px; border-radius: 6px; background: transparent; border: 1px solid var(--edge); color: var(--muted); }
+.designer-body { display: grid; grid-template-columns: 1fr 300px; gap: 14px; margin-top: 12px; }
+@media (max-width: 900px) { .designer-body { grid-template-columns: 1fr; } }
+.sheet {
+  --ink: #e4f0ff; --ink-dim: rgba(228, 240, 255, 0.55); --hot: #ffd27a;
+  position: relative; display: flex; flex-direction: column; min-height: 380px; padding: 10px 12px; border-radius: 3px; color: var(--ink);
+  border: 1px solid #6f98c8; outline: 1px solid #0a2440; outline-offset: 4px;
+  background:
+    linear-gradient(rgba(228, 240, 255, 0.07) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(90deg, rgba(228, 240, 255, 0.07) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(rgba(228, 240, 255, 0.035) 1px, transparent 1px) 0 0 / 4px 4px,
+    linear-gradient(90deg, rgba(228, 240, 255, 0.035) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(ellipse at 40% 35%, #1f5a96, #123c6c 60%, #0c2c52);
+  box-shadow: inset 0 0 40px rgba(0, 10, 30, 0.6), 0 3px 10px rgba(0, 0, 0, 0.6);
+  font-family: 'Courier New', monospace;
+}
+.blueprint { width: 100%; flex: 1; min-height: 260px; }
+.blueprint * { vector-effect: non-scaling-stroke; }
+.blueprint .part, .blueprint .dim, .blueprint .callout { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.blueprint .part { animation: bp-ink 0.5s ease-out; transition: stroke 0.15s, filter 0.15s; }
+.blueprint .part .thin { stroke-width: 0.8; stroke: var(--ink-dim); }
+.blueprint .part .dashed { stroke-dasharray: 3 2; }
+.blueprint .part .center { stroke-width: 0.6; stroke: var(--ink-dim); stroke-dasharray: 8 2 2 2; }
+.blueprint .part .rivet { fill: var(--ink-dim); stroke: none; }
+.blueprint .part .fill { fill: url(#bp-hatch); stroke: none; }
+.blueprint pattern line { stroke: var(--ink-dim); stroke-width: 0.6; }
+.blueprint .part.hot, .blueprint .part.hot .thin { stroke: var(--hot); filter: drop-shadow(0 0 3px rgba(255, 190, 80, 0.8)); }
+.blueprint .phantom { stroke-dasharray: 4 3; stroke: var(--ink-dim); }
+.blueprint .ground { fill: url(#bp-hatch); }
+.blueprint .ground-line { stroke: var(--ink); stroke-width: 1.2; }
+.blueprint .dim { stroke-width: 0.7; stroke: #9fd0ff; }
+.blueprint #bp-arrow path { fill: #9fd0ff; }
+.blueprint text { fill: #9fd0ff; stroke: none; font: 0.04px 'Courier New', monospace; text-anchor: middle; letter-spacing: 0.002px; }
+/* Dimension labels knock out the lines behind them, as on a drawing */
+.blueprint .dim text { stroke: #16487c; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round; }
+.blueprint text.side { text-anchor: start; }
+.blueprint text.caption { text-anchor: start; fill: var(--ink-dim); text-transform: uppercase; font-size: 0.038px; }
+.blueprint .callout circle { fill: #123c6c; }
+.blueprint .callout text { fill: var(--ink); font-size: 0.05px; font-weight: bold; }
+.blueprint .callout.hot line, .blueprint .callout.hot circle { stroke: var(--hot); }
+.blueprint .callout.hot text { fill: var(--hot); }
+@keyframes bp-ink { from { opacity: 0; filter: drop-shadow(0 0 6px #9ae8ff); } 40% { opacity: 1; } }
+.sheet .note { margin: 2px 0 8px; min-height: 30px; font-size: 12px; line-height: 1.35; color: var(--ink-dim); }
+.sheet .note b { color: #ffb0a0; font-weight: normal; }
+/* The drawing's title block, ruled like an engineering sheet */
+.title-block { display: grid; grid-template-columns: 2.2fr 2fr 1.2fr 0.8fr 0.8fr; border: 1.5px solid var(--ink); font-size: 12px; text-transform: uppercase; }
+.title-block > * { padding: 3px 7px; border-left: 1px solid var(--ink-dim); display: flex; flex-direction: column; justify-content: center; letter-spacing: 0.06em; }
+.title-block > :first-child { border-left: none; }
+.title-block small { font-size: 9px; color: var(--ink-dim); letter-spacing: 0.15em; }
+.title-block .tb-firm { font-weight: bold; }
+.title-block input {
+  font: bold 13px 'Courier New', monospace; color: var(--hot); background: transparent; border: none; border-bottom: 1px dashed var(--ink-dim);
+  padding: 1px 0; outline: none; text-transform: none; width: 100%;
+}
+.title-block input::placeholder { color: var(--ink); opacity: 0.85; }
+.title-block input:focus { border-bottom-color: var(--hot); }
+/* "Vehicle out" stamp across the sheet */
+.sheet .stamp {
+  position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) rotate(-8deg); padding: 6px 18px; text-align: center; pointer-events: none;
+  font: bold 22px 'Courier New', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ff8a6a; border: 3px double #ff8a6a; border-radius: 4px;
+  background: rgba(18, 40, 70, 0.6); box-shadow: 0 0 18px rgba(0, 0, 0, 0.4);
+}
+.sheet .stamp small { display: block; font-size: 11px; letter-spacing: 0.05em; text-transform: none; font-weight: normal; }
+/* The parts list: a slot per heading, its callout letter matching the drawing */
+.parts { display: flex; flex-direction: column; gap: 7px; }
+.parts section { padding: 6px 8px 7px; border: 1px solid #5a4630; border-radius: 6px; background: linear-gradient(#241c14, #17120d); box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5); }
+.parts section:hover { border-color: #8a6a32; }
+.parts h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 5px; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #c9a050; }
+.parts h4 i {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: bold 10px 'Courier New', monospace; font-style: normal;
+  color: #d9ecff; border: 1px solid #6f98c8; background: #123c6c; letter-spacing: 0;
+}
+.parts .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.parts .choices button {
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 6px; padding: 5px 7px; text-align: left; border-radius: 5px;
+  border: 1.5px solid #4a3b2c; background: linear-gradient(#2e261f, #1a1511); transition: border-color 0.12s, box-shadow 0.12s;
+}
+.parts .choices button:hover { border-color: #8a6a32; }
+.parts .choices button.on { border-color: #73dcff; box-shadow: 0 0 0 1px #73dcff, 0 0 10px rgba(115, 220, 255, 0.35); background: linear-gradient(#1c3048, #142236); }
+.parts .choices strong { grid-column: 1 / 3; font-size: 12px; color: #e9dfcf; }
+.parts .choices button.on strong { color: #bfeeff; }
+.parts .part-cost { display: flex; gap: 6px; font-size: 11px; }
+.parts .part-cost b { display: inline-flex; align-items: center; gap: 2px; }
+.parts .part-cost b.short { color: #ff6a4a; }
+.parts .part-cost em { color: var(--muted); font-style: normal; }
+.parts .mass { font-size: 10px; color: var(--muted); align-self: center; }
+/* The figures: gauges with marks for what the design has to clear */
+.specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 18px; margin-top: 12px; padding: 8px 12px; border: 1px solid #6b5636; border-radius: 6px; background: #120e0a; }
+@media (max-width: 900px) { .specs { grid-template-columns: 1fr; } }
+.spec { display: grid; grid-template-columns: 60px 1fr 130px; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.spec span { text-transform: uppercase; letter-spacing: 0.12em; font-size: 10px; }
+.spec b { color: #e9dfcf; font-weight: normal; font-variant-numeric: tabular-nums; text-align: right; }
+.spec .gauge { position: relative; height: 8px; border-radius: 4px; background: #2b241d; box-shadow: inset 0 1px 2px #000; }
+.spec .gauge i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #4aa8c8, #9ae8ff); transition: width 0.25s; }
+.spec .gauge i.full { background: linear-gradient(90deg, #8a6526, #f0b84a); opacity: 0.85; height: 4px; top: 2px; }
+.spec .gauge em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #e9dfcf; opacity: 0.7; }
+.spec.warn b { color: #ff9a6a; }
+.spec.warn .gauge i:not(.full) { background: linear-gradient(90deg, #a04030, #ff7a5a); }
+.designer-act h4 small { text-transform: none; letter-spacing: 0; }

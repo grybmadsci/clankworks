@@ -9,7 +9,7 @@ npm install
 npm run dev        # http://localhost:5287 — needs a WebGPU browser (recent Chrome / Edge)
 npm run smoke      # end-to-end test in Chromium (see Testing)
 npm run smoke:win  # same test from WSL, in Windows Chrome on the real GPU
-npm run debug-level:win  # checks the debug level and the vehicle turning around
+npm run debug-level:win  # checks the debug level, the vehicle turning around, and designed vehicles
 npm run build
 ```
 
@@ -119,7 +119,35 @@ don't count when placing it or choosing its ramps.
 
 **Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, with
 ground to ramp down to on at least one end) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
-tricone drill turning at about 50 rpm on a boom) at a time (8 plates, `V`). You drive it
+tricone drill turning at about 50 rpm on a boom) at a time. Clicking the depot (or `V`) opens its
+**design panel**: a blueprint of the vehicle on a drafting sheet, redrawn as you pick its parts
+from the list beside it (hovering a part lights it up on the drawing), with its figures along the
+bottom, a title block where you can name it, and the Build lever. The parts (`VEHICLE_PARTS` in
+`src/game/tech.ts`):
+
+| Slot | Choices |
+| --- | --- |
+| Chassis | Short (two axles, 3 plates, 2 deck slots) or long (three axles, 5 plates, 3 deck slots) |
+| Frame | Light duty (rated for 2 t of fittings) or heavy duty (+2 iron bars, rated for 3.5 t, a riveted I-beam under it) |
+| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, holds 75% more) |
+| Drill | Light (2 plates) or heavy (+3 iron bars: cuts 75% faster, and hardness slows it less) |
+| Engine | Light (2 plates) or heavy (+2 iron bars: twice the torque, twin stacks and a flywheel) |
+| Drone bay | None, or a landing deck on the roof for one drone (3 plates, 1 deck slot) |
+
+The default (short, light duty, small bin, light drill and engine, no bay) is the standard
+vehicle for 8 plates. A design whose fittings outweigh its frame's rating, or whose bin and bay
+need more deck than its chassis has, can't be built. Torque is real: the engine caps the wheel
+motors' force (the brakes aren't capped), and mass counts, the design's and the rock in its bin,
+so a big bin on a light engine can stall on the ramps it cuts once it's full. The panel shows the
+steepest climb empty and full against the 26° a fully raised drill cuts, and says when it falls
+short. (The mass is shared between hull and wheels in fixed proportions, and the axles are
+locked, so each wheel may take half the torque: on wheels too light for the hull rapier's joints
+go soft, and a third axle's wheel lifted at a ramp's foot would waste its share.) A drone that
+calls a vehicle's bay home charges on it, rides along, and drops what it mines into the bin (ore
+as ore, scrap as junk), which unloads at the depot like the rest; it doesn't fetch pickups. While
+driving, `G` calls the nearest drone to the bay, or sends the one aboard home to a free pad at a
+base. A bay counts as a landing pad, so a new drone may be built straight onto it; if the
+vehicle is scrapped its drone flies home, or with no pad free is packed away for 3 plates. You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
 about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` dumps the bucket behind it, `P` calls drones
 to fetch the bucket, and right-click gets out; the camera follows it. The drill always leads: driving the
@@ -199,7 +227,7 @@ The toolbar has three sections:
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
-| Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost, spilling its bucket |
+| Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost (whatever it was built of), spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Smelter | Ore → plates or bars (8 scrap): one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe. It needs flat, level ground and can't overlap the base, a strut or another building. A hologram previews where it will stand: cyan if it fits, red if not |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
@@ -207,8 +235,8 @@ The toolbar has three sections:
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad in service |
-| Buildings | `V` Vehicle | Build a mining vehicle at a depot (8 plates) and take the wheel; if every depot's vehicle is out, take the wheel of one |
-| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, turn around, get out |
+| Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
+| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 

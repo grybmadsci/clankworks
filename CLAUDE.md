@@ -10,14 +10,16 @@ architecture; read its sections only when a task needs them. This file is the ma
   the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
   page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
   `src/worker/state.ts` builds `HudState`.
-- `src/game/Game.ts` (~2.6k lines): all game logic (tools, buildings, depot siting, vehicles,
+- `src/game/Game.ts` (~2.8k lines): all game logic (tools, buildings, depot siting, vehicles,
   drones, struts, collapses, tutorial). `src/game/defs.ts`: what the HUD shares with it (tools,
   costs, alerts, tutorial, material key), so the page never loads Game.ts. `tech.ts`: research
-  tree and building constants (`DEPOT`, `GIRDER`, ...). `inspect.ts`: the Info tool's cards.
+  tree and building constants (`DEPOT`, `GIRDER`, ...), and vehicle designs (`VehicleDesign`,
+  `VEHICLE_PARTS`, `vehicleStats`, `vehicleGeom`: shared by the game, the model and the HUD's
+  design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards.
 - `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
-  `Entities.tsx` (~1.3k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
+  `Entities.tsx` (~1.4k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
   hologram shaders), `lightPool.tsx`, `renderGate.ts`, `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
@@ -28,6 +30,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   `location` in anything under game/sim/gpu/render/worker. URL flags come from `src/params.ts`;
   sounds go through `setSoundRemote` in `game/audio.ts`. The HUD sees only `HudState`; HUD
   actions are `sim.call(...)` (whitelisted in `run.tsx`) or `sim.set(...)`.
+- **Vehicles are built to a design** (`Vehicle.design`/`geom`/`stats`): read hull size, wheel
+  positions, bin size and torque from those, never fixed constants. Torque is the wheel motors'
+  force cap; mass is shared between hull and wheels (`VEHICLE.wheelShare`) because light wheels
+  under a heavy hull make rapier's joints go soft and the vehicle stalls at any torque.
+- A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
+  into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of
   16 real lights. Changing the light count recompiles every shader.
 - **Material variants share one shader.** Don't bake per-variant constants into TSL graphs; build
@@ -47,7 +55,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (10 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (14 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`). Only HUD/DOM checks use `page.evaluate`. Smoke's
