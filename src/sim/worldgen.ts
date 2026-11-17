@@ -21,7 +21,9 @@ type Feature =
    * Open a flat-floored room (inclusive cell bounds) whose sides curve over into the roof with
    * radius `round` cells, lined with a granite shell `shell` cells thick.
    */
-  | { kind: 'room'; i0: number; i1: number; j0: number; j1: number; round: number; shell: number };
+  | { kind: 'room'; i0: number; i1: number; j0: number; j1: number; round: number; shell: number }
+  /** Tiers of open floor `tierRows` tall between bedrock shelves `shelfRows` thick, in a bedrock shell. */
+  | { kind: 'gallery'; i0: number; i1: number; j0: number; j1: number; tierRows: number; shelfRows: number; shell: number };
 
 export interface WorldLayout {
   seed: number;
@@ -38,6 +40,11 @@ export interface WorldLayout {
   deposits: { mat: Mat; x: number; y: number }[];
   /** Height (world units) of the ground surface above the base, where the intro drill starts. */
   surfaceY: number;
+  /**
+   * The vehicle showroom's gallery (the 'vehicles' level only): its tiers' floors (world y, lowest
+   * first) and the left edge and width (world units) of its bays, one vehicle to a bay.
+   */
+  gallery?: { floors: number[]; x0: number; bayW: number; bays: number };
 }
 
 /** Background rock temperature by row: cool near the surface, hot near the bedrock. */
@@ -57,8 +64,12 @@ export class WorldGen {
   /** First solid row over the debug level's cavern (0 otherwise), so its struts reach it. */
   private readonly roofJ: number;
 
-  /** `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's debug setup). */
-  constructor(seed = 1337, level: 'normal' | 'debug' = 'normal') {
+  /**
+   * `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's
+   * debug setup). 'vehicles' adds the vehicle showroom: a gallery right of the start cavern with
+   * four tiers of sixteen bays, cut in bedrock so its long roofs hold without struts.
+   */
+  constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' = 'normal') {
     const debug = level === 'debug';
     const rand = mulberry32(seed);
     this.nA = makeNoise2(seed + 1); this.nB = makeNoise2(seed + 2); this.nC = makeNoise2(seed + 3); this.nD = makeNoise2(seed + 4);
@@ -146,8 +157,17 @@ export class WorldGen {
       emitters.push({ x: ci, y: cj - 3, radius: 4, type: Emit.Magma, rate: 0.006 });
     }
 
+    // The showroom goes in last, so nothing generated earlier pokes into it.
+    const tierRows = 10, shelfRows = 2, bays = 16, bayCells = 10, gi0 = i0 + 44, tiers = 4;
+    if (level === 'vehicles') {
+      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + bays * bayCells + 7, j0: floorJ, j1: floorJ + tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
+    }
+
     this.layout = {
       seed, surfaceRow, startJ, floorJ,
+      gallery: level === 'vehicles'
+        ? { floors: Array.from({ length: tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL), x0: (gi0 + 4) * CELL, bayW: bayCells * CELL, bays }
+        : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).
       carl: { x: wx(i0 - 23), y: (startJ - 5) * CELL },
@@ -164,7 +184,7 @@ export class WorldGen {
     const box: [number, number, number, number] = f.kind === 'ellipse'
       ? [f.ci - f.rx - pad, f.cj - f.ry - pad, f.ci + f.rx + pad, f.cj + f.ry + pad]
       : f.kind === 'floor' ? [f.i0, f.j0, f.i1, f.floorJ + 3]
-      : f.kind === 'room' ? [f.i0 - f.shell, f.j0 - f.shell, f.i1 + f.shell, f.j1 + f.shell] : [f.i0, f.j0, f.i1, f.j1];
+      : f.kind === 'room' || f.kind === 'gallery' ? [f.i0 - f.shell, f.j0 - f.shell, f.i1 + f.shell, f.j1 + f.shell] : [f.i0, f.j0, f.i1, f.j1];
     this.features.push({ ...f, box });
   }
 
@@ -220,6 +240,11 @@ export class WorldGen {
         } else if (f.kind === 'floor') {
           if (j < f.floorJ) { t.density[k] = 1; t.material[k] = Mat.Granite; fluid.fill(0, k * 4, k * 4 + 4); }
           else if (i >= f.openI0 && i <= f.openI1) { t.density[k] = 0; t.material[k] = Mat.Air; }
+        } else if (f.kind === 'gallery') {
+          const open = i >= f.i0 && i <= f.i1 && j >= f.j0 && j <= f.j1 && (j - f.j0) % (f.tierRows + f.shelfRows) < f.tierRows;
+          t.density[k] = open ? 0 : 1;
+          t.material[k] = open ? Mat.Air : Mat.Bedrock;
+          fluid.fill(0, k * 4, k * 4 + 4);
         } else if (f.kind === 'room') {
           // Distance outside the room (cells; negative inside): a box whose top corners round over
           // with radius `round`, and solid below the floor so it stays flat. The curved ends get a

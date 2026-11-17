@@ -1,7 +1,7 @@
 import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
-import { DEPOT, OUTPOST, RECIPES, VEHICLE, designParts, type VehicleDesign } from './tech';
+import { DEPOT, OUTPOST, RECIPES, VEHICLE, designSummary } from './tech';
 
 /** Where the cursor ray crosses depth z (the scene's things sit at different depths). */
 export type RayAt = (z: number) => { x: number; y: number };
@@ -185,9 +185,3 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
   return { kind: 'rock', title: name, lines };
 }
 
-/** A vehicle's build in a line, e.g. "Long heavy-duty chassis · large bin · heavy drill · light engine · drone bay". */
-export function designSummary(d: VehicleDesign) {
-  const p = designParts(d);
-  return [`${d.length === 'long' ? 'Long' : 'Short'} ${d.frame}-duty chassis`, p.bin.name, p.drill.name, p.engine.name, ...(d.droneBay ? ['drone bay'] : [])]
-    .map((t, n) => (n ? t.toLowerCase() : t)).join(' · ');
-}

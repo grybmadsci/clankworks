@@ -213,7 +213,42 @@ try {
   console.log('bay', JSON.stringify({ aboard, riding }));
   check(!!aboard && riding.state === 'docked' && riding.off < 0.05 && riding.bin[3] === 2 && riding.bin[7] === 0.5 && !Object.keys(riding.cargo).length,
     `G calls a drone onto the vehicle's bay (${aboard}); it rides along as the vehicle drives (${riding.off}m off its deck) and unloads into the bin, ore as copper ore and scrap as junk`);
+
+  // The long chassis keeps its double axle at the rear: turning round, the middle axle crosses
+  // over, its wheel following it, while the hull holds level.
+  const axle = () => sim(() => {
+    const g = window.__game, v = g.vehicles[0], p = v.body.translation(), a = v.body.rotation();
+    const local = (w) => { const q = w.translation(); return +((q.x - p.x) * Math.cos(a) + (q.y - p.y) * Math.sin(a)).toFixed(3); };
+    return { facing: v.facing, mid: +v.axles[1].toFixed(3), wheel: local(v.wheels[1]), rot: +a.toFixed(3) };
+  });
+  const a0 = await axle();
+  await sim(() => { window.__game.driving = window.__game.vehicles[0]; window.__game.turnVehicle(); });
+  await fastForward(0.55);
+  const a1 = await axle();
+  await fastForward(1);
+  const a2 = await axle();
+  console.log('axles', JSON.stringify({ a0, a1, a2 }));
+  check(a0.mid === -a0.facing * 0.11 && Math.abs(a1.mid) < 0.1 && a2.mid === -a2.facing * 0.11 && a2.facing === -a0.facing
+    && Math.abs(a2.wheel - a2.mid) < 0.02 && Math.abs(a1.rot - a0.rot) < 0.05 && Math.abs(a2.rot - a0.rot) < 0.05,
+    `turning round, the long chassis's middle axle crosses over so the double axle stays at the rear (${a0.mid} → ${a1.mid} → ${a2.mid}, its wheel at ${a2.wheel})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
+
+  // The vehicle showroom, from the main menu: one of every design, all parked and upright.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Load vehicle showroom' }).click();
+  await page.waitForURL(/level=vehicles/);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
+  await page.waitForTimeout(3000);
+  const room = await sim(() => {
+    const g = window.__game, names = new Set(g.vehicles.map((v) => JSON.stringify(v.design)));
+    return { n: g.vehicles.length, distinct: names.size, upright: g.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length, unstable: g.unstable.length, collapses: g.pendingCollapses.length };
+  });
+  const tags = await page.evaluate(() => ({ all: document.querySelectorAll('.bubble.tag').length, bad: document.querySelectorAll('.bubble.tag.bad').length }));
+  await page.screenshot({ path: 'smoke-showroom.png' });
+  console.log('showroom', JSON.stringify({ room, tags }));
+  check(room.n === 64 && room.distinct === 64 && room.upright === 64 && !room.unstable && !room.collapses && tags.all === 68 && tags.bad > 0,
+    `the vehicle showroom parks one of each of the 64 designs, upright, tagged with its build (${tags.bad} marked not buildable), under a roof that holds`);
+  check(errors.length === 0, `no console errors in the showroom (${errors.length})`);
   if (errors.length) console.log(errors.join('\n'));
 } finally {
   await browser.close();

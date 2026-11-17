@@ -76,8 +76,8 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
     // the default's parts are the same meshes and materials, smaller or moved.
     const design: VehicleDesign = { length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true };
     const vehicle = {
-      id: -1, name: '', depotId: -1, design, geom: vehicleGeom(design), stats: vehicleStats(design, 40), motorCap: 0, loadMass: 0,
-      body: still(0.6, 0.3), wheels: [still(0.16, 0.18), still(0.6, 0.18), still(1.04, 0.18)], motors: [], facing: 1, turn: null,
+      id: -1, name: '', depotId: -1, design, geom: vehicleGeom(design), stats: vehicleStats(design, 40), motorCap: [], loadMass: 0, axles: vehicleGeom(design).wheelXs,
+      body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null,
       drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: { 1: 30 }, braceAt: 0, crawl: Infinity, slipping: false,
       upset: 0, unloading: false, fullWarned: false, removed: false,
     } as unknown as Vehicle;
@@ -1096,6 +1096,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const marker = useRef<THREE.Mesh>(null!);
   const wheels = useRef<(THREE.Group | null)[]>([]);
   const fly = useRef<THREE.Group>(null);
+  const guards = useRef<(THREE.Group | null)[]>([]);
   const bayLamp = useRef<THREE.MeshBasicMaterial>(null);
   const state = useMemo(() => ({ spin: 0, puff: 0 }), []);
   const g = vehicle.geom, d = vehicle.design, hw = g.hw;
@@ -1146,8 +1147,10 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     heapMat.current.color.copy(fillMat.current.color);
     heapMat.current.emissive.copy(fillMat.current.emissive);
     const driven = game.driving === vehicle;
-    eye.current.color.setRGB(driven ? 3 : 0.6, driven ? 2.2 : 0.4, driven ? 0.8 : 0.2);
-    light.current.intensity = driven ? 2.5 : 0;
+    // The lamp lights while it's driven, and always in the showroom, so the gallery isn't dark.
+    const lit = driven || game.level === 'vehicles';
+    eye.current.color.setRGB(lit ? 3 : 0.6, lit ? 2.2 : 0.4, lit ? 0.8 : 0.2);
+    light.current.intensity = lit ? 2.5 : 0;
     marker.current.visible = driven;
     marker.current.position.y = (d.droneBay ? 0.68 : 0.5) + Math.sin(clock.elapsedTime * 4) * 0.03;
     vehicle.wheels.forEach((w, n) => {
@@ -1157,6 +1160,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       wg.position.set(wp.x, wp.y, Z_LANE);
       wg.rotation.z = w.rotation();
     });
+    guards.current.forEach((gr, n) => { if (gr) gr.position.x = vehicle.axles[n]; });
     // The heavy engine's flywheel turns with the wheels.
     if (fly.current) fly.current.rotation.z = vehicle.wheels[0].rotation() * 0.5;
     // The bay's pilot lamp: green with its drone aboard, amber while it's out, dim with none.
@@ -1251,9 +1255,11 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
           </group>
         )}
         {/* Mudguards over the wheels, edged in brass, each carrying the fixed inner ring a
-            hubless wheel turns on */}
-        {g.wheelXs.flatMap((wx) => [-0.2, 0.2].map((z) => (
-          <group key={`${wx}${z}`} position={[wx, g.wheelY, z]}>
+            hubless wheel turns on; they follow their axles (the long chassis's middle one moves) */}
+        {g.wheelXs.map((wx, n) => (
+          <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}>
+          {[-0.2, 0.2].map((z) => (
+          <group key={z} position={[0, 0, z]}>
             <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * 0.65, Math.PI * 0.7]} /></mesh>
             <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * 0.15]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 0.7]} /></mesh>
             <mesh material={ELECTRO.chrome}><torusGeometry args={[0.07, 0.009, 6, 24]} /></mesh>
@@ -1261,7 +1267,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             {/* The ring's hanger reaches in from the hull side, through the open centre */}
             <mesh position={[0, 0.062, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
           </group>
-        )))}
+          ))}
+          </group>
+        ))}
         {/* Dump bucket at the back: a tub on a hinge, raised by a brass ram, its near side cut
             away to show what the drill has cut */}
         <group ref={bucket}>

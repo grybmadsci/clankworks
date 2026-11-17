@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost, type VehicleDesign, type VehicleGeom, type VehicleStats, vehicleGeom, vehicleStats } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -59,8 +59,8 @@ const BORE = { reach: 0.65, height: 1.2, upHeight: 1.75, r: 0.2, bit: 0.16, marg
 const DRILL_AIM = 0.45, ARM_SWING = 1.0;
 /** How far past its safe span (as a fraction) a ceiling a vehicle digs gets braced (see braceBore). */
 const AUTO_STRUT = 0.9;
-/** Which level a game loads: the normal shift, the debug level, or the base-concepts demo. */
-export type Level = 'normal' | 'debug';
+/** Which level a game loads: the normal shift, the debug level, or the vehicle showroom. */
+export type Level = 'normal' | 'debug' | 'vehicles';
 /** Seconds a vehicle takes to turn around (see Vehicle.turn). */
 export const TURN_TIME = 1.1;
 /** Cells of rock a drone takes from a vehicle's bucket per pickup trip. */
@@ -152,10 +152,12 @@ export interface Vehicle {
   design: VehicleDesign;
   geom: VehicleGeom;
   stats: VehicleStats;
-  /** The wheel motors' force cap last set (the engine's torque while driving, the brakes' otherwise). */
-  motorCap: number;
+  /** Each wheel motor's force cap as last set (its share of the engine's torque while driving, the brakes' otherwise). */
+  motorCap: number[];
   /** The physics mass last added for what's in the bin. */
   loadMass: number;
+  /** Where each wheel's joint is on the hull (x), as last set (see axleSide). */
+  axles: number[];
   body: RAPIER.RigidBody;
   wheels: RAPIER.RigidBody[];
   motors: RAPIER.RevoluteImpulseJoint[];
@@ -370,7 +372,30 @@ export class Game {
     this.gpu = new GpuSim(renderer, this.terrain, this.fluidInit, this.tempInit);
     for (const id of this.chunks.resident) this.gpu.activate(id);
     this.gpu.setEmitters(this.emitters());
-    if (this.level !== 'normal') this.setUpDebug();
+    if (this.level === 'debug') this.setUpDebug();
+    if (this.level === 'vehicles') this.setUpShowroom();
+  }
+
+  /**
+   * The vehicle showroom (level 'vehicles'): one vehicle of every design, buildable or not, parked
+   * in the gallery for comparing. A tier per chassis (short light, short heavy, long light, long
+   * heavy duty, from the bottom), and along each the bin, drill, engine and bay, in that order of
+   * slowest to fastest changing (see allDesigns).
+   */
+  private setUpShowroom() {
+    this.skipIntro();
+    this.skipTutorial();
+    for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
+    const g = this.layout.gallery!;
+    allDesigns().forEach((d, n) => {
+      const x = g.x0 + ((n % g.bays) + 0.5) * g.bayW, y = g.floors[Math.floor(n / g.bays)];
+      this.spawnVehicle({ x, y: y + 0.45 }, -1, d, `#${String(n + 1).padStart(2, '0')}`);
+    });
+    // The gallery's chunks now, with their floors' colliders, or the vehicles parked where none
+    // is loaded yet fall through before streaming gets to them.
+    for (const id of this.wantedChunks()) this.chunks.loadNow(id);
+    this.rebuildColliders();
+    this.info('Vehicle showroom: one of every design, in the gallery right of the base. Hover one with Info (I) for its build; click one to drive it.');
   }
 
   /** The debug level's start (see create): skip the intro and tutorial, build, stock up. */
@@ -1411,16 +1436,17 @@ export class Game {
     if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
-    const v = this.spawnVehicle(free, d, name?.trim().slice(0, 20) || undefined);
+    const v = this.spawnVehicle({ x: free.x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
     this.designing = null;
     this.info(`${v.name} rolls out of the depot.`);
     chirp(1, 4);
     this.selectAt(v.body.translation().x, v.body.translation().y);
   }
 
-  private spawnVehicle(depot: Depot, design: VehicleDesign, name?: string) {
+  /** A vehicle of `design` with its hull's middle at `at`, belonging to depot `depotId` (-1: none). */
+  private spawnVehicle(at: Vec, depotId: number, design: VehicleDesign, name?: string) {
     const geom = vehicleGeom(design), stats = vehicleStats(design, this.bucketSize);
-    const x = depot.x, y = depot.y + DEPOT.deck + 0.3;
+    const { x, y } = at;
     const chassisGroups = groups(G_VEHICLE, G_TERRAIN | G_DEBRIS);
     const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true).setAngularDamping(1.5));
     // The design's whole mass (fittings and all), shared between the hull and the wheels (see
@@ -1437,7 +1463,7 @@ export class Game {
       motors.push(joint);
     }
     const v: Vehicle = {
-      id: nextId++, name: name ?? this.nextVehicleName, depotId: depot.id, design: { ...design }, geom, stats, motorCap: -1, loadMass: 0,
+      id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs],
       body, wheels, motors, facing: 1, turn: null, drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
     };
     this.vehiclesBuilt++;
@@ -1586,6 +1612,16 @@ export class Game {
   private chassisPoint(v: Vehicle, lx: number, ly: number) {
     const p = v.body.translation(), a = v.body.rotation();
     return { x: p.x + lx * Math.cos(a) - ly * Math.sin(a), y: p.y + lx * Math.sin(a) + ly * Math.cos(a) };
+  }
+
+  /**
+   * Which way a vehicle's axles are set out, from 1 (drill to the right) to -1: part-way through a
+   * turn, the long chassis's middle axle is crossing over, eased in and out over the middle of it.
+   */
+  axleSide(v: Vehicle) {
+    if (!v.turn) return v.facing;
+    const p = Math.min(1, Math.max(0, (v.turn.t / TURN_TIME - 0.15) / 0.7)), e = p * p * (3 - 2 * p);
+    return -v.turn.to + 2 * v.turn.to * e;
   }
 
   /** Turn the vehicle being driven around, so the drill points the other way. */
@@ -1776,15 +1812,31 @@ export class Game {
       // stiffens it to keep the same pull from a standstill: enough to climb a ramp slowly. Under
       // power it pushes no harder than the engine's torque, so a heavy load can stall it on a steep
       // climb; the brakes have no such limit. The axles are locked together, so the torque goes to
-      // the wheels with grip: each wheel may take half of it, and on three axles one wheel lifted
-      // or barely touching (as at the foot of a ramp) doesn't waste its share.
+      // the wheels doing the work: those held back from their target speed by the load share it,
+      // and a wheel spinning free on a bump (a long hull rocks between its axles) takes none of it
+      // from them. With none held back, it's shared by all.
       const want = Math.abs(throttle) * VEHICLE.wheelSpeed, speed = Math.sign(throttle) * Math.min(want, v.crawl);
-      const force = throttle ? v.stats.torque / 2 : 1e6;
-      if (force !== v.motorCap) { v.motorCap = force; for (const m of v.motors) m.setMotorMaxForce(force); }
+      const spin = v.body.angvel();
+      const working = v.wheels.map((w) => Math.abs(-speed - (w.angvel() - spin)) > Math.max(0.3, 0.15 * Math.abs(speed)));
+      const pulling = working.filter(Boolean).length || v.wheels.length;
+      v.motors.forEach((m, n) => {
+        const force = !throttle ? 1e6 : working[n] || pulling === v.wheels.length ? v.stats.torque / pulling : 0.05 * v.stats.torque;
+        if (force !== v.motorCap[n]) { v.motorCap[n] = force; m.setMotorMaxForce(force); }
+      });
       for (const m of v.motors) {
         if (rearing) m.configureMotorVelocity(0, 0);
         else m.configureMotorVelocity(-speed, throttle ? (30 * want) / Math.abs(speed) : v.turn ? 40 : 12);
       }
+      // The long chassis's middle axle slides across as it turns round, its wheel rolling along
+      // the ground at the pace its joint moves rather than being dragged.
+      const axles = axleOffsets(v.geom, this.axleSide(v));
+      axles.forEach((x, n) => {
+        if (Math.abs(x - v.axles[n]) < 1e-5) return;
+        v.motors[n].setAnchor1({ x, y: v.geom.wheelY });
+        v.motors[n].configureMotorVelocity(-(x - v.axles[n]) / dt / v.geom.wheelR, 40);
+        v.axles[n] = x;
+        v.wheels[n].wakeUp();
+      });
       if (throttle) for (const w of v.wheels) w.wakeUp();
       v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));
       const p = v.body.translation();

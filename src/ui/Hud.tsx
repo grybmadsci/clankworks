@@ -334,8 +334,8 @@ function applySettings(s: SettingsData) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* storage unavailable: settings last this session */ }
 }
 
-/** Reload the page into a level: the normal shift or the debug level (see Game.create). */
-function loadLevel(level: 'debug' | null) {
+/** Reload the page into a level: the normal shift, the debug level or the vehicle showroom (see Game.create). */
+function loadLevel(level: 'debug' | 'vehicles' | null) {
   const u = new URL(location.href);
   if (level) u.searchParams.set('level', level); else u.searchParams.delete('level');
   location.href = u.href;
@@ -352,6 +352,7 @@ function MainMenu({ onResume, onSettings }: { onResume: () => void; onSettings: 
         <button onClick={onSettings}>Settings</button>
         <button className="quiet" onClick={() => loadLevel(null)}>Restart shift</button>
         <button className="quiet" onClick={() => loadLevel('debug')}>Load debug level</button>
+        <button className="quiet" onClick={() => loadLevel('vehicles')}>Load vehicle showroom</button>
       </div>
     </div>
   );
@@ -713,6 +714,21 @@ function Bubbles() {
         el.classList.toggle('offscreen', off);
         el.classList.toggle('urgent', c.left < 5);
         el.style.transform = `translate(-50%, -50%) translate(${sx}px, ${sy}px)`;
+      }
+      // The vehicle showroom's tags: each vehicle's build, and each tier's chassis.
+      for (const tg of game.tags) {
+        seen.add(tg.id);
+        let el = els.get(tg.id);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = `bubble tag${tg.text ? '' : ' tier'}${tg.bad ? ' bad' : ''}`;
+          el.innerHTML = `<b>${esc(tg.title)}</b>${tg.text ? `<span>${esc(tg.text)}</span>` : ''}`;
+          host.appendChild(el);
+          els.set(tg.id, el);
+        }
+        const p = toScreen(tg, W, H);
+        // Vehicles' tags centred over them; tiers' ending at the gallery's left wall.
+        el.style.transform = `translate(${tg.text ? '-50%' : '-100%'}, -100%) translate(${p.x}px, ${p.y}px)`;
       }
       // Struts that were dug out, or would be by pending dig orders.
       for (const s of game.struts) {

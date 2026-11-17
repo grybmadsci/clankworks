@@ -133,6 +133,11 @@ export interface VehiclePart {
   deck?: number;
   payload?: number;
   deckSpace?: number;
+  /**
+   * Chassis: how much of the engine's torque it gets up a climb. Measured on a cut ramp: a long
+   * hull rocks between its axles over the bumps, its weight on one wheel at a time.
+   */
+  pull?: number;
   /** Engines: total torque at the wheels (physics units: the wheel motors' combined force cap). */
   torque?: number;
   /** Drills: speed against the light drill, and how hardness slows it (cut time goes as hardness^hardExp). */
@@ -145,8 +150,8 @@ export interface VehiclePart {
 /** Every fitting, by slot and choice. The default design adds up to VEHICLE.cost. */
 export const VEHICLE_PARTS = {
   length: {
-    short: { name: 'Short wheelbase', blurb: 'Two axles. Nimble, cheap, and fits a small bin and a drone bay or a large bin.', cost: { plates: 3 }, mass: 0.8, deckSpace: 2 },
-    long: { name: 'Long wheelbase', blurb: 'Three axles: rides rough ground and gaps more steadily, with deck room for a large bin and a drone bay.', cost: { plates: 5 }, mass: 1.1, deckSpace: 3 },
+    short: { name: 'Short wheelbase', blurb: 'Two axles. Nimble, cheap, and fits a small bin and a drone bay or a large bin.', cost: { plates: 3 }, mass: 0.8, deckSpace: 2, pull: 1 },
+    long: { name: 'Long wheelbase', blurb: 'Three axles, a double one at the rear, with deck room for a large bin and a drone bay. It rocks between its axles on a bumpy climb, so it pulls about 15% less up one.', cost: { plates: 5 }, mass: 1.1, deckSpace: 3, pull: 0.85 },
   },
   frame: {
     light: { name: 'Light duty', blurb: 'Pressed copper rails, rated for 2 t of fittings.', cost: {}, mass: 0, payload: 2 },
@@ -162,7 +167,7 @@ export const VEHICLE_PARTS = {
   },
   engine: {
     light: { name: 'Light engine', blurb: 'A single boiler. Enough torque to climb a cut ramp with a modest load.', cost: { plates: 2 }, mass: 0.5, torque: 1 },
-    heavy: { name: 'Heavy engine', blurb: 'A bigger boiler, twin stacks and a flywheel: twice the torque, for heavy loads up steep ramps.', cost: { plates: 2, ironBars: 2 }, mass: 0.9, torque: 2 },
+    heavy: { name: 'Heavy engine', blurb: 'A bigger boiler, twin stacks and a flywheel: more than twice the torque, for heavy loads up steep ramps.', cost: { plates: 2, ironBars: 2 }, mass: 0.9, torque: 2.2 },
   },
   droneBay: {
     false: { name: 'No bay', blurb: 'Nothing on the roof.', cost: {}, mass: 0, deck: 0 },
@@ -178,10 +183,33 @@ export function designParts(d: VehicleDesign): Record<keyof VehicleDesign, Vehic
   };
 }
 
+/** A vehicle's build in a line, e.g. "Long heavy-duty chassis · large bin · heavy drill · light engine · drone bay". */
+export function designSummary(d: VehicleDesign) {
+  const p = designParts(d);
+  return [`${d.length === 'long' ? 'Long' : 'Short'} ${d.frame}-duty chassis`, p.bin.name, p.drill.name, p.engine.name, ...(d.droneBay ? ['drone bay'] : [])]
+    .map((t, n) => (n ? t.toLowerCase() : t)).join(' · ');
+}
+
+/** Every design there is: each slot's two choices, in VEHICLE_PARTS order, the first slot varying slowest. */
+export function allDesigns(): VehicleDesign[] {
+  const out: VehicleDesign[] = [];
+  for (let n = 0; n < 64; n++) {
+    const bit = (b: number) => ((n >> (5 - b)) & 1) === 1;
+    out.push({
+      length: bit(0) ? 'long' : 'short', frame: bit(1) ? 'heavy' : 'light', bin: bit(2) ? 'large' : 'small',
+      drill: bit(3) ? 'heavy' : 'light', engine: bit(4) ? 'heavy' : 'light', droneBay: bit(5),
+    });
+  }
+  return out;
+}
+
 /**
  * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
- * wheel offsets (left to right) and radius, drill pivot and length, how far back the bucket sits,
- * and the drone bay's deck. The hull is the same whichever way it faces, so the deck stays put.
+ * wheel offsets (left to right, facing right) and radius, drill pivot and length, how far back the
+ * bucket sits, and the drone bay's deck. The hull is the same whichever way it faces, so the deck
+ * stays put. The long chassis has a front axle under the drill and a double axle at the rear: its
+ * middle axle sits just ahead of the rear one, and crosses to the other side when it turns
+ * around (see axleOffsets), so the pair is always at the back.
  */
 export interface VehicleGeom {
   hw: number; hh: number; wheelXs: number[]; wheelY: number; wheelR: number;
@@ -190,9 +218,17 @@ export interface VehicleGeom {
 export function vehicleGeom(d: VehicleDesign): VehicleGeom {
   const long = d.length === 'long', hw = long ? 0.6 : 0.4;
   return {
-    hw, hh: 0.09, wheelXs: long ? [-0.44, 0, 0.44] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14,
+    hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14,
     pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42, bucketX: hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bayX: 0.04, bayY: 0.34,
   };
+}
+
+/**
+ * Where each axle is, for a vehicle part-way between facing right (`side` 1) and left (-1): the
+ * end axles stay put, the middle one (the long chassis's) mirrors across with the drill.
+ */
+export function axleOffsets(g: VehicleGeom, side: number) {
+  return g.wheelXs.map((x, n) => (n === 0 || n === g.wheelXs.length - 1 ? x : x * side));
 }
 
 /** A design's figures, as the design panel shows them and the game drives them. */
@@ -226,7 +262,7 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
   const g = vehicleGeom(d), torque = parts.engine.torque!;
   // The wheels' pull against the weight along the slope.
   const climbAt = (tonnes: number) => {
-    const s = torque / g.wheelR / (tonnes * VEHICLE.massScale * 9.81);
+    const s = (torque * parts.length.pull!) / g.wheelR / (tonnes * VEHICLE.massScale * 9.81);
     return (Math.min(VEHICLE.grip, s >= 1 ? Math.PI / 2 : Math.asin(s)) * 180) / Math.PI;
   };
   const errors: string[] = [];

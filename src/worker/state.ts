@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { CELL, Z_ACTORS } from '../config';
+import { CELL, Z_ACTORS, Z_LANE } from '../config';
 import { TUTORIAL } from '../game/defs';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
+import { allDesigns, designParts, vehicleStats } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -27,6 +28,24 @@ function inspection(game: Game, now: number) {
   });
   if (inspected) game.tutorialNote(`saw:${inspected.kind}`);
   return inspected;
+}
+
+/**
+ * The showroom's tags (level 'vehicles' only): over each vehicle its bin, drill, engine and bay,
+ * flagged when the design couldn't be built; at the left end of each tier, its chassis.
+ */
+function showroomTags(game: Game): HudState['tags'] {
+  const g = game.layout.gallery;
+  if (game.level !== 'vehicles' || !g) return [];
+  const tiers = g.floors.map((y, t) => {
+    const d = allDesigns()[t * g.bays];
+    return { id: `tier${t}`, title: `${d.length} wheelbase · ${d.frame} duty`, text: '', bad: false, ...ndc(g.x0 - 1.4, y + 0.6, Z_LANE) };
+  });
+  return [...tiers, ...game.vehicles.map((v) => {
+    const p = v.body.translation(), parts = designParts(v.design), errors = vehicleStats(v.design, game.bucketSize).errors;
+    const text = [parts.bin.name, parts.drill.name, parts.engine.name, ...(v.design.droneBay ? ['Drone bay'] : [])].join(' · ');
+    return { id: `v${v.id}`, title: v.name, text: errors.length ? `${text} · not buildable: ${/Overloaded/.test(errors[0]) ? 'overloaded' : 'no deck room'}` : text, bad: !!errors.length, ...ndc(p.x, p.y + 1.05, Z_LANE) };
+  })];
 }
 
 /** Everything the HUD shows, as plain data for the page (see HudState). */
@@ -68,6 +87,7 @@ export function hudState(game: Game, now: number): HudState {
     girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },
     inspect: inspection(game, now),
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
+    tags: showroomTags(game),
     struts: game.alerts.strut ? game.struts.filter((s) => s.broken || s.atRisk)
       .map((s) => ({ id: s.id, broken: s.broken, ...ndc((s.i + 0.5) * CELL, ((s.j0 + s.j1 + 1) / 2) * CELL, 0) })) : [],
     unstable: game.alerts.structural ? game.unstable.map((u) => ({ key: u.key, ratio: u.ratio, ...ndc(u.x, u.y, 0) })) : [],

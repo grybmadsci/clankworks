@@ -9,7 +9,7 @@ npm install
 npm run dev        # http://localhost:5287 — needs a WebGPU browser (recent Chrome / Edge)
 npm run smoke      # end-to-end test in Chromium (see Testing)
 npm run smoke:win  # same test from WSL, in Windows Chrome on the real GPU
-npm run debug-level:win  # checks the debug level, the vehicle turning around, and designed vehicles
+npm run debug-level:win  # checks the debug level, the vehicle turning around, designed vehicles and the showroom
 npm run build
 ```
 
@@ -127,11 +127,11 @@ bottom, a title block where you can name it, and the Build lever. The parts (`VE
 
 | Slot | Choices |
 | --- | --- |
-| Chassis | Short (two axles, 3 plates, 2 deck slots) or long (three axles, 5 plates, 3 deck slots) |
+| Chassis | Short (two axles, 3 plates, 2 deck slots) or long (three axles, a double one at the rear, 5 plates, 3 deck slots; it pulls about 15% less up a climb) |
 | Frame | Light duty (rated for 2 t of fittings) or heavy duty (+2 iron bars, rated for 3.5 t, a riveted I-beam under it) |
 | Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, holds 75% more) |
 | Drill | Light (2 plates) or heavy (+3 iron bars: cuts 75% faster, and hardness slows it less) |
-| Engine | Light (2 plates) or heavy (+2 iron bars: twice the torque, twin stacks and a flywheel) |
+| Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, twin stacks and a flywheel) |
 | Drone bay | None, or a landing deck on the roof for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
@@ -140,9 +140,13 @@ need more deck than its chassis has, can't be built. Torque is real: the engine 
 motors' force (the brakes aren't capped), and mass counts, the design's and the rock in its bin,
 so a big bin on a light engine can stall on the ramps it cuts once it's full. The panel shows the
 steepest climb empty and full against the 26° a fully raised drill cuts, and says when it falls
-short. (The mass is shared between hull and wheels in fixed proportions, and the axles are
-locked, so each wheel may take half the torque: on wheels too light for the hull rapier's joints
-go soft, and a third axle's wheel lifted at a ramp's foot would waste its share.) A drone that
+short. (The mass is shared between hull and wheels in fixed proportions: on wheels too light for
+the hull rapier's joints go soft and it stalls whatever the engine. The axles are locked, so the
+torque goes to the wheels held back by the load, not one spinning free on a bump; even so a long
+hull rocks between its axles on a bumpy climb, which the panel's figures allow for.) The long
+chassis has a front axle under the drill and a double axle at the rear: its middle axle sits just
+ahead of the rear one, and when it turns around the middle axle slides across with it (its wheel
+rolling along), so the pair is always at the back. A drone that
 calls a vehicle's bay home charges on it, rides along, and drops what it mines into the bin (ore
 as ore, scrap as junk), which unloads at the depot like the rest; it doesn't fetch pickups. While
 driving, `G` calls the nearest drone to the bay, or sends the one aboard home to a free pad at a
@@ -207,6 +211,13 @@ already deployed and the tutorial skipped, 100 of every resource, and a 16m-wide
 3m tall with its ends rounding over into the roof, braced by seven struts, with a smelter and a vehicle depot already built. *Restart shift* goes
 back to the normal game.
 
+**Vehicle showroom.** *Load vehicle showroom* (or `?level=vehicles`) opens on a gallery cut in
+bedrock right of the base, with one vehicle of each of the 64 designs parked in it for comparing,
+the ones the design panel wouldn't build among them. Each tier is a chassis (short light, short
+heavy, long light, long heavy duty, from the bottom); along it the bin, drill, engine and bay vary,
+the bay fastest. A tag over each gives its number and build, marked when it couldn't be built, and
+their lamps are lit. They can be driven like any other.
+
 Settings (from the main menu) has a master volume slider and switches for each kind of alert:
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid
 actions or hints. They are saved in the browser.
@@ -223,7 +234,7 @@ The toolbar has three sections:
 | Section | Input | Action |
 | --- | --- | --- |
 | Orders | Right-click Select | The default plain cursor: a right-click (without dragging) returns to it from any tool, and gets out of a vehicle |
-| Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level) from anywhere and pauses the game; `Esc` again backs out |
+| Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level, Load vehicle showroom) from anywhere and pauses the game; `Esc` again backs out |
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |

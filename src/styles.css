@@ -561,3 +561,11 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .spec.warn b { color: #ff9a6a; }
 .spec.warn .gauge i:not(.full) { background: linear-gradient(90deg, #a04030, #ff7a5a); }
 .designer-act h4 small { text-transform: none; letter-spacing: 0; }
+
+/* The vehicle showroom's tags: a vehicle's number and build over it, and each tier's chassis */
+.bubble.tag { width: 112px; white-space: normal; border: 1px solid; border-radius: 4px; font-weight: normal; padding: 3px 6px; font-size: 10px; line-height: 1.3; text-align: center; pointer-events: none; background: rgba(18, 40, 70, 0.85); border-color: #6f98c8; color: #d9ecff; }
+.bubble.tag b { display: block; color: #ffd27a; }
+.bubble.tag span { display: block; }
+.bubble.tag.bad { border-color: #a04030; }
+.bubble.tag.bad span { color: #ffb0a0; }
+.bubble.tag.tier { width: auto; white-space: nowrap; font-size: 12px; text-transform: uppercase; letter-spacing: 0.15em; }

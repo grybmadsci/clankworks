@@ -32,8 +32,13 @@ architecture; read its sections only when a task needs them. This file is the ma
   actions are `sim.call(...)` (whitelisted in `run.tsx`) or `sim.set(...)`.
 - **Vehicles are built to a design** (`Vehicle.design`/`geom`/`stats`): read hull size, wheel
   positions, bin size and torque from those, never fixed constants. Torque is the wheel motors'
-  force cap; mass is shared between hull and wheels (`VEHICLE.wheelShare`) because light wheels
-  under a heavy hull make rapier's joints go soft and the vehicle stalls at any torque.
+  force cap, shared among the wheels held back by the load; mass is shared between hull and
+  wheels (`VEHICLE.wheelShare`) because light wheels under a heavy hull make rapier's joints go
+  soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
+  26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
+  chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
+- Levels: `normal`, `debug` and `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
+  bedrock gallery, `layout.gallery`).
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of
@@ -55,7 +60,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (14 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (17 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`). Only HUD/DOM checks use `page.evaluate`. Smoke's

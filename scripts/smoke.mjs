@@ -56,7 +56,8 @@ try {
   console.log('intro', JSON.stringify(intro));
   check(intro.start > 25 && intro.before > 0.5 && intro.after < 0.5 && intro.phase === 'done',
     `base drilled ${intro.start.toFixed(0)}m down its own shaft and deployed`);
-  await page.waitForTimeout(400);
+  // The HUD hears the intro is over with the next frame the worker draws: wait for the toolbar.
+  await page.waitForFunction(() => document.querySelectorAll('.layers button').length > 0, null, { timeout: 5000 }).catch(() => {});
   const groups = await page.evaluate(() => ({
     toolbar: [...document.querySelectorAll('.tool-group h4')].map((h) => h.firstChild.textContent),
     layers: [...document.querySelectorAll('.layers button')].map((b) => b.textContent),

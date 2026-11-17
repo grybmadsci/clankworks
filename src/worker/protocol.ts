@@ -85,6 +85,8 @@ export interface HudState {
   /** What the Info tool is pointing at. */
   inspect: Inspection | null;
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
+  /** The vehicle showroom's tags: each vehicle's build over it, and each tier's chassis at its end. */
+  tags: ({ id: string; title: string; text: string; bad: boolean } & Ndc)[];
   struts: ({ id: number; broken: boolean } & Ndc)[];
   unstable: ({ key: string; ratio: number } & Ndc)[];
 }
