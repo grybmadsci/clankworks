@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource } from '../config';
-import { ALERTS, COST, FACE_STYLES, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
+import { ALERTS, COST, FACE_DISPLAYS, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
@@ -224,13 +224,13 @@ export function Hud() {
 
       {game.face.demo && (
         <aside className="panel face-demo">
-          <h3>Face style <span>C cycles</span></h3>
-          {FACE_STYLES.map((f, n) => (
-            <button key={f.name} className={game.face.style === n + 1 ? 'active' : ''} data-tip={f.blurb} onClick={() => { sim.set({ faceStyle: n + 1 }); force((k) => k + 1); }}>
+          <h3>Face display <span>C cycles</span></h3>
+          {FACE_DISPLAYS.map((f, n) => (
+            <button key={f.name} className={game.face.display === n + 1 ? 'active' : ''} data-tip={f.blurb} onClick={() => { sim.set({ faceDisplay: n + 1 }); force((k) => k + 1); }}>
               <b>{n + 1}</b>{f.name}
             </button>
           ))}
-          <p>{FACE_STYLES[game.face.style - 1].blurb}</p>
+          <p>{FACE_DISPLAYS[game.face.display - 1].blurb}</p>
         </aside>
       )}
 

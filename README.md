@@ -42,20 +42,17 @@ one pad on that deck; more drones need more pads, an outpost's or a vehicle's dr
 furnace, depot, outposts, drones and the vehicle share its look: matte brass, weathered copper
 and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
 
-**Its face.** Beside the pad, the base wears a face on a green phosphor oscilloscope in a brass
-porthole (`src/render/face.tsx`), and talks to you through it: each log line is also said aloud, typed out in a speech bubble over the face
-while its mouth moves, a few lines queued at most. The face takes the line's mood (`Mood` in
-`defs.ts`): cheerful for news, elated for an upgrade, research or the quota, worried at warnings,
-alarmed at cave-ins, puzzled at an order it can't carry out, and it nods off after 40s of
-silence. It talks in kaomoji, text faces for each mood, which blink, glance toward the cursor
-and flap their mouths as it talks. `C` cycles them through six styles (`FACE_STYLES`): ASCII
-(`(^_^)`, a cursor blinking under it), Japanese (full-width, `ヽ(≧▽≦)ノ`), sideways (a Western
-emoticon turned upright, `:-)`), big face (the parts spread across the screen, brackets for
-cheeks), antics (a little looping act per mood: dancing, sweating, putting on sunglasses) and
-teletype (each face typed out at a prompt, the last rubbed out first); the scope's left knob turns
-to the one shown. `?face=1` to `6` picks one, and the **face demo** (`?level=faces`) shows the
-base with both wings out, talking through a line in each mood, with a panel to switch between the
-styles.
+**Its face.** Beside the pad, the base wears a face on a screen (`src/render/face.tsx`), and talks
+to you through it: each log line is also said aloud, typed out in a speech bubble over the face
+while its mouth moves, a few lines queued at most. The face is a kaomoji acting out the line's mood
+(`Mood` in `defs.ts`, `ANTICS` in `face.tsx`): putting on sunglasses when there's nothing much to
+say, waving at news, dancing when elated (an upgrade, research, the quota), sweating more and more
+at warnings, flailing at cave-ins, looking about at an order it can't carry out, and snoring after
+40s of silence. It blinks and glances toward the cursor. `C` cycles the screen it's shown on
+through five displays (`FACE_DISPLAYS`): a round green porthole scope, a widescreen scope, a long
+cyan vacuum-fluorescent tube, an amber dot-matrix marquee with chaser lights, and an amber
+terminal. `?face=1` to `5` picks one, and the **face demo** (`?level=faces`) shows the base with
+both wings out, talking through a line in each mood, with a panel to switch between the displays.
 
 **The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
 unfold from the base's sides (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
@@ -304,7 +301,7 @@ The toolbar has three sections:
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
-| View | `C` | Cycle the base's face through its six styles |
+| View | `C` | Cycle the display the base's face is shown on |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
 | Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |

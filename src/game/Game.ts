@@ -15,7 +15,7 @@ import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
-import { ALERTS, BRUSH, COST, FACE_STYLES, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
+import { ALERTS, BRUSH, COST, FACE_DISPLAYS, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 import { param } from '../params';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
@@ -313,8 +313,8 @@ export class Game {
   private voiceQueue: { text: string; mood: Mood }[] = [];
   /** When the base last said anything: a while after, it nods off. */
   lastSpoke = 0;
-  /** Which style the base's face is drawn in (1 to FACE_STYLES.length; see ?face= and cycleFace). */
-  faceStyle = Math.min(FACE_STYLES.length, Math.max(1, Math.round(Number(param('face')) || 1)));
+  /** Which display the base's face is shown on (1 to FACE_DISPLAYS.length; see ?face= and cycleFace). */
+  faceDisplay = Math.min(FACE_DISPLAYS.length, Math.max(1, Math.round(Number(param('face')) || 1)));
   pendingCollapses: PendingCollapse[] = [];
   unstable: Unstable[] = [];
   /** Incremented whenever entity lists change, so React can re-render the lists. */
@@ -431,7 +431,7 @@ export class Game {
 
   /**
    * The face demo (level 'faces'): the base deployed with both wings out and a full stockpile,
-   * saying a line in each mood in turn, so the face styles (FACE_STYLES, switched in the HUD or
+   * saying a line in each mood in turn, so the face displays (FACE_DISPLAYS, switched in the HUD or
    * with C) can be compared.
    */
   private setUpFaceDemo() {
@@ -920,12 +920,12 @@ export class Game {
     if (!this.voice || this.time >= this.voice.talkUntil + 0.6) this.nextLine();
   }
 
-  /** The C key: draw the base's face in the next style, and have it show off the new look. */
+  /** The C key: show the base's face on the next display, and have it show off the new look. */
   cycleFace() {
-    this.faceStyle = (this.faceStyle % FACE_STYLES.length) + 1;
+    this.faceDisplay = (this.faceDisplay % FACE_DISPLAYS.length) + 1;
     this.voiceQueue = [];
     this.voice = null;
-    this.say(`${FACE_STYLES[this.faceStyle - 1].name}. How do I look?`, 'happy');
+    this.say(`${FACE_DISPLAYS[this.faceDisplay - 1].name}. How do I look?`, 'happy');
   }
 
   private nextLine() {

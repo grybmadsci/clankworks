@@ -146,12 +146,14 @@ export const MATERIAL_KEY = [
  */
 export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
 
-/** The kaomoji styles the base's oscilloscope face can be drawn in (C cycles them; ?face=n picks one). */
-export const FACE_STYLES = [
-  { name: 'ASCII', blurb: 'Plain ASCII kaomoji, (^_^), with a cursor blinking under it.' },
-  { name: 'Japanese', blurb: 'Full-width kaomoji, ヽ(≧▽≦)ノ, with arms and sweat drops where the mood has them.' },
-  { name: 'Sideways', blurb: 'A Western emoticon, :-), turned upright; it tilts its head when puzzled.' },
-  { name: 'Big face', blurb: 'The kaomoji\'s parts spread across the whole screen, brackets for cheeks.' },
-  { name: 'Antics', blurb: 'Each mood a little looping act: dancing, waving, sweating, putting on sunglasses.' },
-  { name: 'Teletype', blurb: 'A prompt where each face is typed out a key at a time, the last one rubbed out first.' },
+/**
+ * The displays the base's face (kaomoji acting out each mood) can be shown on: C cycles them,
+ * ?face=n picks one. All but the first are wider than tall, to fit the longer faces.
+ */
+export const FACE_DISPLAYS = [
+  { name: 'Porthole scope', blurb: 'A round green phosphor oscilloscope behind a riveted brass porthole.' },
+  { name: 'Widescreen scope', blurb: 'A wide green phosphor tube in a long riveted iron box, knobs either side.' },
+  { name: 'Fluorescent tube', blurb: 'A long glass vacuum-fluorescent tube on brass saddles, glowing cyan through its fine grid.' },
+  { name: 'Amber marquee', blurb: 'A strip of amber dot-matrix bulbs in a riveted frame, chaser lights round the rim.' },
+  { name: 'Amber terminal', blurb: 'A wide amber monochrome screen in a bakelite cabinet, with scanlines and a power lamp.' },
 ] as const;

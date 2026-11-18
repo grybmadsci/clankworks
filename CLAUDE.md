@@ -22,7 +22,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
   `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
-  `face.tsx` (the base's oscilloscope face: kaomoji in six styles cycled with C), `stockpile.tsx` (the pallet
+  `face.tsx` (the base's kaomoji face, acting out each mood, on five displays cycled with C), `stockpile.tsx` (the pallet
   racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
   `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
@@ -43,7 +43,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
   bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
-  (the face demo: a line in each mood, a HUD panel to switch `faceStyle`; `?face=n` picks one
+  (the face demo: a line in each mood, a HUD panel to switch `faceDisplay`; `?face=n` picks one
   anywhere).
 - **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`). The furnace (a `Smelter`) and
   its vehicle depot aren't placed: `deployFurnace`/`deployDepot` unfold them from its left and

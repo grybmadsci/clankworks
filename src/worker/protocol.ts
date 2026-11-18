@@ -19,7 +19,7 @@ export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot
   | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research';
 
 /** Game settings the HUD may change directly. */
-export interface GamePatch { designing?: number | null; faceStyle?: number; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
+export interface GamePatch { designing?: number | null; faceDisplay?: number; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
 
 export type ToWorker =
   | { type: 'init'; canvas: OffscreenCanvas; width: number; height: number; dpr: number; search: string }
@@ -92,8 +92,8 @@ export interface HudState {
    * (it types out as the face talks), and the mood.
    */
   voice: null | ({ id: number; text: string; shown: number; mood: Mood } & Ndc);
-  /** Which style the base's face is drawn in, and whether this is the face demo (with its picker). */
-  face: { style: number; demo: boolean };
+  /** Which display the base's face is shown on, and whether this is the face demo (with its picker). */
+  face: { display: number; demo: boolean };
   /** The vehicle showroom's tags: each vehicle's build over it, and each tier's chassis at its end. */
   tags: ({ id: string; title: string; text: string; bad: boolean } & Ndc)[];
   struts: ({ id: number; broken: boolean } & Ndc)[];
