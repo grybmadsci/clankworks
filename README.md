@@ -47,15 +47,15 @@ porthole (`src/render/face.tsx`), and talks to you through it: each log line is 
 while its mouth moves, a few lines queued at most. The face takes the line's mood (`Mood` in
 `defs.ts`): cheerful for news, elated for an upgrade, research or the quota, worried at warnings,
 alarmed at cave-ins, puzzled at an order it can't carry out, and it nods off after 40s of
-silence. Its eyes blink and follow the cursor. `C` cycles the face through six styles
-(`FACE_STYLES`), all drawn from the same expressions: classic (two eyes and brows, a mouth that's
-a waveform ringing with the voice), cyclops (one big eye with a turning iris and a slanting lid),
-Lissajous (eyes traced as Lissajous figures, their ratio set by the mood), kaomoji (a text face
-per mood, with a blinking cursor), radar (a sweeping beam paints the face, which fades behind it)
-and ridgeline (stacked scan lines lifted into ridges where they cross the face); the scope's left
-knob turns to the one shown. `?face=1` to `6` picks one, and the **face demo** (`?level=faces`)
-shows the base with both wings out, talking through a line in each mood, with a panel to switch
-between the styles.
+silence. It talks in kaomoji, text faces for each mood, which blink, glance toward the cursor
+and flap their mouths as it talks. `C` cycles them through six styles (`FACE_STYLES`): ASCII
+(`(^_^)`, a cursor blinking under it), Japanese (full-width, `ヽ(≧▽≦)ノ`), sideways (a Western
+emoticon turned upright, `:-)`), big face (the parts spread across the screen, brackets for
+cheeks), antics (a little looping act per mood: dancing, sweating, putting on sunglasses) and
+teletype (each face typed out at a prompt, the last rubbed out first); the scope's left knob turns
+to the one shown. `?face=1` to `6` picks one, and the **face demo** (`?level=faces`) shows the
+base with both wings out, talking through a line in each mood, with a panel to switch between the
+styles.
 
 **The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
 unfold from the base's sides (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds

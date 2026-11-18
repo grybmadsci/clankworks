@@ -146,12 +146,12 @@ export const MATERIAL_KEY = [
  */
 export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
 
-/** The styles the base's oscilloscope face can be drawn in (C cycles them; ?face=n picks one). */
+/** The kaomoji styles the base's oscilloscope face can be drawn in (C cycles them; ?face=n picks one). */
 export const FACE_STYLES = [
-  { name: 'Classic', blurb: 'Two eyes and brows, and a mouth that\'s a trace ringing with the voice.' },
-  { name: 'Cyclops', blurb: 'One big eye with a turning iris and a lid that droops and slants with its mood.' },
-  { name: 'Lissajous', blurb: 'Eyes traced as Lissajous figures: a calm circle, a figure eight, a skittish knot.' },
-  { name: 'Kaomoji', blurb: 'A text face typed on the screen for each mood, with a cursor blinking under it.' },
-  { name: 'Radar', blurb: 'A sweeping beam paints the face as it passes, and it fades behind it.' },
-  { name: 'Ridgeline', blurb: 'Stacked scan lines lifted into ridges where they cross the face.' },
+  { name: 'ASCII', blurb: 'Plain ASCII kaomoji, (^_^), with a cursor blinking under it.' },
+  { name: 'Japanese', blurb: 'Full-width kaomoji, ヽ(≧▽≦)ノ, with arms and sweat drops where the mood has them.' },
+  { name: 'Sideways', blurb: 'A Western emoticon, :-), turned upright; it tilts its head when puzzled.' },
+  { name: 'Big face', blurb: 'The kaomoji\'s parts spread across the whole screen, brackets for cheeks.' },
+  { name: 'Antics', blurb: 'Each mood a little looping act: dancing, waving, sweating, putting on sunglasses.' },
+  { name: 'Teletype', blurb: 'A prompt where each face is typed out a key at a time, the last one rubbed out first.' },
 ] as const;
