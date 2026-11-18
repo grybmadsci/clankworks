@@ -42,21 +42,27 @@ one pad on that deck; more drones need more pads, an outpost's or a vehicle's dr
 furnace, depot, outposts, drones and the vehicle share its look: matte brass, weathered copper
 and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
 
-**Its face.** Beside the pad, the base wears a face on a screen (`src/render/face.tsx`), and talks
-to you through it: each log line is also said aloud, typed out in a speech bubble over the face
+**Its face.** Beside the pad, the base wears a face on a green phosphor oscilloscope in a brass
+porthole (`src/render/face.tsx`), and talks to you through it: each log line is also said aloud, typed out in a speech bubble over the face
 while its mouth moves, a few lines queued at most. The face takes the line's mood (`Mood` in
 `defs.ts`): cheerful for news, elated for an upgrade, research or the quota, worried at warnings,
 alarmed at cave-ins, puzzled at an order it can't carry out, and it nods off after 40s of
-silence. Its eyes blink and follow the cursor. There are six designs to choose from
-(`FACE_STYLES`): nixie tubes, an oscilloscope, a marquee of bulbs, a flip-dot panel, a parlour
-television and a quantum hologram. `?face=1` to `6` picks one, and the **face demo**
-(`?level=faces`) shows the base with both wings out, talking through a line in each mood, with a
-panel to switch between the designs.
+silence. Its eyes blink and follow the cursor. `C` cycles the face through six styles
+(`FACE_STYLES`), all drawn from the same expressions: classic (two eyes and brows, a mouth that's
+a waveform ringing with the voice), cyclops (one big eye with a turning iris and a slanting lid),
+Lissajous (eyes traced as Lissajous figures, their ratio set by the mood), kaomoji (a text face
+per mood, with a blinking cursor), radar (a sweeping beam paints the face, which fades behind it)
+and ridgeline (stacked scan lines lifted into ridges where they cross the face); the scope's left
+knob turns to the one shown. `?face=1` to `6` picks one, and the **face demo** (`?level=faces`)
+shows the base with both wings out, talking through a line in each mood, with a panel to switch
+between the styles.
 
 **The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
 unfold from the base's sides (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
 on the left and smelts the stockpile. **Depot** (`7`, 6 scrap + 4 plates) unfolds on the right,
-fenced where it meets the base and ramped down to the floor at its far end. Either can be
+fenced where it meets the base and ramped down to the floor at its far end. Every depot is 2m
+wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
+built centred on its deck by that whole length. Either can be
 deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern's two
 struts stand clear of both. Left of the furnace, the **stockpile** is an iron rack on the wall
 with two decks of pallets, one per resource, colour-tagged: heaps of copper, iron and titanium ore
@@ -298,6 +304,7 @@ The toolbar has three sections:
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
+| View | `C` | Cycle the base's face through its six styles |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
 | Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |

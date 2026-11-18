@@ -90,6 +90,7 @@ export function Hud() {
       const wing = WINGS.find((w) => w.key === e.key);
       if (wing) sim.call(wing.call);
       if (e.key === 'b') sim.call('buildBot');
+      if (e.key === 'c') sim.call('cycleFace');
       if (e.key === 'v') sim.call('openDesigner');
       if (game.driving && e.key === 'g') sim.call('callDrone');
       if (game.driving && e.key === 'e') sim.call('dumpBucket');
@@ -178,7 +179,7 @@ export function Hud() {
               })}
             </div>
           )}
-          <p className="help">Left-click: use tool · Right-click: plain cursor · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it</p>
+          <p className="help">Left-click: use tool · Right-click: plain cursor · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it · C: the base's face</p>
         </aside>
       )}
 
@@ -223,7 +224,7 @@ export function Hud() {
 
       {game.face.demo && (
         <aside className="panel face-demo">
-          <h3>Face design</h3>
+          <h3>Face style <span>C cycles</span></h3>
           {FACE_STYLES.map((f, n) => (
             <button key={f.name} className={game.face.style === n + 1 ? 'active' : ''} data-tip={f.blurb} onClick={() => { sim.set({ faceStyle: n + 1 }); force((k) => k + 1); }}>
               <b>{n + 1}</b>{f.name}

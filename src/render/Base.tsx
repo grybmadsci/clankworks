@@ -193,7 +193,7 @@ export function Base({ game }: { game: Game }) {
       <group ref={ref.stock} position={[WINGS.stockpile, 0, 0]}><Stockpile game={game} x={0} /></group>
       <group ref={ref.lamps}>
         <Lantern x={WINGS.stockpile} z={Z_ACTORS + 0.1} h={1.25} power={() => stage(1.4, 2.2)} />
-        <Lantern x={3.35} z={Z_ACTORS + 0.1} h={1.3} power={() => stage(1.4, 2.2)} />
+        <Lantern x={3.8} z={Z_ACTORS + 0.1} h={1.45} power={() => stage(1.4, 2.2)} />
       </group>
       <PoolLight position={[0, 1.6, 0.8 - BAY_Z]} intensity={2} distance={6} color="#ffcf99" />
     </group>

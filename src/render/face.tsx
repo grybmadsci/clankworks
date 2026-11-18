@@ -5,15 +5,16 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { FACE } from '../game/base';
 import type { Mood } from '../game/defs';
 import type { Game } from '../game/Game';
-import { ELECTRO, Finial } from './electro';
+import { ELECTRO } from './electro';
 import { rustMaterial } from './materials';
 import { view } from './Scene';
 
 /**
- * The base's face: a screen on its landing deck, left of the pad, through which it talks to the
- * player. Every design (FACE_STYLES) draws the same rig: eyes that blink, follow the cursor and
- * squeeze shut when it's pleased; brows; a mouth that moves while it says a line (see Game.voice);
- * all eased toward the mood of what it's saying. Origin on the deck under the screen's centre.
+ * The base's face: a green phosphor oscilloscope on its landing deck, left of the pad, through
+ * which it talks to the player. Every face style (FACE_STYLES, cycled with C) draws the same rig:
+ * eyes that blink, follow the cursor and squeeze shut when it's pleased; brows; a mouth that moves
+ * while it says a line (see Game.voice); all eased toward the mood of what it's saying. Origin on
+ * the deck under the screen's centre.
  */
 
 // ------------------------------------------------------------------ the rig
@@ -34,9 +35,11 @@ interface Rig {
   talk: number;
   blink: number;
   t: number;
+  /** The mood it's easing toward, for the styles that draw each mood its own way. */
+  mood: Mood;
 }
 
-type Target = Omit<Rig, 'lookX' | 'lookY' | 'talk' | 'blink' | 't'>;
+type Target = Omit<Rig, 'lookX' | 'lookY' | 'talk' | 'blink' | 't' | 'mood'>;
 const BASE: Target = { open: 1, arc: 0, pupil: 1, browUp: 0, browTilt: 0, browAsym: 0, curve: 0.15, gape: 0, wobble: 0, shake: 0, bounce: 0, sleep: 0 };
 const MOODS: Record<Mood, Target> = {
   neutral: BASE,
@@ -58,7 +61,7 @@ function moodOf(game: Game): { mood: Mood; talking: boolean } {
 
 /** The rig, eased toward the base's mood every frame. */
 function useRig(game: Game) {
-  const rig = useRef<Rig>({ ...BASE, lookX: 0, lookY: 0, talk: 0, blink: 1, t: 0 }).current;
+  const rig = useRef<Rig>({ ...BASE, lookX: 0, lookY: 0, talk: 0, blink: 1, t: 0, mood: 'neutral' }).current;
   const blink = useRef({ next: 2, at: -1 }).current;
   const world = useMemo(() => new THREE.Vector3(), []);
   const ref = useRef<THREE.Group>(null!);
@@ -66,6 +69,7 @@ function useRig(game: Game) {
     const t = clock.elapsedTime;
     rig.t = t;
     const { mood, talking } = moodOf(game);
+    rig.mood = mood;
     const target = MOODS[mood], k = Math.min(1, dt * 7);
     for (const key of Object.keys(target) as (keyof Target)[]) rig[key] += (target[key] - rig[key]) * k;
     // Syllables: a quick flap, swelling and fading over each word or so.
@@ -199,25 +203,157 @@ function drawZs(g: Ctx, rig: Rig, x: number, y: number, size: number, lw: number
   g.globalAlpha = 1;
 }
 
-/** The whole face in outline, as the scope and the projection draw it. */
-function drawLineFace(g: Ctx, rig: Rig, lw: number, scale = 1) {
-  drawEye(g, rig, -1, -0.5 * scale, 0.18 * scale, 0.2 * scale, { lw });
-  drawEye(g, rig, 1, 0.5 * scale, 0.18 * scale, 0.2 * scale, { lw });
-  drawMouth(g, rig, -0.42 * scale, 0.36 * scale, { lw });
-  drawZs(g, rig, 0.62 * scale, 0.45 * scale, 0.12 * scale, lw * 0.8);
+// ------------------------------------------------------------------ the face styles
+
+const PHOSPHOR = '#d8ffd8';
+
+/** A canvas the size of the screen's, for styles that draw the face off-screen first. */
+function scratch(size: number) {
+  const c = new OffscreenCanvas(size, size);
+  return { c, g: c.getContext('2d', { willReadFrequently: true })! };
 }
 
-// ------------------------------------------------------------------ shared housing parts
+/** Classic: two eyes with brows, and a mouth that's a trace ringing with the voice. */
+function drawClassic(g: Ctx, rig: Rig, size: number) {
+  faceSpace(g, size, size, rig, 0.9);
+  drawEye(g, rig, -1, -0.38, 0.22, 0.17, { lw: 0.045 });
+  drawEye(g, rig, 1, 0.38, 0.22, 0.17, { lw: 0.045 });
+  drawMouth(g, rig, -0.36, 0.5, { lw: 0.045, wave: true });
+  drawZs(g, rig, 0.5, 0.5, 0.1, 0.035);
+}
+
+/**
+ * Cyclops: one big eye, its iris in two rings round the pupil, an upper lid that droops when it's
+ * sleepy and slants when it's worried or cross, a brow over it, and a small trace of a mouth.
+ */
+function drawCyclops(g: Ctx, rig: Rig, size: number) {
+  faceSpace(g, size, size, rig, 0.9);
+  const open = eyeOpen(rig), r = 0.42, cy = 0.12;
+  g.lineWidth = 0.04; g.lineCap = 'round';
+  g.beginPath(); g.ellipse(0, cy, r, r * 0.8, 0, 0, Math.PI * 2); g.stroke();
+  g.save();
+  // The lid: everything above a line, which tilts with the brow, is shut.
+  const lid = cy + r * 0.8 * (2 * Math.min(1, open) - 1), tilt = -rig.browTilt * 0.12 + rig.browAsym * 0.1;
+  g.beginPath(); g.moveTo(-r, lid - tilt); g.lineTo(r, lid + tilt); g.lineTo(r, -1); g.lineTo(-r, -1); g.closePath(); g.clip();
+  if (rig.arc > 0.55 && open > 0.3) {
+    g.beginPath(); g.arc(0, cy - 0.12, r * 0.7, Math.PI * 0.2, Math.PI * 0.8); g.stroke();
+  } else {
+    const px = rig.lookX * r * 0.4, py = cy + rig.lookY * r * 0.3, ir = r * 0.42 * (0.8 + rig.pupil * 0.2);
+    g.beginPath(); g.arc(px, py, ir, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(px, py, ir * 0.7, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(px, py, ir * 0.35 * rig.pupil, 0, Math.PI * 2); g.fill();
+    // Iris spokes, turning slowly.
+    for (let k = 0; k < 8; k++) {
+      const a = rig.t * 0.4 + (k * Math.PI) / 4;
+      g.beginPath(); g.moveTo(px + Math.cos(a) * ir * 0.72, py + Math.sin(a) * ir * 0.72); g.lineTo(px + Math.cos(a) * ir * 0.96, py + Math.sin(a) * ir * 0.96); g.stroke();
+    }
+  }
+  g.restore();
+  g.beginPath(); g.moveTo(-r, lid - tilt); g.lineTo(r, lid + tilt); g.stroke();
+  const by = cy + r * 0.8 + 0.12 + rig.browUp * 0.06;
+  g.beginPath(); g.moveTo(-r * 0.8, by + rig.browTilt * 0.08 - rig.browAsym * 0.05); g.quadraticCurveTo(0, by + 0.08, r * 0.8, by + rig.browTilt * 0.08 + rig.browAsym * 0.1); g.stroke();
+  drawMouth(g, rig, -0.62, 0.3, { lw: 0.04, wave: true });
+  drawZs(g, rig, 0.55, 0.55, 0.1, 0.035);
+}
+
+/**
+ * Lissajous: each eye is a Lissajous figure traced by the beam, its frequency ratio set by the
+ * mood (a calm circle, a skittish knot when alarmed), squashed as it blinks; the mouth a trace.
+ */
+const RATIOS: Record<Mood, [number, number]> = { neutral: [1, 1], happy: [1, 2], elated: [3, 2], puzzled: [1, 3], worried: [2, 3], alarmed: [5, 4], sleepy: [1, 1] };
+function drawLissajous(g: Ctx, rig: Rig, size: number) {
+  faceSpace(g, size, size, rig, 0.9);
+  const [a, b] = RATIOS[rig.mood], open = eyeOpen(rig), spin = rig.t * (rig.mood === 'alarmed' ? 3 : 1.1);
+  g.lineWidth = 0.035;
+  [-1, 1].forEach((side) => {
+    const cx = side * 0.38 + rig.lookX * 0.06, cy = 0.22 + rig.lookY * 0.05, rx = 0.17, ry = 0.17 * Math.min(1.2, open);
+    g.beginPath();
+    for (let k = 0; k <= 120; k++) {
+      const u = (k / 120) * Math.PI * 2, x = cx + Math.sin(a * u + spin * side) * rx, y = cy + Math.sin(b * u) * ry;
+      if (k) g.lineTo(x, y); else g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+  drawMouth(g, rig, -0.36, 0.5, { lw: 0.04, wave: true });
+  drawZs(g, rig, 0.5, 0.5, 0.1, 0.035);
+}
+
+/** Kaomoji: a text face for each mood (bracket, eye, mouth, eye, bracket), its mouth flapping as it talks. */
+const KAOMOJI: Record<Mood, [string, string, string, string, string]> = {
+  neutral: ['(', '•', '_', '•', ')'], happy: ['(', '^', '_', '^', ')'], elated: ['\\(', '^', 'o', '^', ')/'], puzzled: ['(', 'o', '.', 'O', ')?'],
+  worried: ['(', ';', '_', ';', ')'], alarmed: ['(', 'O', 'o', 'O', ')!'], sleepy: ['(', '-', '_', '-', ')z'],
+};
+function drawKaomoji(g: Ctx, rig: Rig, size: number) {
+  const [l, eyeL, mouth, eyeR, r] = KAOMOJI[rig.mood];
+  const shut = rig.blink < 0.5 && rig.mood !== 'sleepy';
+  const said = rig.talk > 0.35 ? (mouth === 'o' ? 'O' : 'o') : mouth;
+  const text = `${l}${shut ? '-' : eyeL}${said}${shut ? '-' : eyeR}${r}`;
+  const jx = rig.shake * (Math.random() - 0.5) * 8, jy = rig.bounce * Math.abs(Math.sin(rig.t * 7)) * -8;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.font = `bold ${Math.round(size * 0.2)}px "Courier New", monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, size / 2 + jx + rig.lookX * size * 0.04, size / 2 + jy - rig.lookY * size * 0.03);
+  // A blinking cursor under it, like a terminal waiting.
+  if (Math.floor(rig.t * 2) % 2) g.fillRect(size * 0.44, size * 0.66, size * 0.12, size * 0.025);
+}
+
+/** Radar: a beam sweeping round the screen paints the face as it passes, which then fades. */
+function drawRadar(g: Ctx, rig: Rig, size: number, off: ReturnType<typeof scratch>) {
+  off.g.setTransform(1, 0, 0, 1, 0, 0);
+  off.g.clearRect(0, 0, size, size);
+  off.g.strokeStyle = PHOSPHOR; off.g.fillStyle = PHOSPHOR;
+  drawClassic(off.g, rig, size);
+  const a = rig.t * (2.4 + rig.talk * 2 + rig.shake * 3), c = size / 2;
+  // Paint the wedge the beam just swept, then the beam itself.
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.save();
+  g.beginPath(); g.moveTo(c, c); g.arc(c, c, c, a - 0.7, a); g.closePath(); g.clip();
+  g.drawImage(off.c, 0, 0);
+  g.restore();
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(a) * c, c + Math.sin(a) * c); g.stroke();
+  for (const r of [0.33, 0.66]) { g.globalAlpha = 0.25; g.beginPath(); g.arc(c, c, c * r, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
+}
+
+/**
+ * Ridgeline: the beam scans line after line across the screen, each lifted into a ridge where it
+ * crosses the face, like a stack of pulses; the lines shimmer as it talks.
+ */
+function drawRidges(g: Ctx, rig: Rig, size: number, off: ReturnType<typeof scratch>) {
+  const n = 48;
+  off.g.setTransform(1, 0, 0, 1, 0, 0);
+  off.g.clearRect(0, 0, n, n);
+  off.g.strokeStyle = '#fff'; off.g.fillStyle = '#fff';
+  faceSpace(off.g, n, n, rig, 0.85);
+  drawEye(off.g, rig, -1, -0.38, 0.22, 0.2, { lw: 0.12, pupil: false });
+  drawEye(off.g, rig, 1, 0.38, 0.22, 0.2, { lw: 0.12, pupil: false });
+  drawMouth(off.g, rig, -0.38, 0.5, { lw: 0.12 });
+  const px = off.g.getImageData(0, 0, n, n).data;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.lineWidth = 1.6;
+  const rows = 22, step = size / (rows + 2);
+  for (let row = 0; row < rows; row++) {
+    const y0 = step * (row + 2), j = Math.min(n - 1, Math.floor(((row + 0.5) / rows) * n));
+    const pts: [number, number][] = [];
+    for (let k = 0; k <= 64; k++) {
+      const x = (k / 64) * size, i = Math.min(n - 1, Math.floor((k / 64) * n));
+      const lift = (px[(j * n + i) * 4 + 3] / 255) * step * 2.2;
+      pts.push([x, y0 - lift - Math.sin(k * 0.9 + rig.t * 25 + row) * rig.talk * step * 0.4 - Math.sin(k * 0.3 + row) * 0.6]);
+    }
+    const trace = () => { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    // Each line hides the ones behind it, as a ridge would: blank the screen under it, then draw it.
+    g.save(); g.shadowBlur = 0; g.fillStyle = '#020a04'; trace(); g.lineTo(size, size); g.lineTo(0, size); g.closePath(); g.fill(); g.restore();
+    trace(); g.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ the scope
 
 const std = (color: string, metalness: number, roughness: number) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
 const M = {
-  bakelite: std('#1a1210', 0.15, 0.5),
   iron: rustMaterial('#2c2724', 0.4),
   dark: std('#0b0c0e', 0.3, 0.7),
-  wood: std('#6b3f1f', 0.05, 0.55),
-  woodDark: std('#3d2412', 0.05, 0.7),
   brass: ELECTRO.brass,
-  chrome: ELECTRO.chrome,
   glass: ELECTRO.glass,
 };
 
@@ -245,106 +381,44 @@ function Corners({ w, h, z, y }: { w: number; h: number; z: number; y: number })
   );
 }
 
-// ------------------------------------------------------------------ 1. nixie noggin
-
-const NIXIE_GLOW = new THREE.Color(2.8, 0.75, 0.2);
-const nixieMaterial = (map: THREE.Texture) => new THREE.MeshBasicMaterial({ map, color: NIXIE_GLOW, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-
-/** Wire-stroke glow on a nixie canvas, with the unlit cathodes stacked faintly behind. */
-function nixieStyle(g: Ctx, w: number, h: number, ghost: (g: Ctx) => void) {
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, w, h);
-  g.shadowBlur = 0;
-  g.strokeStyle = 'rgba(120,70,50,0.1)';
-  ghost(g);
-  g.shadowColor = 'rgba(255,80,30,0.9)'; g.shadowBlur = 7;
-  g.strokeStyle = '#fff2e0';
-}
-
 /**
- * A bakelite head with three big nixie tubes behind its glass: an eye in each tall one, and the
- * mouth in a long one lying across beneath them, all in glowing orange wire.
+ * The base's face: a round green phosphor scope in a riveted iron box behind a brass porthole,
+ * with a graticule and trails as the trace fades, drawing the face in the style `game.faceStyle`
+ * picks. Two knobs under it; the left one turns to the style shown.
  */
-function NixieFace({ rig }: { rig: Rig }) {
-  const eyes = [useCanvas(96, 128), useCanvas(96, 128)], mouth = useCanvas(192, 64);
-  const mats = useMemo(() => ({ eyes: eyes.map((c) => nixieMaterial(c.tex)), mouth: nixieMaterial(mouth.tex), mesh: new THREE.MeshBasicMaterial({ color: '#3a2a1a', transparent: true, opacity: 0.45, wireframe: true }) }), []);
-  useFrame(() => {
-    eyes.forEach((c, n) => {
-      nixieStyle(c.g, c.w, c.h, (g) => {
-        g.lineWidth = 1.2;
-        for (let k = 0; k < 3; k++) { g.beginPath(); g.ellipse(c.w / 2, c.h * 0.58, 18 + k * 7, 26 + k * 6, 0, 0, Math.PI * 2); g.stroke(); }
-      });
-      faceSpace(c.g, c.w, c.h, rig, 0.95);
-      drawEye(c.g, rig, n ? 1 : -1, 0, -0.15, 0.42, { lw: 0.07 });
-      if (n === 1) drawZs(c.g, rig, 0.35, 0.3, 0.16, 0.05);
-      c.tex.needsUpdate = true;
-    });
-    nixieStyle(mouth.g, mouth.w, mouth.h, (g) => {
-      g.lineWidth = 1.2;
-      for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(30, 20 + k * 12); g.quadraticCurveTo(96, 44 - k * 12, 162, 20 + k * 12); g.stroke(); }
-    });
-    faceSpace(mouth.g, mouth.w, mouth.h, rig, 0.95);
-    drawMouth(mouth.g, { ...rig, curve: rig.curve * 0.8 }, 0.25, 1.9, { lw: 0.09 });
-    mouth.tex.needsUpdate = true;
-  });
-  const box = useMemo(() => new RoundedBoxGeometry(0.56, 0.42, 0.1, 3, 0.03), []);
-  return (
-    <>
-      {/* The head: a bakelite case open at the front, the tubes standing in it before a dark back */}
-      <mesh geometry={box} position={[0, 0.22, -0.04]} material={M.bakelite} />
-      <mesh position={[0, 0.22, 0.012]} material={M.dark}><boxGeometry args={[0.48, 0.34, 0.004]} /></mesh>
-      {/* Brass bezel round the opening, feet */}
-      {[0.4, 0.04].map((y) => <mesh key={y} position={[0, y, 0.016]} material={M.brass}><boxGeometry args={[0.52, 0.018, 0.016]} /></mesh>)}
-      {[-0.252, 0.252].map((x) => <mesh key={x} position={[x, 0.22, 0.016]} material={M.brass}><boxGeometry args={[0.018, 0.37, 0.016]} /></mesh>)}
-      {[-0.22, 0.22].map((x) => <mesh key={x} position={[x, 0.008, -0.04]} material={M.brass}><boxGeometry args={[0.07, 0.016, 0.1]} /></mesh>)}
-      {/* The eye tubes standing up, the mouth tube lying across */}
-      {[-0.11, 0.11].map((x, n) => (
-        <group key={x} position={[x, 0.27, 0.075]}>
-          <mesh material={M.glass}><capsuleGeometry args={[0.06, 0.1, 4, 16]} /></mesh>
-          <mesh position={[0, 0, -0.01]} material={mats.mesh}><planeGeometry args={[0.09, 0.14, 4, 6]} /></mesh>
-          <mesh position={[0, 0, 0.004]} material={mats.eyes[n]}><planeGeometry args={[0.105, 0.14]} /></mesh>
-          <mesh position={[0, -0.12, 0]} material={M.dark}><cylinderGeometry args={[0.055, 0.06, 0.03, 14]} /></mesh>
-        </group>
-      ))}
-      <group position={[0, 0.1, 0.075]}>
-        <mesh rotation={[0, 0, Math.PI / 2]} material={M.glass}><capsuleGeometry args={[0.04, 0.24, 4, 16]} /></mesh>
-        <mesh position={[0, 0, 0.004]} material={mats.mouth}><planeGeometry args={[0.27, 0.09]} /></mesh>
-      </group>
-      {[-1, 1].map((s) => <Finial key={s} height={0.07} position={[s * 0.24, 0.43, -0.04]} />)}
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ 2. oscilloscope
-
-/**
- * A round green phosphor scope in a riveted iron box behind a brass porthole, with a graticule,
- * trails as the trace fades, and a mouth that's a live waveform. Two knobs under it.
- */
-function ScopeFace({ rig }: { rig: Rig }) {
-  const c = useCanvas(256, 256);
+export function FaceScreen({ game, y, z }: { game: Game; y: number; z: number }) {
+  const { rig, ref } = useRig(game);
+  const size = 256, c = useCanvas(size, size);
+  const off = useMemo(() => scratch(size), []);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: c.tex, color: new THREE.Color(0.7, 1.6, 0.8) }), [c]);
-  useFrame(() => {
-    const g = c.g;
+  const knob = useRef<THREE.Group>(null!);
+  const last = useRef(game.faceStyle);
+  useFrame((_, dt) => {
+    const g = c.g, style = game.faceStyle;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.shadowBlur = 0;
-    // Phosphor persistence: fade the last frame rather than clear it.
-    g.fillStyle = 'rgba(2,10,4,0.35)';
-    g.fillRect(0, 0, 256, 256);
+    // Phosphor persistence: fade the last frame rather than clear it (the radar's paint lasts
+    // longer), and wipe it at once when the style changes.
+    if (style !== last.current) { last.current = style; g.fillStyle = '#020a04'; g.fillRect(0, 0, size, size); }
+    g.fillStyle = `rgba(2,10,4,${style === 5 ? 0.06 : style === 6 ? 0.6 : 0.35})`;
+    g.fillRect(0, 0, size, size);
     g.strokeStyle = 'rgba(60,140,80,0.35)'; g.lineWidth = 1;
-    for (let k = 1; k < 8; k++) { g.beginPath(); g.moveTo(k * 32, 0); g.lineTo(k * 32, 256); g.moveTo(0, k * 32); g.lineTo(256, k * 32); g.stroke(); }
-    faceSpace(g, 256, 256, rig, 0.9);
+    for (let k = 1; k < 8; k++) { g.beginPath(); g.moveTo(k * 32, 0); g.lineTo(k * 32, size); g.moveTo(0, k * 32); g.lineTo(size, k * 32); g.stroke(); }
     g.shadowColor = 'rgba(120,255,140,0.9)'; g.shadowBlur = 10;
-    g.strokeStyle = '#d8ffd8'; g.fillStyle = '#d8ffd8';
-    drawEye(g, rig, -1, -0.38, 0.22, 0.17, { lw: 0.045 });
-    drawEye(g, rig, 1, 0.38, 0.22, 0.17, { lw: 0.045 });
-    drawMouth(g, rig, -0.36, 0.5, { lw: 0.045, wave: true });
-    drawZs(g, rig, 0.5, 0.5, 0.1, 0.035);
+    g.strokeStyle = PHOSPHOR; g.fillStyle = PHOSPHOR;
+    if (style === 2) drawCyclops(g, rig, size);
+    else if (style === 3) drawLissajous(g, rig, size);
+    else if (style === 4) drawKaomoji(g, rig, size);
+    else if (style === 5) drawRadar(g, rig, size, off);
+    else if (style === 6) drawRidges(g, rig, size, off);
+    else drawClassic(g, rig, size);
     c.tex.needsUpdate = true;
+    const turn = 1.2 - (style - 1) * 0.5;
+    knob.current.rotation.z += (turn - knob.current.rotation.z) * Math.min(1, dt * 10);
   });
   const box = useMemo(() => new RoundedBoxGeometry(0.46, 0.46, 0.15, 3, 0.03), []);
   return (
-    <>
+    <group ref={ref} position={[FACE.x, y, z]} scale={FACE.scale}>
       <mesh geometry={box} position={[0, 0.24, 0]} material={M.iron} />
       <group position={[0, 0.27, 0.076]}>
         <mesh material={M.dark}><circleGeometry args={[0.165, 32]} /></mesh>
@@ -353,331 +427,10 @@ function ScopeFace({ rig }: { rig: Rig }) {
         <mesh material={M.brass}><torusGeometry args={[0.172, 0.018, 8, 40]} /></mesh>
         {Array.from({ length: 10 }, (_, n) => <mesh key={n} position={[Math.cos(n * 0.628) * 0.172, Math.sin(n * 0.628) * 0.172, 0.016]} material={M.brass}><sphereGeometry args={[0.007, 6, 4]} /></mesh>)}
       </group>
-      <Knob position={[-0.12, 0.06, 0.08]} turn={0.6} />
+      <group ref={knob} position={[-0.12, 0.06, 0.08]}><Knob position={[0, 0, 0]} /></group>
       <Knob position={[0.12, 0.06, 0.08]} turn={-1.1} />
       <mesh position={[0, 0.06, 0.077]} material={M.brass}><boxGeometry args={[0.1, 0.022, 0.004]} /></mesh>
       <Corners w={0.46} h={0.46} z={0.077} y={0.24} />
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ 3 and 4: dot screens
-
-/**
- * The face drawn small enough for a dot screen, `cols` × `rows`: which dots are lit. Bold
- * shapes, since each feature is only a few dots: eyes as filled blobs that shift as they look,
- * brows only when they say something, a one-dot-thick mouth.
- */
-function rasterFace(cols: number, rows: number) {
-  const canvas = new OffscreenCanvas(cols, rows), g = canvas.getContext('2d', { willReadFrequently: true })!;
-  const out = new Uint8Array(cols * rows);
-  return (rig: Rig) => {
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, cols, rows);
-    faceSpace(g, cols, rows, rig, 0.95);
-    g.strokeStyle = '#fff'; g.fillStyle = '#fff';
-    const open = eyeOpen(rig), u = 2 / rows;
-    [-1, 1].forEach((side) => {
-      const cx = side * 0.42 + rig.lookX * 0.12, cy = 0.2 + rig.lookY * 0.1;
-      if (rig.arc > 0.55 && open > 0.3) {
-        g.lineWidth = u * 1.1;
-        g.beginPath(); g.moveTo(cx - 0.2, cy - 0.05); g.lineTo(cx, cy + 0.15); g.lineTo(cx + 0.2, cy - 0.05); g.stroke();
-      } else if (open < 0.3) {
-        g.fillRect(cx - 0.2, cy - u / 2, 0.4, u);
-      } else {
-        g.beginPath(); g.ellipse(cx, cy, 0.19 + rig.pupil * 0.04, 0.27 * open, 0, 0, Math.PI * 2); g.fill();
-      }
-      if (Math.abs(rig.browTilt) > 0.3 || rig.browAsym > 0.3 || rig.browUp > 0.5) {
-        g.lineWidth = u;
-        const by = 0.55 + rig.browUp * 0.06 + rig.browAsym * side * 0.1;
-        g.beginPath(); g.moveTo(side * 0.62, by); g.lineTo(side * 0.24, by - rig.browTilt * 0.12); g.stroke();
-      }
-    });
-    drawMouth(g, { ...rig, wobble: rig.wobble * 0.5 }, -0.45, 0.42, { lw: u, fill: '#fff' });
-    if (rig.sleep > 0.5) {
-      const f = (rig.t * 0.5) % 1;
-      g.lineWidth = u * 0.9;
-      g.beginPath(); g.moveTo(0.7, 0.5 + f * 0.4); g.lineTo(0.85, 0.5 + f * 0.4); g.lineTo(0.7, 0.35 + f * 0.4); g.lineTo(0.85, 0.35 + f * 0.4); g.stroke();
-    }
-    const px = g.getImageData(0, 0, cols, rows).data;
-    for (let k = 0; k < out.length; k++) out[k] = px[k * 4 + 3] > 110 ? 1 : 0;
-    return out;
-  };
-}
-
-const MQ = { cols: 15, rows: 10, pitch: 0.03, rim: 24 };
-const BULB_ON = new THREE.Color(3, 1.45, 0.35), BULB_OFF = new THREE.Color(0.09, 0.05, 0.03);
-
-/**
- * A theatre marquee: a grid of little amber bulbs in a riveted frame, lit to draw the face (each
- * fades up and down like a filament), with chaser bulbs running round the rim.
- */
-function MarqueeFace({ rig }: { rig: Rig }) {
-  const draw = useMemo(() => rasterFace(MQ.cols, MQ.rows), []);
-  const { grid, rim, level } = useMemo(() => {
-    const bulb = new THREE.SphereGeometry(0.0115, 8, 6), mat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-    const grid = new THREE.InstancedMesh(bulb, mat, MQ.cols * MQ.rows), m = new THREE.Matrix4();
-    for (let k = 0; k < MQ.cols * MQ.rows; k++) {
-      grid.setMatrixAt(k, m.makeTranslation(((k % MQ.cols) - (MQ.cols - 1) / 2) * MQ.pitch, ((MQ.rows - 1) / 2 - Math.floor(k / MQ.cols)) * MQ.pitch, 0));
-      grid.setColorAt(k, BULB_OFF);
-    }
-    const rim = new THREE.InstancedMesh(bulb, mat, MQ.rim);
-    const hw = (MQ.cols + 1) / 2 * MQ.pitch + 0.012, hh = (MQ.rows + 1) / 2 * MQ.pitch + 0.012, per = 2 * (hw + hh);
-    for (let k = 0; k < MQ.rim; k++) {
-      let d = (k / MQ.rim) * 2 * per, x = 0, y = 0;
-      if (d < 2 * hw) { x = -hw + d; y = hh; } else if ((d -= 2 * hw) < 2 * hh) { x = hw; y = hh - d; } else if ((d -= 2 * hh) < 2 * hw) { x = hw - d; y = -hh; } else { d -= 2 * hw; x = -hw; y = -hh + d; }
-      rim.setMatrixAt(k, m.makeTranslation(x, y, 0));
-      rim.setColorAt(k, BULB_OFF);
-    }
-    return { grid, rim, level: new Float32Array(MQ.cols * MQ.rows) };
-  }, []);
-  const c = useMemo(() => new THREE.Color(), []);
-  useFrame((_, dt) => {
-    const on = draw(rig);
-    for (let k = 0; k < on.length; k++) {
-      // Filaments warm up quickly and cool a little slower.
-      level[k] += ((on[k] ? 1 : 0) - level[k]) * Math.min(1, dt * (on[k] ? 22 : 12));
-      grid.setColorAt(k, c.copy(BULB_OFF).lerp(BULB_ON, level[k]));
-    }
-    grid.instanceColor!.needsUpdate = true;
-    const step = Math.floor(rig.t * (8 + rig.talk * 10 + rig.shake * 12));
-    for (let k = 0; k < MQ.rim; k++) rim.setColorAt(k, c.copy((k + step) % 3 === 0 ? BULB_ON : BULB_OFF).multiplyScalar((k + step) % 3 === 0 ? 0.8 : 1));
-    rim.instanceColor!.needsUpdate = true;
-  });
-  const w = (MQ.cols + 2.4) * MQ.pitch, h = (MQ.rows + 2.4) * MQ.pitch;
-  return (
-    <>
-      <group position={[0, 0.06 + h / 2, 0]}>
-        <mesh position={[0, 0, -0.04]} material={M.iron}><boxGeometry args={[w + 0.04, h + 0.04, 0.1]} /></mesh>
-        <mesh position={[0, 0, 0.012]} material={M.dark}><boxGeometry args={[w - 0.02, h - 0.02, 0.004]} /></mesh>
-        <group position={[0, 0, 0.026]}>
-          <primitive object={grid} />
-          <primitive object={rim} />
-        </group>
-        <Corners w={w + 0.04} h={h + 0.04} z={0.014} y={0} />
-      </group>
-      {/* Two iron legs onto the deck, and a little marquee sign-board on top */}
-      {[-0.18, 0.18].map((x) => <mesh key={x} position={[x, 0.03, -0.04]} material={M.iron}><boxGeometry args={[0.04, 0.06, 0.08]} /></mesh>)}
-      <group position={[0, 0.06 + h + 0.045, -0.02]}>
-        <mesh material={M.brass}><boxGeometry args={[0.2, 0.05, 0.03]} /></mesh>
-        <mesh position={[0, 0, 0.016]} material={M.dark}><boxGeometry args={[0.18, 0.034, 0.002]} /></mesh>
-      </group>
-    </>
-  );
-}
-
-const FD = { cols: 16, rows: 11, pitch: 0.029, r: 0.0128 };
-
-/**
- * A flip-dot panel: discs painted yellow on one face and black on the other, each turning over
- * when its dot changes, the change rippling across the panel left to right.
- */
-function FlipDotFace({ rig }: { rig: Rig }) {
-  const draw = useMemo(() => rasterFace(FD.cols, FD.rows), []);
-  const { dots, state } = useMemo(() => {
-    // A thin disc, yellow on its front cap, black on its back and rim (vertex colours, one draw).
-    const g = new THREE.CylinderGeometry(FD.r, FD.r, 0.003, 14, 1);
-    const pos = g.getAttribute('position'), nrm = g.getAttribute('normal'), col = new Float32Array(pos.count * 3);
-    for (let k = 0; k < pos.count; k++) {
-      const front = nrm.getY(k) > 0.9;
-      col.set(front ? [1.25, 1.0, 0.12] : [0.02, 0.02, 0.02], k * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.rotateX(Math.PI / 2);
-    const dots = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ vertexColors: true }), FD.cols * FD.rows);
-    const n = FD.cols * FD.rows;
-    return { dots, state: { shown: new Uint8Array(n), angle: new Float32Array(n).fill(Math.PI), due: new Float32Array(n) } };
-  }, []);
-  const m = useMemo(() => new THREE.Matrix4(), []), q = useMemo(() => new THREE.Quaternion(), []), e = useMemo(() => new THREE.Euler(), []);
-  const p = useMemo(() => new THREE.Vector3(), []), one = useMemo(() => new THREE.Vector3(1, 1, 1), []);
-  useFrame((_, dt) => {
-    const on = draw(rig);
-    const t = rig.t;
-    for (let k = 0; k < on.length; k++) {
-      if (on[k] !== state.shown[k]) { state.shown[k] = on[k]; state.due[k] = t + (k % FD.cols) * 0.012; }
-      const want = on[k] ? 0 : Math.PI;
-      if (t >= state.due[k] && state.angle[k] !== want) {
-        state.angle[k] = want > state.angle[k] ? Math.min(want, state.angle[k] + dt * 28) : Math.max(want, state.angle[k] - dt * 28);
-      }
-      p.set(((k % FD.cols) - (FD.cols - 1) / 2) * FD.pitch, ((FD.rows - 1) / 2 - Math.floor(k / FD.cols)) * FD.pitch, 0);
-      dots.setMatrixAt(k, m.compose(p, q.setFromEuler(e.set(state.angle[k], 0, 0)), one));
-    }
-    dots.instanceMatrix.needsUpdate = true;
-  });
-  const w = (FD.cols + 1.2) * FD.pitch, h = (FD.rows + 1.2) * FD.pitch;
-  return (
-    <>
-      <group position={[0, 0.05 + h / 2, 0]}>
-        <mesh position={[0, 0, -0.03]} material={M.dark}><boxGeometry args={[w + 0.05, h + 0.05, 0.08]} /></mesh>
-        <mesh position={[0, 0, 0.011]} material={M.bakelite}><boxGeometry args={[w, h, 0.002]} /></mesh>
-        <group position={[0, 0, 0.02]}><primitive object={dots} /></group>
-        {/* Brass frame strips and a bolt in each corner */}
-        {[-1, 1].map((s) => <mesh key={`h${s}`} position={[0, s * (h / 2 + 0.018), 0.012]} material={M.brass}><boxGeometry args={[w + 0.06, 0.014, 0.01]} /></mesh>)}
-        {[-1, 1].map((s) => <mesh key={`v${s}`} position={[s * (w / 2 + 0.018), 0, 0.012]} material={M.brass}><boxGeometry args={[0.014, h + 0.05, 0.01]} /></mesh>)}
-        <Corners w={w + 0.05} h={h + 0.05} z={0.018} y={0} />
-      </group>
-      <mesh position={[0, 0.025, -0.03]} material={M.iron}><boxGeometry args={[0.3, 0.05, 0.08]} /></mesh>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ 5. parlour set
-
-/**
- * A wooden cabinet television on brass feet, rabbit ears on top (they quiver when it's alarmed),
- * dials and a speaker grille beside a rounded screen showing a black-and-white cartoon face with
- * film grain, a rolling bar and flicker.
- */
-function ParlourFace({ rig }: { rig: Rig }) {
-  const c = useCanvas(256, 192);
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: c.tex, color: new THREE.Color(1.15, 1.1, 1.0) }), [c]);
-  const ears = useRef<THREE.Group>(null!);
-  useFrame(() => {
-    const g = c.g, t = rig.t;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.shadowBlur = 0;
-    const flick = 0.92 + Math.random() * 0.08;
-    g.fillStyle = `rgb(${Math.round(196 * flick)},${Math.round(192 * flick)},${Math.round(180 * flick)})`;
-    g.fillRect(0, 0, 256, 192);
-    faceSpace(g, 256, 192, rig, 0.95);
-    g.strokeStyle = '#141210';
-    drawEye(g, rig, -1, -0.4, 0.2, 0.24, { lw: 0.055, fill: '#f4f0e6', ink: '#141210' });
-    drawEye(g, rig, 1, 0.4, 0.2, 0.24, { lw: 0.055, fill: '#f4f0e6', ink: '#141210' });
-    drawMouth(g, rig, -0.45, 0.5, { lw: 0.055, fill: '#2a1414' });
-    drawZs(g, rig, 0.75, 0.5, 0.13, 0.045);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    // Grain, a slow rolling bar, scanlines and a vignette.
-    for (let k = 0; k < 260; k++) {
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.25)';
-      g.fillRect(Math.random() * 256, Math.random() * 192, 1.5, 1.5);
-    }
-    const bar = ((t * 40) % 260) - 40;
-    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, bar, 256, 26);
-    g.fillStyle = 'rgba(0,0,0,0.12)';
-    for (let y = 0; y < 192; y += 3) g.fillRect(0, y, 256, 1);
-    const v = g.createRadialGradient(128, 96, 60, 128, 96, 160);
-    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.75)');
-    g.fillStyle = v; g.fillRect(0, 0, 256, 192);
-    c.tex.needsUpdate = true;
-    ears.current.children.forEach((e, n) => { e.rotation.z = (n ? -0.45 : 0.45) + Math.sin(t * 30 + n) * 0.06 * (rig.shake + rig.talk * 0.3); });
-  });
-  const cab = useMemo(() => new RoundedBoxGeometry(0.58, 0.4, 0.2, 4, 0.05), []);
-  const screen = useMemo(() => {
-    const s = new THREE.Shape(), w = 0.17, h = 0.13, r = 0.04;
-    s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
-    s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
-    const g = new THREE.ShapeGeometry(s, 8);
-    // UVs across the shape's box, so the whole picture fits the screen.
-    const pos = g.getAttribute('position'), uv = new Float32Array(pos.count * 2);
-    for (let k = 0; k < pos.count; k++) { uv[k * 2] = (pos.getX(k) + w) / (2 * w); uv[k * 2 + 1] = (pos.getY(k) + h) / (2 * h); }
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    return g;
-  }, []);
-  return (
-    <>
-      <mesh geometry={cab} position={[0, 0.25, 0]} material={M.wood} />
-      <group position={[-0.07, 0.26, 0.101]}>
-        <mesh scale={1.12} geometry={screen} material={M.woodDark} />
-        <mesh position={[0, 0, 0.002]} geometry={screen} material={mat} />
-        <mesh position={[0, 0, 0.004]} geometry={screen} material={M.glass} />
-      </group>
-      {/* Dials over a slatted speaker grille */}
-      <Knob position={[0.2, 0.37, 0.1]} r={0.026} turn={0.4} />
-      <Knob position={[0.2, 0.28, 0.1]} r={0.02} turn={-0.9} />
-      {[0, 1, 2, 3].map((n) => <mesh key={n} position={[0.2, 0.2 - n * 0.022, 0.1]} material={M.brass}><boxGeometry args={[0.08, 0.008, 0.006]} /></mesh>)}
-      {[-0.22, 0.22].map((x) => <mesh key={x} position={[x, 0.025, 0]} material={M.brass}><cylinderGeometry args={[0.018, 0.012, 0.05, 8]} /></mesh>)}
-      <group ref={ears} position={[0.05, 0.45, -0.02]}>
-        {[0, 1].map((n) => (
-          <group key={n} rotation={[0, 0, n ? -0.45 : 0.45]}>
-            <mesh position={[0, 0.13, 0]} material={M.chrome}><cylinderGeometry args={[0.004, 0.006, 0.26, 6]} /></mesh>
-            <mesh position={[0, 0.265, 0]} material={M.chrome}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
-          </group>
-        ))}
-        <mesh material={M.dark}><sphereGeometry args={[0.03, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-      </group>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ 6. quantum projection
-
-/**
- * A brass projector on the deck, a violet core turning in its lens, throwing a beam up into a
- * floating hologram of the face: scanlines, a slow bob, and now and then a glitch that slips a
- * band of it sideways.
- */
-function HoloFace({ rig }: { rig: Rig }) {
-  const c = useCanvas(256, 192);
-  const mats = useMemo(() => ({
-    face: new THREE.MeshBasicMaterial({ map: c.tex, color: new THREE.Color(1.3, 0.9, 2.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-    beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.12, 0.5), transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-    core: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.6, 2) }),
-  }), [c]);
-  const plane = useRef<THREE.Mesh>(null!), rings = useRef<THREE.Group>(null!);
-  useFrame(() => {
-    const g = c.g, t = rig.t;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, 256, 192);
-    faceSpace(g, 256, 192, rig, 0.85);
-    g.shadowColor = 'rgba(190,140,255,0.9)'; g.shadowBlur = 9;
-    g.strokeStyle = '#efe4ff'; g.fillStyle = '#efe4ff';
-    drawLineFace(g, rig, 0.05);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.shadowBlur = 0;
-    // Glitch: a band slips sideways for a moment.
-    if (Math.sin(t * 1.7) * Math.sin(t * 4.3) > 0.85 || rig.shake > 0.5 && Math.random() < 0.3) {
-      const y = Math.random() * 170, h = 6 + Math.random() * 18;
-      g.drawImage(g.canvas, 0, y, 256, h, (Math.random() - 0.5) * 24, y, 256, h);
-    }
-    g.globalCompositeOperation = 'destination-out';
-    g.fillStyle = 'rgba(0,0,0,0.55)';
-    for (let y = (t * 30) % 4; y < 192; y += 4) g.fillRect(0, y, 256, 1.5);
-    g.globalCompositeOperation = 'source-over';
-    c.tex.needsUpdate = true;
-    plane.current.position.y = 0.33 + Math.sin(t * 1.4) * 0.012;
-    mats.face.opacity = 0.85 + Math.sin(t * 37) * Math.sin(t * 11) * 0.1;
-    rings.current.children.forEach((r, n) => r.rotation.set(t * (1.1 + n * 0.5), t * (0.6 - n * 0.4), 0));
-  });
-  return (
-    <>
-      {/* The projector: a stepped brass drum, the lens on top with its core turning in rings */}
-      <mesh position={[0, 0.025, 0]} material={M.iron}><cylinderGeometry args={[0.11, 0.12, 0.05, 20]} /></mesh>
-      <mesh position={[0, 0.06, 0]} material={M.brass}><cylinderGeometry args={[0.085, 0.1, 0.03, 20]} /></mesh>
-      <mesh position={[0, 0.078, 0]} rotation={[-Math.PI / 2, 0, 0]} material={M.brass}><torusGeometry args={[0.075, 0.01, 6, 24]} /></mesh>
-      <group position={[0, 0.085, 0]}>
-        <mesh material={mats.core}><sphereGeometry args={[0.022, 12, 8]} /></mesh>
-        <group ref={rings}>
-          {[0.05, 0.038].map((r) => <mesh key={r} material={M.brass}><torusGeometry args={[r, 0.004, 5, 20]} /></mesh>)}
-        </group>
-      </group>
-      {[-1, 1].map((s) => <Finial key={s} height={0.06} position={[s * 0.1, 0.05, 0.06]} />)}
-      {/* The beam, widening up into the picture */}
-      <mesh position={[0, 0.16, -0.02]} material={mats.beam}><cylinderGeometry args={[0.16, 0.05, 0.16, 20, 1, true]} /></mesh>
-      <mesh ref={plane} position={[0, 0.3, 0]} material={mats.face}><planeGeometry args={[0.56, 0.42]} /></mesh>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ the face on the base
-
-/** The base's face, in the design `game.faceStyle` picks, standing on the deck at FACE.x. */
-export function FaceScreen({ game, y, z }: { game: Game; y: number; z: number }) {
-  // A touch bigger than the parts are drawn, so its expressions read at a normal zoom.
-  const { rig, ref } = useRig(game);
-  const style = game.faceStyle;
-  // Switching designs (the face demo) swaps the model: re-render when it changes.
-  const shown = useRef(style);
-  useFrame(() => { if (game.faceStyle !== shown.current) { shown.current = game.faceStyle; game.entityVersion++; } });
-  return (
-    <group ref={ref} position={[FACE.x, y, z]} scale={FACE.scale}>
-      <group key={style}>
-        {style === 1 && <NixieFace rig={rig} />}
-        {style === 2 && <ScopeFace rig={rig} />}
-        {style === 3 && <MarqueeFace rig={rig} />}
-        {style === 4 && <FlipDotFace rig={rig} />}
-        {style === 5 && <ParlourFace rig={rig} />}
-        {style === 6 && <HoloFace rig={rig} />}
-      </group>
     </group>
   );
 }

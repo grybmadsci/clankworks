@@ -146,12 +146,12 @@ export const MATERIAL_KEY = [
  */
 export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
 
-/** The base's face designs (the face demo, ?level=faces, compares them; ?face=n picks one). */
+/** The styles the base's oscilloscope face can be drawn in (C cycles them; ?face=n picks one). */
 export const FACE_STYLES = [
-  { name: 'Nixie noggin', blurb: 'Three big nixie tubes in a bakelite head: two eyes and a mouth, glowing orange wire.' },
-  { name: 'Oscilloscope', blurb: 'A round green phosphor scope in a brass porthole; it talks in waveforms.' },
-  { name: 'Marquee', blurb: 'A riveted marquee of little amber bulbs, chaser lights round the rim.' },
-  { name: 'Flip-dot', blurb: 'A clattering panel of yellow flip-dots that turn over to draw each face.' },
-  { name: 'Parlour set', blurb: 'A wooden cabinet television with rabbit ears, showing a flickering cartoon in black and white.' },
-  { name: 'Quantum projection', blurb: 'A brass projector lens throwing a violet hologram of a face into the air.' },
+  { name: 'Classic', blurb: 'Two eyes and brows, and a mouth that\'s a trace ringing with the voice.' },
+  { name: 'Cyclops', blurb: 'One big eye with a turning iris and a lid that droops and slants with its mood.' },
+  { name: 'Lissajous', blurb: 'Eyes traced as Lissajous figures: a calm circle, a figure eight, a skittish knot.' },
+  { name: 'Kaomoji', blurb: 'A text face typed on the screen for each mood, with a cursor blinking under it.' },
+  { name: 'Radar', blurb: 'A sweeping beam paints the face as it passes, and it fades behind it.' },
+  { name: 'Ridgeline', blurb: 'Stacked scan lines lifted into ridges where they cross the face.' },
 ] as const;

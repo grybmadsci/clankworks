@@ -22,9 +22,10 @@ export const FACE = { x: -0.36, top: HUB.h + 0.62, scale: 1.25 };
 /**
  * Where the base's wings stand, from its centre (world units): the furnace unfolds from its left
  * side and the vehicle depot from its right (its shed's centre, on a cell edge, so the shed runs
- * from 1.375 to 2.875), and the stockpile racks stand further left, past the cavern's left strut.
+ * from 1.375 to 3.375 and its ramp down to the start cavern's far end), and the stockpile racks
+ * stand further left, past the cavern's left strut.
  */
-export const WINGS = { furnace: -1.75, depot: 2.125, stockpile: -3.4 };
+export const WINGS = { furnace: -1.75, depot: 2.375, stockpile: -3.4 };
 
 export function digCenter(depot: Vec): Vec {
   return { x: depot.x, y: depot.y + 4 * CELL };

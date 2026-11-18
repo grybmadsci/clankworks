@@ -70,14 +70,15 @@ export const GIRDER = {
 };
 
 /**
- * A vehicle depot: one per base, building one mining vehicle at a time. Its floor is a platform
+ * A vehicle depot: one per base, building one mining vehicle at a time, `width` wide so the long
+ * chassis fits on it bin to drill tip with both ends fenced. Its floor is a platform
  * `deck` high, standing on a foundation down to the lowest ground under it (which may vary by
  * `reach`). Each end gets a ramp to the ground there, if there is some within `climb` up or down:
  * at least `rampMin` long where there's room, at most `ramp`, as gentle as `slope` (rise over
  * run) if it can be and never steeper than `steepest`. Otherwise that end is fenced, `fence` high.
  */
 export const DEPOT = {
-  cost: { scrap: 6, plates: 4 } as Cost, width: 1.5, height: 1.1, deck: 0.15, reach: 0.75, fence: 0.3,
+  cost: { scrap: 6, plates: 4 } as Cost, width: 2, height: 1.1, deck: 0.15, reach: 0.75, fence: 0.3,
   ramp: 2.5, rampMin: 0.75, climb: 1.5, slope: 0.6, steepest: 1.1,
 };
 

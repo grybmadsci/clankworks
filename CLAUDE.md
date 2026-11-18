@@ -22,7 +22,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
   `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
-  `face.tsx` (the base's face: one expression rig, six screen designs), `stockpile.tsx` (the pallet
+  `face.tsx` (the base's oscilloscope face: one expression rig, six styles cycled with C), `stockpile.tsx` (the pallet
   racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
   `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).

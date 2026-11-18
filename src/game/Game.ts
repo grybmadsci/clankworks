@@ -313,7 +313,7 @@ export class Game {
   private voiceQueue: { text: string; mood: Mood }[] = [];
   /** When the base last said anything: a while after, it nods off. */
   lastSpoke = 0;
-  /** Which of the face designs the base wears (1 to FACE_STYLES.length; see ?face=). */
+  /** Which style the base's face is drawn in (1 to FACE_STYLES.length; see ?face= and cycleFace). */
   faceStyle = Math.min(FACE_STYLES.length, Math.max(1, Math.round(Number(param('face')) || 1)));
   pendingCollapses: PendingCollapse[] = [];
   unstable: Unstable[] = [];
@@ -431,8 +431,8 @@ export class Game {
 
   /**
    * The face demo (level 'faces'): the base deployed with both wings out and a full stockpile,
-   * saying a line in each mood in turn, so the face designs (FACE_STYLES, switched in the HUD)
-   * can be compared.
+   * saying a line in each mood in turn, so the face styles (FACE_STYLES, switched in the HUD or
+   * with C) can be compared.
    */
   private setUpFaceDemo() {
     this.skipIntro();
@@ -918,6 +918,14 @@ export class Game {
     this.voiceQueue.push({ text, mood });
     if (this.voiceQueue.length > 3) this.voiceQueue.shift();
     if (!this.voice || this.time >= this.voice.talkUntil + 0.6) this.nextLine();
+  }
+
+  /** The C key: draw the base's face in the next style, and have it show off the new look. */
+  cycleFace() {
+    this.faceStyle = (this.faceStyle % FACE_STYLES.length) + 1;
+    this.voiceQueue = [];
+    this.voice = null;
+    this.say(`${FACE_STYLES[this.faceStyle - 1].name}. How do I look?`, 'happy');
   }
 
   private nextLine() {
@@ -1410,7 +1418,8 @@ export class Game {
     const sides: DepotSide[] = [null, null];
     if (!t.isClear(i, j)) return { x, y, foot: y, sides, error: 'Vehicle depots must be placed in open space.' };
     while (j > 0 && t.isClear(i, j - 1)) j--;
-    const reach = Math.round(DEPOT.reach / CELL);
+    // The shed's columns: i - half to i + half - 1, its middle on the edge between them.
+    const reach = Math.round(DEPOT.reach / CELL), half = Math.round(DEPOT.width / 2 / CELL);
     const shed = { x: i * CELL, y: j * CELL, foot: j * CELL, sides };
     // Whether it may go here at all comes first: no use fitting it where it can't be built.
     const base = this.baseFor(shed.x, shed.y);
@@ -1418,7 +1427,7 @@ export class Game {
     if (this.depots.some((d) => d.baseId === base.id)) return { ...shed, baseId: base.id, error: 'This base already has a vehicle depot: one per base.' };
     // The ground under each of the shed's columns, which may step up or down a little.
     let top = -Infinity, low = Infinity;
-    for (let di = -3; di <= 2; di++) {
+    for (let di = -half; di < half; di++) {
       const g = this.groundNear(i + di, j, reach);
       if (g === null) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
       top = Math.max(top, g); low = Math.min(low, g);
@@ -1427,8 +1436,8 @@ export class Game {
     const site = { ...shed, y: top * CELL, foot: low * CELL, baseId: base.id };
     // Struts don't count: the depot stands in front of them (see DepotBody), so it can share
     // their columns, and they never change where its ramps go.
-    const room = this.room(i, top, -3, 2, 5, false);
-    if (room === 'room') return { ...site, error: 'Not enough room for a vehicle depot (needs 1.5m × 1.25m).' };
+    const room = this.room(i, top, -half, half - 1, 5, false);
+    if (room === 'room') return { ...site, error: `Not enough room for a vehicle depot (needs ${DEPOT.width}m × 1.25m).` };
     if (room === 'built') return { ...site, error: 'Something is already built there.' };
     // Each end: follow the ground out column by column (it may step up or down, as long as it
     // stays within climb of the platform), then pick where the ramp meets it. Any end will do
@@ -1438,7 +1447,7 @@ export class Game {
     [-1, 1].forEach((s, n) => {
       // A depot unfolded from the base's side is fenced where it meets the base.
       if (wing && s < 0) return;
-      const edge = s < 0 ? i - 3 : i + 3, ground: number[] = [];
+      const edge = s < 0 ? i - half : i + half, ground: number[] = [];
       for (let d = 0, row = top; d < Math.round(DEPOT.ramp / CELL); d++) {
         const g = this.groundNear(edge + s * d, row, climb);
         if (g === null || Math.abs(g - top) > climb) break;
@@ -1546,9 +1555,10 @@ export class Game {
     if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
-    // Clear of a fenced end (the base's own depot is fenced where it meets the base), or the long
-    // chassis's bin rests on the fence and it sits tilted.
-    const x = free.x + (free.sides[0] ? 0 : 0.2) - (free.sides[1] ? 0 : 0.2);
+    // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
+    // clears a fence at either end (the base's own depot is fenced where it meets the base).
+    const g = vehicleGeom(d), front = g.pivotX + g.drillLen, back = g.bucketX + 0.12;
+    const x = free.x + (back - front) / 2;
     const v = this.spawnVehicle({ x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
     this.designing = null;
     this.info(`${v.name} rolls out of the depot.`);

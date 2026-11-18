@@ -208,6 +208,8 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 
 /* The face demo's design picker (?level=faces) */
 .face-demo { left: 12px; top: 56px; width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.face-demo h3 { display: flex; justify-content: space-between; gap: 10px; }
+.face-demo h3 span { text-transform: none; letter-spacing: 0; color: #7a6a55; font-weight: 400; }
 .face-demo button {
   display: flex; gap: 8px; align-items: center; background: #2a2119; color: var(--text, #f3dfb5); border: 1px solid #4a3a28;
   border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; text-align: left;

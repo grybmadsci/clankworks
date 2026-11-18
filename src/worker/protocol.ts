@@ -15,7 +15,7 @@ export type InputMsg =
   | { kind: 'keydown' | 'keyup'; key: string; repeat: boolean };
 
 /** Game methods the HUD may call (with plain-data arguments). */
-export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
+export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'cycleFace' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
   | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research';
 
 /** Game settings the HUD may change directly. */
@@ -92,7 +92,7 @@ export interface HudState {
    * (it types out as the face talks), and the mood.
    */
   voice: null | ({ id: number; text: string; shown: number; mood: Mood } & Ndc);
-  /** Which face design the base wears, and whether this is the face demo (which can switch it). */
+  /** Which style the base's face is drawn in, and whether this is the face demo (with its picker). */
   face: { style: number; demo: boolean };
   /** The vehicle showroom's tags: each vehicle's build over it, and each tier's chassis at its end. */
   tags: ({ id: string; title: string; text: string; bad: boolean } & Ndc)[];

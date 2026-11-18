@@ -17,7 +17,7 @@ import type { FromWorker, GameCall, ToWorker } from './protocol';
 extend(THREE as unknown as Parameters<typeof extend>[0]);
 
 const post = (m: FromWorker) => self.postMessage(m);
-const CALLS = new Set<GameCall>(['skipIntro', 'buildBot', 'deployFurnace', 'deployDepot', 'buildVehicle', 'openDesigner', 'dumpBucket', 'turnVehicle', 'requestPickup', 'callDrone',
+const CALLS = new Set<GameCall>(['skipIntro', 'buildBot', 'deployFurnace', 'deployDepot', 'cycleFace', 'buildVehicle', 'openDesigner', 'dumpBucket', 'turnVehicle', 'requestPickup', 'callDrone',
   'tutorialNote', 'tutorialNext', 'skipTutorial', 'resolveStrutConfirm', 'research']);
 
 let game: Game | null = null;
