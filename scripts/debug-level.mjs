@@ -2,7 +2,7 @@
 // checks its start (stock, buildings, a braced cavern), then builds a vehicle from the design
 // panel, drives it both ways and screenshots a turn part-way through. Later, designed vehicles:
 // one built from the panel's parts, light and heavy engines on a cut ramp with a full bin, and a
-// drone landing on a vehicle's bay.
+// drone landing on a vehicle's bay. Then the vehicle showroom and the turn demo.
 //
 //   node scripts/win.mjs scripts/debug-level.mjs     (WSL: Windows Chrome on the real GPU)
 import { baseUrl, gotoApp, inSim, launchBrowser, newPage, waitForSim } from './browser.mjs';
@@ -253,6 +253,26 @@ try {
   check(room.n === 64 && room.depots === 1 && room.distinct === 64 && room.upright === 64 && !room.unstable && !room.collapses && tags.all === 68 && tags.bad > 0,
     `the vehicle showroom parks one of each of the 64 designs, upright, beside a depot, tagged with its build (${tags.bad} marked not buildable), under a roof that holds`);
   check(errors.length === 0, `no console errors in the showroom (${errors.length})`);
+
+  // The turn demo, from the main menu: a vehicle for each way of turning round, short and long
+  // wheelbase, driving back and forth and turning at each end.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Load turn demo' }).click();
+  await page.waitForURL(/level=turns/);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
+  const turnsSeen = new Map();
+  for (let n = 0; n < 40; n++) {
+    const now = await sim(() => window.__game.vehicles.map((v) => ({ key: `${v.turnStyle}:${v.design.length}`, facing: v.facing })));
+    for (const v of now) { const s = turnsSeen.get(v.key) ?? new Set(); s.add(v.facing); turnsSeen.set(v.key, s); }
+    await page.waitForTimeout(400);
+  }
+  const demo = await sim(() => ({ n: window.__game.vehicles.length, upright: window.__game.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length }));
+  await page.screenshot({ path: 'smoke-turns.png' });
+  const turned = [...turnsSeen.values()].filter((s) => s.size === 2).length;
+  console.log('turns', JSON.stringify({ demo, turned }));
+  check(demo.n === 14 && turnsSeen.size === 14 && turned === 14 && demo.upright === 14,
+    `the turn demo drives a vehicle of each of the 7 turn styles on each wheelbase back and forth, and each has turned round (${turned}/14)`);
+  check(errors.length === 0, `no console errors in the turn demo (${errors.length})`);
   if (errors.length) console.log(errors.join('\n'));
 } finally {
   await browser.close();

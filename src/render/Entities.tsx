@@ -7,8 +7,8 @@ import { enabled } from '../debug';
 import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './materials';
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
-import { TURN_TIME, bucketTotal, cargoTotal } from '../game/Game';
-import { DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, type VehicleDesign, vehicleGeom, vehicleStats } from '../game/tech';
+import { bucketTotal, cargoTotal } from '../game/Game';
+import { DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, type VehicleDesign, axleOffsets, vehicleGeom, vehicleStats } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
@@ -79,7 +79,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
     const design: VehicleDesign = { length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true };
     const vehicle = {
       id: -1, name: '', depotId: -1, design, geom: vehicleGeom(design), stats: vehicleStats(design, 40), motorCap: [], loadMass: 0, axles: vehicleGeom(design).wheelXs,
-      body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null,
+      body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null, turnStyle: 'swing',
       drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: { 1: 30 }, braceAt: 0, crawl: Infinity, slipping: false,
       upset: 0, unloading: false, fullWarned: false, removed: false,
     } as unknown as Vehicle;
@@ -1061,16 +1061,110 @@ const SPOIL_COLORS = ['#000', '#6b4a32', '#5f5d5b', '#9a6440', '#9fc8dc', '#2b2a
 
 const smooth = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
 
+/** A part's place in its parent: position, turn about y then z, and scale (negative x mirrors it). */
+type Pose = { x: number; y: number; z: number; ry: number; rz: number; sx: number; sy: number; sz: number };
+const pose = (x: number, y: number, z: number, ry: number, rz: number, sx: number, sy = Math.abs(sx), sz = Math.abs(sx)): Pose => ({ x, y, z, ry, rz, sx, sy, sz });
+const setPose = (o: THREE.Object3D, q: Pose) => { o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.ry, q.rz); o.scale.set(q.sx, q.sy, q.sz); };
+/** 0 → 1 → 0 across [a, b] (a sine bump), 0 outside it. */
+const bump = (p: number, a: number, b: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, (p - a) / (b - a))));
+
 /**
- * The drill's and bucket's pose through a turn (see Vehicle.turn): they tuck in toward the hull,
- * swing round past each other (the drill in front, the bucket behind) to swap ends, and deploy
- * again. `from`/`to` are the drill's end before and after, `out` how far both are deployed (0
- * tucked in, 1 out), `swap` how far round they've swung.
+ * A vehicle's pose, through a turn (see Vehicle.turn) as its turn style has it (see TURN_STYLES),
+ * in its hull's frame. `body` places the whole model: only the `whole` styles move it, and they
+ * draw it mirrored when it faces left; the others draw the hull as for facing right whichever way
+ * it faces, and move just the ends. `drill` and `bucket` place the two ends in the body, `out` is
+ * how far they're deployed (0 tucked in, 1 out; it folds the arm too), `jack` how far a jack
+ * has lifted it, and `roll` how far its wheels have rolled on their own.
+ *
+ * The ends are drawn for facing right and mirrored for left, so their near sides face the camera
+ * (the bucket's is cut away), and nothing ever shows its far side: a part turning edge-on swaps
+ * mirror there and turns back (`edgeOn`), or, turning right round, is drawn mirrored front to
+ * back for the second half, so it ends up exactly as drawn for the other way.
  */
-function turnPose(v: Vehicle) {
-  if (!v.turn) return { from: v.facing, to: v.facing, out: 1, swap: 0 };
-  const p = v.turn.t / TURN_TIME;
-  return { from: -v.turn.to, to: v.turn.to, out: p < 0.35 ? 1 - smooth(p / 0.35) : smooth((p - 0.65) / 0.35), swap: smooth((p - 0.35) / 0.3) };
+function turnPoses(v: Vehicle, grow: number) {
+  const g = v.geom, style = TURN_STYLES[v.turnStyle];
+  const p = v.turn ? v.turn.t / style.time : 0, to = v.turn ? v.turn.to : v.facing, from = v.turn ? -to : v.facing;
+  // How far out the drill and bucket reach, and how big they're drawn, `out` of the way out.
+  const reach = (out: number) => ({ d: 0.12 + (g.pivotX - 0.12) * out, b: 0.18 + (g.bucketX - 0.18) * out + (grow - 1) * 0.12, s: 0.6 + 0.4 * out });
+  // Turning `u` (0-1) of the way about the upright: edge-on halfway, where it swaps mirror.
+  const edgeOn = (u: number) => { const side = u < 0.5 ? from : to; return { side, ry: (u < 0.5 ? Math.PI * u : -Math.PI * (1 - u)) * side }; };
+  // Turning `u` of the way right round (the front toward the camera, or away with `away`): the
+  // turn, and the depth mirror for the second half.
+  const round = (u: number, away = false) => ({ ry: Math.PI * u * (away ? 1 : -1), sz: u > 0.5 ? -1 : 1 });
+  const ends = (out: number, side = 1) => {
+    const r = reach(out);
+    return { drill: pose(side * r.d, g.pivotY, 0, 0, 0, side * r.s), bucket: pose(-side * r.b, 0.02, 0, 0, 0, side * r.s * grow) };
+  };
+  const still = pose(0, 0, 0, 0, 0, 1);
+  if (style.whole) {
+    // The whole vehicle turns about: the ends stay put on it (tucked in for the jack's spin).
+    // Mirrored by `from` until the turn ends; turned right round, that ends up as drawn for `to`.
+    let out = 1, jack = 0, body = pose(0, 0, 0, 0, 0, from, 1, 1), roll = 0;
+    if (v.turn) {
+      if (v.turnStyle === 'turntable') {
+        // Up on a jack under its middle, round, and down again.
+        const lift = smooth(p / 0.2) - smooth((p - 0.8) / 0.2), r = round(smooth((p - 0.22) / 0.56));
+        jack = 0.14 * lift;
+        out = 1 - lift;
+        body = pose(0, jack, 0, r.ry, 0, from, 1, r.sz);
+      } else if (v.turnStyle === 'hop') {
+        // A crouch, a jump with a half turn at the top of it, and a squash on landing.
+        const u = Math.min(1, Math.max(0, (p - 0.2) / 0.6)), r = round(smooth(u));
+        const squash = 1 - 0.14 * bump(p, 0, 0.2) - 0.16 * bump(p, 0.8, 1) + 0.05 * bump(p, 0.2, 0.8);
+        body = pose(0, 0.42 * Math.sin(Math.PI * u), 0, r.ry, 0, from, squash, r.sz);
+        out = 1 - 0.3 * bump(p, 0.15, 0.85);
+      } else {
+        // Out into the lane, swinging the front away round to the back, and in again facing the
+        // other way; its wheels roll as it goes.
+        const e = smooth(p), r = round(e, true), swing = Math.sin(Math.PI * e);
+        body = pose(from * 0.4 * swing, 0, -0.32 * swing, r.ry, 0, from, 1, r.sz);
+        roll = (0.4 + 0.32) * (1 - Math.cos(Math.PI * e));
+      }
+    }
+    return { body, ...ends(out), out, jack, roll, whole: true };
+  }
+  if (v.turnStyle === 'over') {
+    // The drill arcs up over the roof pointing out from it, turning over at the top (where it
+    // flips), and down the other end; the arc is as high on either wheelbase, so standing on
+    // end the boom's foot is just clear of the roof. The bucket goes over first, behind, keeping
+    // upright.
+    const a = Math.PI * smooth((p - 0.4) / 0.55), b = Math.PI * smooth((p - 0.05) / 0.55), r = reach(1);
+    const top = a < Math.PI / 2, dside = top ? from : to;
+    const ds = 1 - 0.15 * Math.sin(a), bt = edgeOn(b / Math.PI);
+    return {
+      body: still, out: 1, jack: 0, roll: 0, whole: false,
+      drill: pose(from * r.d * Math.cos(a), g.pivotY + 0.5 * Math.sin(a), 0.15 * Math.sin(a), 0, top ? from * a : to * (Math.PI - a), dside * ds, ds, ds),
+      bucket: pose(-from * r.b * Math.cos(b), 0.02 + 0.55 * Math.sin(b), -0.2 * Math.sin(b), bt.ry, 0, bt.side * r.s * grow),
+    };
+  }
+  if (v.turnStyle === 'turret') {
+    // Both on one turntable over the hull's middle: drawn in a bit, swung right round together
+    // (the drill out through the lane in front, the bucket behind), and out again.
+    const u = smooth((p - 0.1) / 0.8), r = round(u), out = 1 - 0.45 * Math.sin(Math.PI * u), q = reach(out);
+    const c = Math.cos(r.ry), sn = Math.sin(r.ry), turn = (x: number, y: number, s: number) => pose(x * c, y, -x * sn, r.ry, 0, from * s, s, r.sz * s);
+    return { body: still, out, jack: 0, roll: 0, whole: false, drill: turn(from * q.d, g.pivotY, q.s), bucket: turn(-from * q.b, 0.02, q.s * grow) };
+  }
+  if (v.turnStyle === 'retract') {
+    // Each draws in, shrinking into the hull, and pushes out of the other end; the bucket a beat
+    // ahead of the drill.
+    // Swapped over while hidden, between the two.
+    const travel = (p0: number, rest: number, y: number, back: number, scale: number) => {
+      const outbound = p >= p0 + 0.4, k = outbound ? smooth((p - p0 - 0.45) / 0.35) : 1 - smooth((p - p0) / 0.35);
+      const side = outbound ? to : from, s = (0.25 + 0.75 * k) * scale;
+      return pose(back * side * (0.04 + (rest - 0.04) * k), y, 0, 0, 0, side * s);
+    };
+    const r = reach(1), out = 1 - smooth((p - 0.12) / 0.35) + smooth((p - 0.57) / 0.35);
+    return { body: still, out, jack: 0, roll: 0, whole: false, drill: travel(0.12, r.d, g.pivotY, 1, r.s), bucket: travel(0.04, r.b, 0.02, -1, r.s * grow) };
+  }
+  // Swing: tuck in toward the hull, swing round past each other (the drill in front, the bucket
+  // behind), and deploy again.
+  const out = p < 0.35 ? 1 - smooth(p / 0.35) : smooth((p - 0.65) / 0.35), swap = smooth((p - 0.35) / 0.3);
+  const r = reach(out), e = edgeOn(swap), along = from + (to - from) * swap, bulge = Math.sin(Math.PI * swap);
+  return {
+    body: still, out, jack: 0, roll: 0, whole: false,
+    drill: pose(along * r.d, g.pivotY, 0.2 * bulge, e.ry, 0, e.side * r.s),
+    bucket: pose(-along * r.b, 0.02, -0.2 * bulge, e.ry, 0, e.side * r.s * grow),
+  };
 }
 
 /** The drone bay's deck height, the same on every design. */
@@ -1274,6 +1368,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const fly = useRef<THREE.Group>(null);
   const guards = useRef<(THREE.Group | null)[]>([]);
   const bayLamp = useRef<THREE.MeshBasicMaterial>(null);
+  const body = useRef<THREE.Group>(null!);
+  const jack = useRef<THREE.Group>(null!);
+  const screw = useRef<THREE.Mesh>(null!);
   const state = useMemo(() => ({ spin: 0, puff: 0 }), []);
   const g = vehicle.geom, d = vehicle.design, hw = g.hw, designKey = JSON.stringify(d);
   const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
@@ -1284,22 +1381,18 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     const p = vehicle.body.translation();
     root.current.position.set(p.x, p.y, Z_LANE);
     root.current.rotation.z = vehicle.body.rotation();
-    const { from, to, out, swap } = turnPose(vehicle);
-    // Each end is drawn for facing right and mirrored for left, so its near side always faces the
-    // camera (the bucket's is cut away). Swinging round, it turns edge-on, swaps mirror, and turns
-    // back: a half turn either way that never shows its far side.
-    const side = swap < 0.5 ? from : to, yaw = swap < 0.5 ? Math.PI * swap : -Math.PI * (1 - swap);
-    const round = Math.sin(Math.PI * swap), scale = 0.6 + 0.4 * out, reachD = 0.12 + (g.pivotX - 0.12) * out, reachB = 0.18 + (g.bucketX - 0.18) * out;
-    drill.current.position.set((from + (to - from) * swap) * reachD, g.pivotY, 0.2 * round);
-    drill.current.rotation.y = yaw * side;
-    drill.current.scale.set(side * scale, scale, scale);
     // Each bucket upgrade draws it 10% bigger, and the large bin 30%, set further back so it clears the hull.
     const grow = (d.bin === 'large' ? 1.3 : 1) * (1 + 0.1 * game.bucketLevel);
-    bucket.current.position.set(-(from + (to - from) * swap) * (reachB + (grow - 1) * 0.12), 0.02, -0.2 * round);
-    bucket.current.rotation.y = yaw * side;
-    bucket.current.scale.set(side * scale * grow, scale * grow, scale * grow);
+    const posed = turnPoses(vehicle, grow), mirror = Math.sign(posed.body.sx);
+    setPose(body.current, posed.body);
+    setPose(drill.current, posed.drill);
+    setPose(bucket.current, posed.bucket);
+    jack.current.visible = posed.jack > 0.002;
+    // The jack's screw reaches from the ground under the wheels up to the frame.
+    screw.current.scale.y = -0.07 + posed.jack - (g.wheelY - g.wheelR);
+    screw.current.position.y = screw.current.scale.y / 2;
     // Tucked in, the arm folds up against the hull.
-    arm.current.rotation.z = 1.3 + (game.armAngle(vehicle) - 1.3) * out;
+    arm.current.rotation.z = 1.3 + (game.armAngle(vehicle) - 1.3) * posed.out;
     // The bit turns at about 50 rpm while it drills.
     state.spin += dt * (vehicle.drilling ? TRICONE.rpm * (Math.PI / 30) : 0);
     bit.current.rotation.x = state.spin;
@@ -1324,19 +1417,23 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     heapMat.current.emissive.copy(fillMat.current.emissive);
     const driven = game.driving === vehicle;
     // The lamp lights while it's driven, and always in the showroom, so the gallery isn't dark.
-    const lit = driven || game.level === 'vehicles';
+    const lit = driven || game.level === 'vehicles' || game.level === 'turns';
     eye.current.color.setRGB(lit ? 3 : 0.6, lit ? 2.2 : 0.4, lit ? 0.8 : 0.2);
     light.current.intensity = lit ? 2.5 : 0;
     marker.current.visible = driven;
     marker.current.position.y = (d.droneBay ? 0.68 : 0.5) + Math.sin(clock.elapsedTime * 4) * 0.03;
+    // The wheels, in the body: where their bodies are on the hull, but for a whole-vehicle turn
+    // along at their axles' places for the way it was facing (the middle axle's crossing over
+    // is out of sight under it), and rolling as it goes.
+    const a = vehicle.body.rotation(), ca = Math.cos(a), sa = Math.sin(a), set = posed.whole ? axleOffsets(g, mirror as 1 | -1) : null;
     vehicle.wheels.forEach((w, n) => {
       const wg = wheels.current[n];
       if (!wg) return;
-      const wp = w.translation();
-      wg.position.set(wp.x, wp.y, Z_LANE);
-      wg.rotation.z = w.rotation();
+      const wp = w.translation(), dx = wp.x - p.x, dy = wp.y - p.y;
+      wg.position.set(set ? mirror * set[n] : dx * ca + dy * sa, -dx * sa + dy * ca, 0);
+      wg.rotation.z = mirror * (w.rotation() - a) - posed.roll / g.wheelR;
     });
-    guards.current.forEach((gr, n) => { if (gr) gr.position.x = vehicle.axles[n]; });
+    guards.current.forEach((gr, n) => { if (gr) gr.position.x = set ? mirror * set[n] : vehicle.axles[n]; });
     // The heavy engine's flywheel turns with the wheels.
     if (fly.current) fly.current.rotation.z = vehicle.wheels[0].rotation() * 0.5;
     // The bay's pilot lamp: green with its drone aboard, amber while it's out, dim with none.
@@ -1350,97 +1447,105 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     state.puff -= dt;
     if (driven && (game.drive.throttle || vehicle.drilling) && state.puff <= 0 && game.gpu) {
       state.puff = 0.25;
-      const a = vehicle.body.rotation(), lx = stacks[0], ly = 0.41;
+      const lx = stacks[0] * mirror, ly = 0.41;
       game.gpu.burst(p.x + lx * Math.cos(a) - ly * Math.sin(a), p.y + lx * Math.sin(a) + ly * Math.cos(a), 3, ParticleKind.Steam, 0.4, 0.03);
     }
   });
   return (
     <>
       <group ref={root}>
-        {/* Hull: riveted frame and a painted body lined in brass, a rusty boiler on saddles with a
-            brass steam dome and a crowned stack, finials on the back corners, and a glass cab
-            dome over a valve. Faint field coils round the boiler; now and then a spark runs
-            along the lining or round a coil. What depends on the design is baked into a few
-            meshes; the fittings every design shares are drawn for all vehicles at once (see
-            VEHICLE_KIT). */}
-        <Baked deps={designKey}>
-          <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
-          <mesh position={[0.02, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[2 * hw - 0.24, 0.12, 0.3]} /></mesh>
-          {/* Heavy duty: a riveted iron I-beam under the frame, with gusset plates at its ends */}
-          {heavyFrame && (
-            <>
-              <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
-              <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
-              {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
-              {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
-                <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
-              ))}
-            </>
-          )}
-          {/* Brass lining, broken round the quantum port */}
-          {[0.1, 0.02].flatMap((y) => [[-(hw - 0.17), -0.18], [-0.09, hw - 0.13]].map(([x0, x1]) => (
-            <mesh key={`${y}${x0}`} position={[(x0 + x1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[x1 - x0, 0.006, 0.004]} /></mesh>
-          )))}
-          {[-(hw - 0.15), hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
-            <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
-          )))}
-          {[-0.11, 0.06].map((x) => <mesh key={x} position={[x, 0.13, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.03, 0.15]} /></mesh>)}
-          {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
-          {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
-          <SurfaceSparks every={5} size={0.007} paths={[
-            [[-(hw - 0.17), 0.1, 0.154], [hw - 0.13, 0.1, 0.154]],
-            arcPath([-0.07, 0.19, 0], 0.078, -Math.PI / 2, Math.PI / 2, 'yz', 12),
-          ]} />
-        </Baked>
-        <Instance part="port" position={[-0.12, 0.06, 0.153]} />
-        {/* The port's flange lamp (the instanced port's own lamp is the template's, unseen) */}
-        <PoolLight position={[-0.12, 0.06, 0.273]} color="#ffc070" distance={0.9} decay={1.6} intensity={0.2} />
-        {/* The boiler, fatter for the heavy engine */}
-        <Instance part="boiler" position={[-0.04, 0.19, 0]} scale={heavyEngine ? [1.1, 1.2, 1.2] : 1} />
-        {!d.droneBay && <Instance part="finial" position={[0.02, heavyEngine ? 0.3 : 0.288, 0]} scale={0.04} />}
-        {stacks.map((x) => <Instance key={x} part="stack" position={[x, 0, 0]} />)}
-        {/* The heavy engine's flywheel on the near side, turning with the wheels */}
-        {heavyEngine && <group ref={fly} position={[0.1, 0.19, 0.165]}><Instance part="flywheel" /></group>}
-        {[-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), 0.12, sz * 0.125]} scale={0.05} />)}
-        <Instance part="cab" position={[0.22, 0.125, 0]} />
-        {d.droneBay && <Instance part="bay" position={[g.bayX, g.bayY, 0]} />}
-        {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}
-        {g.wheelXs.map((wx, n) => (
-          <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}><Instance part="guard" /></group>
-        ))}
-        {/* Dump bucket at the back, filling with what the drill cuts */}
-        <group ref={bucket}>
-          <Instance part="bucket" />
-          <group position={[0, 0.01, 0]}>
-            <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
-            <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
-          </group>
-        </group>
-        {/* The drill: a boom out to the pivot, with the lamp on its side; at the pivot the arm tilts
-            the bit (see armAngle), and the bit turns, each cone rolling on its journal */}
-        <group ref={drill}>
-          <Instance part="boom" />
-          <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
-          <PoolLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
-          <group ref={arm} scale={d.drill === 'heavy' ? 1.18 : 1}>
-            <Instance part="arm" />
-            {d.drill === 'heavy' && <Instance part="armCoil" />}
-            <group ref={bit} position={[0.08, 0, 0]}>
-              <Instance part="bit" />
-              {[0, 1, 2].map((n) => (
-                <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
-                  <group position={[0.245, 0.092, 0]} rotation={[0, 0, -(Math.PI / 2 + TRICONE.journal)]}>
-                    <group ref={(g) => { if (g) cones.current[n] = g; }}><Instance part="cone" /></group>
-                  </group>
-                </group>
-              ))}
+        {/* The whole model, as a turn moves it (see turnPoses) */}
+        <group ref={body}>
+          {/* Hull: riveted frame and a painted body lined in brass, a rusty boiler on saddles with a
+              brass steam dome and a crowned stack, finials on the back corners, and a glass cab
+              dome over a valve. Faint field coils round the boiler; now and then a spark runs
+              along the lining or round a coil. What depends on the design is baked into a few
+              meshes; the fittings every design shares are drawn for all vehicles at once (see
+              VEHICLE_KIT). */}
+          <Baked deps={designKey}>
+            <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
+            <mesh position={[0.02, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[2 * hw - 0.24, 0.12, 0.3]} /></mesh>
+            {/* Heavy duty: a riveted iron I-beam under the frame, with gusset plates at its ends */}
+            {heavyFrame && (
+              <>
+                <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
+                <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
+                {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
+                {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
+                  <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
+                ))}
+              </>
+            )}
+            {/* Brass lining, broken round the quantum port */}
+            {[0.1, 0.02].flatMap((y) => [[-(hw - 0.17), -0.18], [-0.09, hw - 0.13]].map(([x0, x1]) => (
+              <mesh key={`${y}${x0}`} position={[(x0 + x1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[x1 - x0, 0.006, 0.004]} /></mesh>
+            )))}
+            {[-(hw - 0.15), hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
+              <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
+            )))}
+            {[-0.11, 0.06].map((x) => <mesh key={x} position={[x, 0.13, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.03, 0.15]} /></mesh>)}
+            {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
+            {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
+            <SurfaceSparks every={5} size={0.007} paths={[
+              [[-(hw - 0.17), 0.1, 0.154], [hw - 0.13, 0.1, 0.154]],
+              arcPath([-0.07, 0.19, 0], 0.078, -Math.PI / 2, Math.PI / 2, 'yz', 12),
+            ]} />
+          </Baked>
+          <Instance part="port" position={[-0.12, 0.06, 0.153]} />
+          {/* The port's flange lamp (the instanced port's own lamp is the template's, unseen) */}
+          <PoolLight position={[-0.12, 0.06, 0.273]} color="#ffc070" distance={0.9} decay={1.6} intensity={0.2} />
+          {/* The boiler, fatter for the heavy engine */}
+          <Instance part="boiler" position={[-0.04, 0.19, 0]} scale={heavyEngine ? [1.1, 1.2, 1.2] : 1} />
+          {!d.droneBay && <Instance part="finial" position={[0.02, heavyEngine ? 0.3 : 0.288, 0]} scale={0.04} />}
+          {stacks.map((x) => <Instance key={x} part="stack" position={[x, 0, 0]} />)}
+          {/* The heavy engine's flywheel on the near side, turning with the wheels */}
+          {heavyEngine && <group ref={fly} position={[0.1, 0.19, 0.165]}><Instance part="flywheel" /></group>}
+          {[-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), 0.12, sz * 0.125]} scale={0.05} />)}
+          <Instance part="cab" position={[0.22, 0.125, 0]} />
+          {d.droneBay && <Instance part="bay" position={[g.bayX, g.bayY, 0]} />}
+          {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}
+          {g.wheelXs.map((wx, n) => (
+            <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}><Instance part="guard" /></group>
+          ))}
+          {/* Dump bucket at the back, filling with what the drill cuts */}
+          <group ref={bucket}>
+            <Instance part="bucket" />
+            <group position={[0, 0.01, 0]}>
+              <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
+              <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
             </group>
           </group>
+          {/* The drill: a boom out to the pivot, with the lamp on its side; at the pivot the arm tilts
+              the bit (see armAngle), and the bit turns, each cone rolling on its journal */}
+          <group ref={drill}>
+            <Instance part="boom" />
+            <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
+            <PoolLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
+            <group ref={arm} scale={d.drill === 'heavy' ? 1.18 : 1}>
+              <Instance part="arm" />
+              {d.drill === 'heavy' && <Instance part="armCoil" />}
+              <group ref={bit} position={[0.08, 0, 0]}>
+                <Instance part="bit" />
+                {[0, 1, 2].map((n) => (
+                  <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
+                    <group position={[0.245, 0.092, 0]} rotation={[0, 0, -(Math.PI / 2 + TRICONE.journal)]}>
+                      <group ref={(g) => { if (g) cones.current[n] = g; }}><Instance part="cone" /></group>
+                    </group>
+                  </group>
+                ))}
+              </group>
+            </group>
+          </group>
+          {vehicle.wheels.map((_, n) => <group key={n} ref={(g) => { wheels.current[n] = g; }}><Instance part="wheel" /></group>)}
+        </group>
+        {/* The jack a turntable turn lifts it on: a brass screw on an iron foot */}
+        <group ref={jack} position={[0, g.wheelY - g.wheelR, 0]} visible={false}>
+          <mesh position={[0, 0.01, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.16, 0.02, 0.16]} /></mesh>
+          <mesh ref={screw} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.028, 0.034, 1, 10]} /></mesh>
         </group>
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
       </group>
-      {vehicle.wheels.map((_, n) => <group key={n} ref={(g) => { wheels.current[n] = g; }}><Instance part="wheel" /></group>)}
     </>
   );
 }

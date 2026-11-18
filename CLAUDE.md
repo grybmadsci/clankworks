@@ -10,7 +10,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
   page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
   `src/worker/state.ts` builds `HudState`.
-- `src/game/Game.ts` (~2.8k lines): all game logic (tools, buildings, depot siting, vehicles,
+- `src/game/Game.ts` (~2.9k lines): all game logic (tools, buildings, depot siting, vehicles,
   drones, struts, collapses, tutorial). `src/game/defs.ts`: what the HUD shares with it (tools,
   costs, alerts, tutorial, material key), so the page never loads Game.ts. `tech.ts`: research
   tree and building constants (`DEPOT`, `GIRDER`, ...), and vehicle designs (`VehicleDesign`,
@@ -19,7 +19,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
-  `Entities.tsx` (~1.4k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
+  `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
   hologram shaders), `lightPool.tsx`, `renderGate.ts`, `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
@@ -37,8 +37,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
-- Levels: `normal`, `debug` and `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
-  bedrock gallery, `layout.gallery`, with a depot at its left end).
+- Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
+  bedrock gallery, `layout.gallery`, with a depot at its left end) and `turns` (the turn demo: a
+  vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`).
+- A vehicle turns round as its `turnStyle` has it (`turnTime(v)`, not a constant); `turnPoses` in
+  Entities.tsx poses it. The `whole` styles draw the whole model mirrored when facing left, so
+  wheels and mudguards are placed in the turning `body` group, not from physics, during a turn.
 - **Vehicles are drawn baked and instanced** (`src/render/batching.tsx`): each draw costs ~13µs
   of CPU, so a model of many little meshes doesn't scale. A design-dependent fitting goes in the
   hull's `<Baked>` in VehicleModel; one every design shares goes in `VEHICLE_KIT` with an
@@ -66,7 +70,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (17 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (19 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`). Only HUD/DOM checks use `page.evaluate`. Smoke's

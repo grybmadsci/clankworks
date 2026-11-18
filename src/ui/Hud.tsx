@@ -334,8 +334,8 @@ function applySettings(s: SettingsData) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* storage unavailable: settings last this session */ }
 }
 
-/** Reload the page into a level: the normal shift, the debug level or the vehicle showroom (see Game.create). */
-function loadLevel(level: 'debug' | 'vehicles' | null) {
+/** Reload the page into a level: the normal shift, the debug level, the vehicle showroom or the turn demo (see Game.create). */
+function loadLevel(level: 'debug' | 'vehicles' | 'turns' | null) {
   const u = new URL(location.href);
   if (level) u.searchParams.set('level', level); else u.searchParams.delete('level');
   location.href = u.href;
@@ -353,6 +353,7 @@ function MainMenu({ onResume, onSettings }: { onResume: () => void; onSettings: 
         <button className="quiet" onClick={() => loadLevel(null)}>Restart shift</button>
         <button className="quiet" onClick={() => loadLevel('debug')}>Load debug level</button>
         <button className="quiet" onClick={() => loadLevel('vehicles')}>Load vehicle showroom</button>
+        <button className="quiet" onClick={() => loadLevel('turns')}>Load turn demo</button>
       </div>
     </div>
   );

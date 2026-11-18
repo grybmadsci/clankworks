@@ -40,7 +40,7 @@ async function init(m: Extract<ToWorker, { type: 'init' }>) {
   setSoundRemote((sound, args) => post({ type: 'sound', sound, args }));
   post({ type: 'stage', stage: 'boot' });
   if (!navigator.gpu) throw new Error('This game needs WebGPU (compute shaders). Try a recent Chrome or Edge.');
-  const level: Level = param('level') === 'debug' ? 'debug' : param('level') === 'vehicles' ? 'vehicles' : 'normal';
+  const level: Level = (['debug', 'vehicles', 'turns'] as const).find((l) => l === param('level')) ?? 'normal';
   const g = game = await Game.create(undefined, level);
   // For the tests and debugging tools (see scripts/browser.mjs's inSim).
   Object.assign(self, { __game: g, __quality: quality });
@@ -72,9 +72,10 @@ async function init(m: Extract<ToWorker, { type: 'init' }>) {
   root.render(
     <>
       <Scene game={g} onProgress={(f) => post({ type: 'stage', stage: 'compile', progress: f })} onLoaded={() => {
-        // The showroom opens looking down its gallery, from its depot.
+        // The showroom opens looking down its gallery, from its depot; the turn demo on its middle.
         const gal = g.layout.gallery;
-        if (gal) view.goto(gal.depot + 3.5, gal.floors[0] + 2.5);
+        if (gal && g.level === 'turns') view.goto(gal.x0 + 3.5 * gal.bayW, (gal.floors[0] + gal.floors[1]) / 2 + 1.2);
+        else if (gal) view.goto(gal.depot + 3.5, gal.floors[0] + 2.5);
         post({ type: 'stage', stage: 'done' });
       }} />
       <Reporter game={g} />

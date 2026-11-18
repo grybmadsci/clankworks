@@ -41,8 +41,8 @@ export interface WorldLayout {
   /** Height (world units) of the ground surface above the base, where the intro drill starts. */
   surfaceY: number;
   /**
-   * The vehicle showroom's gallery (the 'vehicles' level only): its tiers' floors (world y, lowest
-   * first), its left wall, where its depot stands on the lowest tier, and the left edge and width
+   * The vehicle showroom's gallery (the 'vehicles' and 'turns' levels only): its tiers' floors
+   * (world y, lowest first), its left wall, where the showroom's depot stands on the lowest tier, and the left edge and width
    * (world units) of its bays, one vehicle to a bay.
    */
   gallery?: { floors: number[]; wall: number; depot: number; x0: number; bayW: number; bays: number };
@@ -68,9 +68,10 @@ export class WorldGen {
   /**
    * `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's
    * debug setup). 'vehicles' adds the vehicle showroom: a gallery right of the start cavern with
-   * four tiers of sixteen bays, cut in bedrock so its long roofs hold without struts.
+   * four tiers of sixteen bays, cut in bedrock so its long roofs hold without struts. 'turns' adds
+   * the turn demo's: two tiers of seven wide bays.
    */
-  constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' = 'normal') {
+  constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' | 'turns' = 'normal') {
     const debug = level === 'debug';
     const rand = mulberry32(seed);
     this.nA = makeNoise2(seed + 1); this.nB = makeNoise2(seed + 2); this.nC = makeNoise2(seed + 3); this.nD = makeNoise2(seed + 4);
@@ -158,19 +159,21 @@ export class WorldGen {
       emitters.push({ x: ci, y: cj - 3, radius: 4, type: Emit.Magma, rate: 0.006 });
     }
 
-    // The showroom goes in last, so nothing generated earlier pokes into it. It starts just past the
-    // start cavern, so the depot at its left end (16 cells, with room for both ramps) is in the
-    // base's dig range.
-    const tierRows = 10, shelfRows = 2, bays = 16, bayCells = 10, gi0 = i0 + 24, tiers = 4, depotCells = 16;
-    if (level === 'vehicles') {
-      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + depotCells + bays * bayCells + 7, j0: floorJ, j1: floorJ + tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
+    // The showroom (and the turn demo's gallery) goes in last, so nothing generated earlier pokes
+    // into it. It starts just past the start cavern, so the showroom's depot at its left end (16
+    // cells, with room for both ramps) is in the base's dig range. The turn demo's bays are wider,
+    // for its vehicles to drive back and forth in.
+    const gal = level === 'vehicles' ? { tiers: 4, bays: 16, bayCells: 10, depotCells: 16 } : level === 'turns' ? { tiers: 2, bays: 7, bayCells: 18, depotCells: 0 } : null;
+    const tierRows = 10, shelfRows = 2, gi0 = i0 + 24;
+    if (gal) {
+      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + gal.depotCells + gal.bays * gal.bayCells + 7, j0: floorJ, j1: floorJ + gal.tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
     }
 
     this.layout = {
       seed, surfaceRow, startJ, floorJ,
-      gallery: level === 'vehicles'
-        ? { floors: Array.from({ length: tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL),
-          wall: gi0 * CELL, depot: (gi0 + 8) * CELL + 0.1, x0: (gi0 + depotCells + 4) * CELL, bayW: bayCells * CELL, bays }
+      gallery: gal
+        ? { floors: Array.from({ length: gal.tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL),
+          wall: gi0 * CELL, depot: (gi0 + 8) * CELL + 0.1, x0: (gi0 + gal.depotCells + 4) * CELL, bayW: gal.bayCells * CELL, bays: gal.bays }
         : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).

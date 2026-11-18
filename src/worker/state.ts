@@ -3,7 +3,7 @@ import { CELL, Z_ACTORS, Z_LANE } from '../config';
 import { TUTORIAL } from '../game/defs';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
-import { allDesigns, designParts, vehicleStats } from '../game/tech';
+import { TURN_STYLES, allDesigns, designParts, vehicleStats } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -31,12 +31,23 @@ function inspection(game: Game, now: number) {
 }
 
 /**
- * The showroom's tags (level 'vehicles' only): over each vehicle its bin, drill, engine and bay,
- * flagged when the design couldn't be built; at the left end of each tier, its chassis.
+ * The showroom's tags (level 'vehicles'): over each vehicle its bin, drill, engine and bay,
+ * flagged when the design couldn't be built; at the left end of each tier, its chassis. In the
+ * turn demo (level 'turns'), each vehicle's way of turning round, and each tier's wheelbase.
  */
 function showroomTags(game: Game): HudState['tags'] {
   const g = game.layout.gallery;
-  if (game.level !== 'vehicles' || !g) return [];
+  if (!g) return [];
+  if (game.level === 'turns') {
+    return [
+      ...g.floors.map((y, t) => ({ id: `tier${t}`, title: t ? 'Long wheelbase' : 'Short wheelbase', text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) })),
+      ...game.vehicles.map((v) => {
+        const p = v.body.translation(), s = TURN_STYLES[v.turnStyle];
+        return { id: `v${v.id}`, title: s.name, text: `${s.blurb} · ${s.whole ? 'whole vehicle' : 'moves parts'} · ${s.time}s`, bad: false, ...ndc(p.x, p.y + 1.15, Z_LANE) };
+      }),
+    ];
+  }
+  if (game.level !== 'vehicles') return [];
   const tiers = g.floors.map((y, t) => {
     const d = allDesigns()[t * g.bays];
     return { id: `tier${t}`, title: `${d.length} wheelbase · ${d.frame} duty`, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) };

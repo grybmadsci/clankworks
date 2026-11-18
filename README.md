@@ -9,7 +9,7 @@ npm install
 npm run dev        # http://localhost:5287 — needs a WebGPU browser (recent Chrome / Edge)
 npm run smoke      # end-to-end test in Chromium (see Testing)
 npm run smoke:win  # same test from WSL, in Windows Chrome on the real GPU
-npm run debug-level:win  # checks the debug level, the vehicle turning around, designed vehicles and the showroom
+npm run debug-level:win  # checks the debug level, the vehicle turning around, designed vehicles, the showroom and the turn demo
 npm run build
 ```
 
@@ -233,6 +233,20 @@ the bay fastest. A tag over each gives its number and build, marked when it coul
 their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
 on the lowest tier, so new designs can be built and driven out among them.
 
+**Turn demo.** *Load turn demo* (or `?level=turns`) tries out ways for a vehicle to turn round,
+side by side: each of seven vehicles drives back and forth along its bay and turns its own way
+at each end, a short wheelbase on the lower tier and a long one above (`TURN_STYLES` in
+`tech.ts`, drawn by `turnPoses` in `Entities.tsx`). Four move the ends across a hull that stays
+put: *swing* (the game's own: drill and bin tuck in and swing past each other), *over the top*
+(the drill arcs over the roof, the bin over behind it), *turret* (both turn round together on a
+turntable) and *retract* (both draw into the hull and push out of the other end). Three turn
+the whole vehicle about, so the hull's fittings end up mirrored too: *jack and spin* (a jack
+lifts it and it spins round), *hop* (it crouches, jumps and turns in the air) and *lane U-turn*
+(it swings out into the lane and back). Whatever the style, the physics is the same: the hull
+holds still while the long chassis's middle axle crosses under it. Nothing ever shows its far
+side: a part turning edge-on swaps mirror there, and one turning right round is drawn mirrored
+front to back for the second half, so it ends up exactly as drawn for the other way.
+
 Settings (from the main menu) has a master volume slider and switches for each kind of alert:
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid
 actions or hints. They are saved in the browser.
@@ -249,7 +263,7 @@ The toolbar has three sections:
 | Section | Input | Action |
 | --- | --- | --- |
 | Orders | Right-click Select | The default plain cursor: a right-click (without dragging) returns to it from any tool, and gets out of a vehicle |
-| Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level, Load vehicle showroom) from anywhere and pauses the game; `Esc` again backs out |
+| Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level, Load vehicle showroom, Load turn demo) from anywhere and pauses the game; `Esc` again backs out |
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |

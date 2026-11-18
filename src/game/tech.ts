@@ -190,6 +190,22 @@ export function designSummary(d: VehicleDesign) {
     .map((t, n) => (n ? t.toLowerCase() : t)).join(' · ');
 }
 
+/**
+ * How a vehicle turns round (see Vehicle.turn), as tried side by side in the turn demo level
+ * ('turns'). Some move the drill and bin across a hull that stays put; the `whole` ones turn the
+ * whole vehicle about, so the hull's fittings end up mirrored as well. `time` is in seconds.
+ */
+export type TurnStyle = 'swing' | 'over' | 'turret' | 'retract' | 'turntable' | 'hop' | 'uturn';
+export const TURN_STYLES: Record<TurnStyle, { name: string; blurb: string; time: number; whole: boolean }> = {
+  swing: { name: 'Swing', blurb: 'Drill and bin tuck in and swing past each other', time: 1.1, whole: false },
+  over: { name: 'Over the top', blurb: 'Drill arcs over the roof, the bin over behind it', time: 1.8, whole: false },
+  turret: { name: 'Turret', blurb: 'Drill and bin turn round together on a turntable', time: 1.5, whole: false },
+  retract: { name: 'Retract', blurb: 'Drill and bin draw into the hull and out the other end', time: 1.4, whole: false },
+  turntable: { name: 'Jack and spin', blurb: 'A jack lifts it and it spins round', time: 2.4, whole: true },
+  hop: { name: 'Hop', blurb: 'It crouches, jumps and turns in the air', time: 1.2, whole: true },
+  uturn: { name: 'Lane U-turn', blurb: 'It swings out into the lane and back the other way', time: 2.2, whole: true },
+};
+
 /** Every design there is: each slot's two choices, in VEHICLE_PARTS order, the first slot varying slowest. */
 export function allDesigns(): VehicleDesign[] {
   const out: VehicleDesign[] = [];

@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, VEHICLE, type Cost, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, vehicleGeom, vehicleStats } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -59,10 +59,10 @@ const BORE = { reach: 0.65, height: 1.2, upHeight: 1.75, r: 0.2, bit: 0.16, marg
 const DRILL_AIM = 0.45, ARM_SWING = 1.0;
 /** How far past its safe span (as a fraction) a ceiling a vehicle digs gets braced (see braceBore). */
 const AUTO_STRUT = 0.9;
-/** Which level a game loads: the normal shift, the debug level, or the vehicle showroom. */
-export type Level = 'normal' | 'debug' | 'vehicles';
-/** Seconds a vehicle takes to turn around (see Vehicle.turn). */
-export const TURN_TIME = 1.1;
+/** Which level a game loads: the normal shift, the debug level, the vehicle showroom or the turn demo. */
+export type Level = 'normal' | 'debug' | 'vehicles' | 'turns';
+/** Seconds a vehicle takes to turn around (see Vehicle.turn), by its turn style. */
+export const turnTime = (v: Vehicle) => TURN_STYLES[v.turnStyle].time;
 /** Cells of rock a drone takes from a vehicle's bucket per pickup trip. */
 const PICKUP_CELLS = 8;
 
@@ -164,10 +164,14 @@ export interface Vehicle {
   /** Which way the drill points: 1 right, -1 left. */
   facing: 1 | -1;
   /**
-   * Turning around: the drill and bucket retract, swap ends and redeploy while the hull and wheels
-   * hold still. `t` runs 0..TURN_TIME; `facing` flips to `to` halfway.
+   * Turning around, while the hull and wheels hold still: drawn as its `turnStyle` has it (the
+   * drill and bucket swap ends, or the whole vehicle turns about). `t` runs 0..turnTime;
+   * `facing` flips to `to` halfway.
    */
   turn: { t: number; to: 1 | -1 } | null;
+  turnStyle: TurnStyle;
+  /** The turn demo's autopilot: it drives back and forth between x0 and x1, pausing at each end. */
+  demo?: { x0: number; x1: number; wait: number };
   /**
    * Where the drill aims: radians above (+) or below (-) level, whatever the hull's tilt (the arm
    * swings to hold it), so a ramp it cuts keeps one slope.
@@ -374,6 +378,29 @@ export class Game {
     this.gpu.setEmitters(this.emitters());
     if (this.level === 'debug') this.setUpDebug();
     if (this.level === 'vehicles') this.setUpShowroom();
+    if (this.level === 'turns') this.setUpTurnDemo();
+  }
+
+  /**
+   * The turn demo (level 'turns'): a vehicle for each way of turning round (see TURN_STYLES), short
+   * wheelbase on the lower tier and long on the upper, each driving back and forth along its bay
+   * and turning at each end.
+   */
+  private setUpTurnDemo() {
+    this.skipIntro();
+    this.skipTutorial();
+    for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
+    const g = this.layout.gallery!;
+    // The long one with every fitting, so each style shows what it does with all of them.
+    const designs: VehicleDesign[] = [DEFAULT_DESIGN, { length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }];
+    designs.forEach((d, tier) => (Object.keys(TURN_STYLES) as TurnStyle[]).forEach((style, n) => {
+      const x = g.x0 + (n + 0.5) * g.bayW, v = this.spawnVehicle({ x, y: g.floors[tier] + 0.45 }, -1, d, TURN_STYLES[style].name);
+      v.turnStyle = style;
+      v.demo = { x0: x - g.bayW * 0.22, x1: x + g.bayW * 0.22, wait: 1 + n * 0.25 };
+    }));
+    for (const id of this.wantedChunks()) this.chunks.loadNow(id);
+    this.rebuildColliders();
+    this.info('Turn demo: each vehicle drives back and forth, turning round its own way; short wheelbase below, long above. Click one to drive it yourself.');
   }
 
   /**
@@ -1466,7 +1493,7 @@ export class Game {
     }
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs],
-      body, wheels, motors, facing: 1, turn: null, drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      body, wheels, motors, facing: 1, turn: null, turnStyle: 'swing', drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -1622,14 +1649,33 @@ export class Game {
    */
   axleSide(v: Vehicle) {
     if (!v.turn) return v.facing;
-    const p = Math.min(1, Math.max(0, (v.turn.t / TURN_TIME - 0.15) / 0.7)), e = p * p * (3 - 2 * p);
+    const p = Math.min(1, Math.max(0, (v.turn.t / turnTime(v) - 0.15) / 0.7)), e = p * p * (3 - 2 * p);
     return -v.turn.to + 2 * v.turn.to * e;
   }
 
   /** Turn the vehicle being driven around, so the drill points the other way. */
   turnVehicle() {
-    const v = this.driving;
-    if (v && !v.turn) v.turn = { t: 0, to: v.facing === 1 ? -1 : 1 };
+    if (this.driving) this.startTurn(this.driving);
+  }
+
+  private startTurn(v: Vehicle) {
+    if (!v.turn) v.turn = { t: 0, to: v.facing === 1 ? -1 : 1 };
+  }
+
+  /**
+   * The turn demo's autopilot (see Vehicle.demo): drive at a walking pace to the end it's facing,
+   * wait, then head back, which turns it round first.
+   */
+  private demoInput(v: Vehicle, dt: number) {
+    const d = v.demo!, idle = { throttle: 0, tilt: 0, drill: false };
+    if (v.turn) return idle;
+    if (d.wait > 0) {
+      d.wait -= dt;
+      return d.wait > 0 ? idle : { throttle: -v.facing * 0.4, tilt: 0, drill: false };
+    }
+    const x = v.body.translation().x, end = v.facing === 1 ? d.x1 : d.x0;
+    if ((x - end) * v.facing >= 0) { d.wait = 0.8; return idle; }
+    return { throttle: v.facing * 0.4, tilt: 0, drill: false };
   }
 
   /**
@@ -1791,14 +1837,14 @@ export class Game {
    */
   private updateVehicles(dt: number) {
     for (const v of [...this.vehicles]) {
-      const input = v === this.driving ? this.drive : { throttle: 0, tilt: 0, drill: false };
+      const input = v === this.driving ? this.drive : v.demo ? this.demoInput(v, dt) : { throttle: 0, tilt: 0, drill: false };
       // The drill always leads: driving the other way turns the vehicle around first, and it holds
       // still while it does.
-      if (v === this.driving && input.throttle && Math.sign(input.throttle) !== v.facing) this.turnVehicle();
+      if (input.throttle && Math.sign(input.throttle) !== v.facing) this.startTurn(v);
       if (v.turn) {
         v.turn.t += dt;
-        if (v.turn.t >= TURN_TIME / 2 && v.facing !== v.turn.to) v.facing = v.turn.to;
-        if (v.turn.t >= TURN_TIME) v.turn = null;
+        if (v.turn.t >= turnTime(v) / 2 && v.facing !== v.turn.to) v.facing = v.turn.to;
+        if (v.turn.t >= turnTime(v)) v.turn = null;
       }
       const throttle = v.turn ? 0 : input.throttle;
       // Traction cut: pitched up past anything a cut ramp needs and still driving uphill (into a
