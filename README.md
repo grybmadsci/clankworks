@@ -216,7 +216,8 @@ bedrock right of the base, with one vehicle of each of the 64 designs parked in 
 the ones the design panel wouldn't build among them. Each tier is a chassis (short light, short
 heavy, long light, long heavy duty, from the bottom); along it the bin, drill, engine and bay vary,
 the bay fastest. A tag over each gives its number and build, marked when it couldn't be built, and
-their lamps are lit. They can be driven like any other.
+their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
+on the lowest tier, so new designs can be built and driven out among them.
 
 Settings (from the main menu) has a master volume slider and switches for each kind of alert:
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid

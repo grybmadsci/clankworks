@@ -38,7 +38,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
 - Levels: `normal`, `debug` and `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
-  bedrock gallery, `layout.gallery`).
+  bedrock gallery, `layout.gallery`, with a depot at its left end).
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of

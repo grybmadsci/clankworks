@@ -215,7 +215,11 @@ try {
     `G calls a drone onto the vehicle's bay (${aboard}); it rides along as the vehicle drives (${riding.off}m off its deck) and unloads into the bin, ore as copper ore and scrap as junk`);
 
   // The long chassis keeps its double axle at the rear: turning round, the middle axle crosses
-  // over, its wheel following it, while the hull holds level.
+  // over, its wheel following it, while the hull holds level. A fresh one, settled on the depot's
+  // flat deck: where the last one ends up on the ramp depends on the drone's timing, and on a
+  // slope a turn can let it slide.
+  await sim(() => { const g = window.__game, v = g.vehicles[0]; v.bucket = {}; g.scrapVehicle(v); g.buildVehicle({ ...v.design, droneBay: false }); });
+  await fastForward(1.5);
   const axle = () => sim(() => {
     const g = window.__game, v = g.vehicles[0], p = v.body.translation(), a = v.body.rotation();
     const local = (w) => { const q = w.translation(); return +((q.x - p.x) * Math.cos(a) + (q.y - p.y) * Math.sin(a)).toFixed(3); };
@@ -233,7 +237,7 @@ try {
     `turning round, the long chassis's middle axle crosses over so the double axle stays at the rear (${a0.mid} → ${a1.mid} → ${a2.mid}, its wheel at ${a2.wheel})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
-  // The vehicle showroom, from the main menu: one of every design, all parked and upright.
+  // The vehicle showroom, from the main menu: one of every design, all parked and upright, and a depot.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Load vehicle showroom' }).click();
   await page.waitForURL(/level=vehicles/);
@@ -241,13 +245,13 @@ try {
   await page.waitForTimeout(3000);
   const room = await sim(() => {
     const g = window.__game, names = new Set(g.vehicles.map((v) => JSON.stringify(v.design)));
-    return { n: g.vehicles.length, distinct: names.size, upright: g.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length, unstable: g.unstable.length, collapses: g.pendingCollapses.length };
+    return { n: g.vehicles.length, depots: g.depots.length, distinct: names.size, upright: g.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length, unstable: g.unstable.length, collapses: g.pendingCollapses.length };
   });
   const tags = await page.evaluate(() => ({ all: document.querySelectorAll('.bubble.tag').length, bad: document.querySelectorAll('.bubble.tag.bad').length }));
   await page.screenshot({ path: 'smoke-showroom.png' });
   console.log('showroom', JSON.stringify({ room, tags }));
-  check(room.n === 64 && room.distinct === 64 && room.upright === 64 && !room.unstable && !room.collapses && tags.all === 68 && tags.bad > 0,
-    `the vehicle showroom parks one of each of the 64 designs, upright, tagged with its build (${tags.bad} marked not buildable), under a roof that holds`);
+  check(room.n === 64 && room.depots === 1 && room.distinct === 64 && room.upright === 64 && !room.unstable && !room.collapses && tags.all === 68 && tags.bad > 0,
+    `the vehicle showroom parks one of each of the 64 designs, upright, beside a depot, tagged with its build (${tags.bad} marked not buildable), under a roof that holds`);
   check(errors.length === 0, `no console errors in the showroom (${errors.length})`);
   if (errors.length) console.log(errors.join('\n'));
 } finally {

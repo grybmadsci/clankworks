@@ -72,9 +72,9 @@ async function init(m: Extract<ToWorker, { type: 'init' }>) {
   root.render(
     <>
       <Scene game={g} onProgress={(f) => post({ type: 'stage', stage: 'compile', progress: f })} onLoaded={() => {
-        // The showroom opens looking down its gallery.
+        // The showroom opens looking down its gallery, from its depot.
         const gal = g.layout.gallery;
-        if (gal) view.goto(gal.x0 + 2 * gal.bayW, gal.floors[0] + 2.5);
+        if (gal) view.goto(gal.depot + 3.5, gal.floors[0] + 2.5);
         post({ type: 'stage', stage: 'done' });
       }} />
       <Reporter game={g} />

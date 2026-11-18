@@ -42,9 +42,10 @@ export interface WorldLayout {
   surfaceY: number;
   /**
    * The vehicle showroom's gallery (the 'vehicles' level only): its tiers' floors (world y, lowest
-   * first) and the left edge and width (world units) of its bays, one vehicle to a bay.
+   * first), its left wall, where its depot stands on the lowest tier, and the left edge and width
+   * (world units) of its bays, one vehicle to a bay.
    */
-  gallery?: { floors: number[]; x0: number; bayW: number; bays: number };
+  gallery?: { floors: number[]; wall: number; depot: number; x0: number; bayW: number; bays: number };
 }
 
 /** Background rock temperature by row: cool near the surface, hot near the bedrock. */
@@ -157,16 +158,19 @@ export class WorldGen {
       emitters.push({ x: ci, y: cj - 3, radius: 4, type: Emit.Magma, rate: 0.006 });
     }
 
-    // The showroom goes in last, so nothing generated earlier pokes into it.
-    const tierRows = 10, shelfRows = 2, bays = 16, bayCells = 10, gi0 = i0 + 44, tiers = 4;
+    // The showroom goes in last, so nothing generated earlier pokes into it. It starts just past the
+    // start cavern, so the depot at its left end (16 cells, with room for both ramps) is in the
+    // base's dig range.
+    const tierRows = 10, shelfRows = 2, bays = 16, bayCells = 10, gi0 = i0 + 24, tiers = 4, depotCells = 16;
     if (level === 'vehicles') {
-      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + bays * bayCells + 7, j0: floorJ, j1: floorJ + tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
+      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + depotCells + bays * bayCells + 7, j0: floorJ, j1: floorJ + tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
     }
 
     this.layout = {
       seed, surfaceRow, startJ, floorJ,
       gallery: level === 'vehicles'
-        ? { floors: Array.from({ length: tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL), x0: (gi0 + 4) * CELL, bayW: bayCells * CELL, bays }
+        ? { floors: Array.from({ length: tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL),
+          wall: gi0 * CELL, depot: (gi0 + 8) * CELL + 0.1, x0: (gi0 + depotCells + 4) * CELL, bayW: bayCells * CELL, bays }
         : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).

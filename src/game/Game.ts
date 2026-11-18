@@ -378,7 +378,7 @@ export class Game {
 
   /**
    * The vehicle showroom (level 'vehicles'): one vehicle of every design, buildable or not, parked
-   * in the gallery for comparing. A tier per chassis (short light, short heavy, long light, long
+   * in the gallery for comparing, and a depot at its left end to build more. A tier per chassis (short light, short heavy, long light, long
    * heavy duty, from the bottom), and along each the bin, drill, engine and bay, in that order of
    * slowest to fastest changing (see allDesigns).
    */
@@ -395,7 +395,9 @@ export class Game {
     // is loaded yet fall through before streaming gets to them.
     for (const id of this.wantedChunks()) this.chunks.loadNow(id);
     this.rebuildColliders();
-    this.info('Vehicle showroom: one of every design, in the gallery right of the base. Hover one with Info (I) for its build; click one to drive it.');
+    this.placeDepot(g.depot, g.floors[0] + 0.1);
+    for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
+    this.info('Vehicle showroom: one of every design, in the gallery right of the base. Hover one with Info (I) for its build; click one to drive it, or click the depot to design another.');
   }
 
   /** The debug level's start (see create): skip the intro and tutorial, build, stock up. */

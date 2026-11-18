@@ -39,7 +39,7 @@ function showroomTags(game: Game): HudState['tags'] {
   if (game.level !== 'vehicles' || !g) return [];
   const tiers = g.floors.map((y, t) => {
     const d = allDesigns()[t * g.bays];
-    return { id: `tier${t}`, title: `${d.length} wheelbase · ${d.frame} duty`, text: '', bad: false, ...ndc(g.x0 - 1.4, y + 0.6, Z_LANE) };
+    return { id: `tier${t}`, title: `${d.length} wheelbase · ${d.frame} duty`, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) };
   });
   return [...tiers, ...game.vehicles.map((v) => {
     const p = v.body.translation(), parts = designParts(v.design), errors = vehicleStats(v.design, game.bucketSize).errors;
