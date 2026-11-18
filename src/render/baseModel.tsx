@@ -9,7 +9,7 @@ import { gearGeometry } from './gear';
 import { rustMaterial } from './materials';
 import { WallMount } from './mount';
 import { PoolLight, type PooledLight } from './lightPool';
-import { HUB, PAD_X } from '../game/base';
+import { DECK_HALF, HUB, PAD_X } from '../game/base';
 
 /**
  * The base's model — a steam boiler powered by quantum energy, a bit worse for wear — and the kit
@@ -187,7 +187,7 @@ function SteamEngine({ game, position, rotation = 0, side = 1, cog = 0.13, teeth
  * with scroll brackets.
  */
 function PadDeck() {
-  const y = PAD_Y - 0.03, front = -0.39, back = -0.95, w = 1.9;
+  const y = PAD_Y - 0.03, front = -0.39, back = -0.95, w = DECK_HALF * 2;
   const lit = useMemo(() => glow(0.45, 1.25, 1.6), []);
   useFrame(({ clock }) => { const k = 0.9 + Math.sin(clock.elapsedTime * 2.3) * 0.08; lit.color.setRGB(0.45 * k, 1.25 * k, 1.6 * k); });
   const traces = useMemo<V3[][]>(() => [

@@ -304,9 +304,14 @@ function rustGraph(local: boolean) {
   // Not positionLocal: instancing overwrites that with where each copy is.
   const p = local ? positionGeometry : positionWorld;
   const blotch = noise(p.xy.mul(3.3).add(p.z.mul(2.1))).mul(0.5).add(0.5).add(noise(p.xy.mul(13).add(p.z.mul(7))).mul(0.18));
-  const patches = smoothstep(float(0.85).sub(amount.mul(0.6)), float(0.95).sub(amount.mul(0.5)), blotch);
+  // Buildings (world space) rust less, in distinct patches with ragged, sharp edges and few drips;
+  // vehicles and drones (local) keep their broader, streakier weathering.
+  const ragged = blotch.add(noise(p.xy.mul(28).add(p.z.mul(17))).mul(0.07));
+  const patches = local
+    ? smoothstep(float(0.85).sub(amount.mul(0.6)), float(0.95).sub(amount.mul(0.5)), blotch)
+    : smoothstep(float(0.84).sub(amount.mul(0.3)), float(0.88).sub(amount.mul(0.3)), ragged);
   // Drips: long thin noise along the vertical, strongest just below the patches.
-  const drip = smoothstep(0.5, 0.85, noise(vec2(p.x.mul(30).add(p.z.mul(11)), p.y.mul(1.3))).mul(0.5).add(0.5)).mul(amount);
+  const drip = smoothstep(0.5, 0.85, noise(vec2(p.x.mul(30).add(p.z.mul(11)), p.y.mul(1.3))).mul(0.5).add(0.5)).mul(amount).mul(local ? 1 : 0.25);
   const corrosion = clamp(patches.add(drip.mul(0.7)), 0, 1);
   const rustColor = mix(materialReference('rustDark', 'color'), materialReference('rustLight', 'color'), noise(p.xy.mul(45).add(p.z.mul(20))).mul(0.5).add(0.5));
   const pits = smoothstep(0.72, 0.9, noise(p.xy.mul(70).add(p.z.mul(31))).mul(0.5).add(0.5)).mul(0.35);

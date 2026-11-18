@@ -22,7 +22,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
   `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
-  `face.tsx` (the base's kaomoji face, acting out each mood, on five displays cycled with C), `stockpile.tsx` (the pallet
+  `face.tsx` (the base's face: a kaomoji acting out each mood on a widescreen scope), `stockpile.tsx` (the pallet
   racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
   `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
@@ -43,12 +43,14 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
   bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
-  (the face demo: a line in each mood, a HUD panel to switch `faceDisplay`; `?face=n` picks one
-  anywhere).
-- **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`). The furnace (a `Smelter`) and
-  its vehicle depot aren't placed: `deployFurnace`/`deployDepot` unfold them from its left and
-  right sides (`WINGS` in base.ts; the depot is `wing`, fenced at the base end). The start
-  cavern's struts stand clear of both. `placeDepot` stays for the showroom and tests.
+  (the face demo: the base talking through a line in each mood).
+- **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`, derived from `FACE` so it sits
+  in the deck's room right of the face). The furnace (a `Smelter`) and its vehicle depot aren't
+  placed: `deployFurnace`/`deployDepot` unfold them left of the stockpile racks and from the
+  base's right (`WINGS` in base.ts; the depot is `wing`, fenced at the base end). The start
+  cavern's struts stand clear of them. `placeDepot` stays for the showroom and tests.
+- Buildings' rust (world-space `rustMaterial`) is light and patchy; vehicles' and drones' (`local`)
+  is heavier and streakier. Both are the one `rustGraph` per space, so tune it there.
 - **The base talks**: `info`/`warn` also `say` the line through its face (`Game.voice`, a short
   queue, with a `Mood`); the HUD types it out in a bubble pinned over the face (`HudState.voice`).
 - A vehicle turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short

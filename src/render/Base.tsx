@@ -115,7 +115,7 @@ export function Base({ game }: { game: Game }) {
     return {
       festoon,
       wire: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(festoon), 32, 0.004, 4, false),
-      padRing: new THREE.TorusGeometry(0.15, 0.012, 6, 24),
+      padRing: new THREE.TorusGeometry(0.15, 0.006, 6, 32),
       // A cable that came loose and hangs from the festoon hook.
       looseCable: new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
         new THREE.Vector3(-1.42, 1.93, -0.98), new THREE.Vector3(-1.5, 1.6, -0.95), new THREE.Vector3(-1.44, 1.32, -0.93), new THREE.Vector3(-1.52, 1.12, -0.92),
@@ -154,8 +154,8 @@ export function Base({ game }: { game: Game }) {
     });
     // The pad ring: green while its drone is docked, slow amber blink while it's out, dark with none.
     const drone = game.bots.find((b) => !b.dead && b.pad === 'main:0'), blink = Math.sin(t * 3) > 0;
-    if (drone?.state === 'docked') ref.pad.current.color.setRGB(0.3, 2.2, 0.6);
-    else if (drone) ref.pad.current.color.setRGB(blink ? 2.4 : 0.3, blink ? 1.2 : 0.15, 0);
+    if (drone?.state === 'docked') ref.pad.current.color.setRGB(0.22, 1.6, 0.45);
+    else if (drone) ref.pad.current.color.setRGB(blink ? 1.8 : 0.25, blink ? 0.9 : 0.12, 0);
     else ref.pad.current.color.setRGB(0.12, 0.07, 0.05);
   });
 

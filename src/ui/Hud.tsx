@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource } from '../config';
-import { ALERTS, COST, FACE_DISPLAYS, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
+import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
@@ -33,7 +33,7 @@ const TOOLS = [...ORDERS, ...BUILDINGS];
 /** The base's upgrades: wings that unfold from its sides, bought with a press rather than placed. */
 const WINGS = [
   { id: 'furnace', call: 'deployFurnace', key: '4', label: 'Furnace', icon: 'smelter',
-    hint: 'Unfolds a furnace from the base\'s left side. It smelts ore from the stockpile into plates and bars, whichever ore there is most of' },
+    hint: 'Unfolds a furnace left of the stockpile racks, beside the base. It smelts ore from the stockpile into plates and bars, whichever ore there is most of' },
   { id: 'depot', call: 'deployDepot', key: '7', label: 'Depot', icon: 'depot',
     hint: 'Unfolds a vehicle depot from the base\'s right side, ramped down to the floor. It builds one mining vehicle at a time, which unloads its bucket here' },
 ] as const;
@@ -90,7 +90,6 @@ export function Hud() {
       const wing = WINGS.find((w) => w.key === e.key);
       if (wing) sim.call(wing.call);
       if (e.key === 'b') sim.call('buildBot');
-      if (e.key === 'c') sim.call('cycleFace');
       if (e.key === 'v') sim.call('openDesigner');
       if (game.driving && e.key === 'g') sim.call('callDrone');
       if (game.driving && e.key === 'e') sim.call('dumpBucket');
@@ -179,7 +178,7 @@ export function Hud() {
               })}
             </div>
           )}
-          <p className="help">Left-click: use tool · Right-click: plain cursor · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it · C: the base's face</p>
+          <p className="help">Left-click: use tool · Right-click: plain cursor · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it</p>
         </aside>
       )}
 
@@ -221,18 +220,6 @@ export function Hud() {
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
-
-      {game.face.demo && (
-        <aside className="panel face-demo">
-          <h3>Face display <span>C cycles</span></h3>
-          {FACE_DISPLAYS.map((f, n) => (
-            <button key={f.name} className={game.face.display === n + 1 ? 'active' : ''} data-tip={f.blurb} onClick={() => { sim.set({ faceDisplay: n + 1 }); force((k) => k + 1); }}>
-              <b>{n + 1}</b>{f.name}
-            </button>
-          ))}
-          <p>{FACE_DISPLAYS[game.face.display - 1].blurb}</p>
-        </aside>
-      )}
 
       <Bubbles />
       <Inspector />

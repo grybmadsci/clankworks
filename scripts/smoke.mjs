@@ -237,12 +237,13 @@ try {
     const again = g.smelters.length === 1 && g.depots.filter((p) => p.wing).length === 1 && g.log.slice(log).every((l) => /already out/.test(l.text));
     const wings = { furnace: +(s.x - d.x).toFixed(2), depot: +(dep.x - d.x).toFixed(2), fenced: dep.sides[0] === null, ramp: !!dep.sides[1], again, pads: g.padsAt(g.bases[0]) };
     const occupiedAlong = (path) => (path ?? []).filter((p) => g.buildingAt(p.x, p.y)).length;
-    // From the floor left of the furnace to over the base beside it: over the furnace.
-    const around = g.route(s.x - 1.3, s.y + 0.4, s.x + 0.8, s.y + 1.3, 0.3);
+    // From the floor left of the furnace (at the cavern's end) to over the stockpile racks right of
+    // it: over the furnace.
+    const around = g.route(s.x - 0.7, s.y + 0.3, s.x + 0.9, s.y + 1.3, 0.3);
     // Wall the smelter in with "building" cells up to the ceiling: now there is no way around.
     const saved = [];
     for (let j = Math.floor(s.y / 0.25); j < Math.floor(s.y / 0.25) + 14; j++) for (let i = Math.floor((s.x - 0.45) / 0.25); i <= Math.floor((s.x + 0.45) / 0.25); i++) { saved.push([j * 512 + i, t.occupied[j * 512 + i]]); t.occupied[j * 512 + i] = 1; }
-    const past = g.route(s.x - 1.3, s.y + 0.4, s.x + 0.8, s.y + 1.3, 0.3);
+    const past = g.route(s.x - 0.7, s.y + 0.3, s.x + 0.9, s.y + 1.3, 0.3);
     for (const [k2, v] of saved) t.occupied[k2] = v;
     return { wings, around: around ? { len: around.length, through: occupiedAlong(around) } : null, past: past ? { len: past.length, through: occupiedAlong(past) } : null };
   });
@@ -889,7 +890,7 @@ try {
     g.tool = 'dig';
     const d = g.layout.depot;
     // In front of the stockpile racks: the tests never dig there.
-    return { at: { x: d.x - 3.4, y: d.y + 1.2 }, struts: g.struts.length, bots: g.bots.length };
+    return { at: { x: d.x - 2.0, y: d.y + 1.2 }, struts: g.struts.length, bots: g.bots.length };
   });
   Object.assign(ui, await toScreen(ui.at.x, ui.at.y, 0));
   await page.getByRole('button', { name: /Strut/ }).click();

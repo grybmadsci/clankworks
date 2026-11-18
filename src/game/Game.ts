@@ -15,8 +15,7 @@ import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
-import { ALERTS, BRUSH, COST, FACE_DISPLAYS, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
-import { param } from '../params';
+import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
 type Vec = { x: number; y: number };
@@ -313,8 +312,6 @@ export class Game {
   private voiceQueue: { text: string; mood: Mood }[] = [];
   /** When the base last said anything: a while after, it nods off. */
   lastSpoke = 0;
-  /** Which display the base's face is shown on (1 to FACE_DISPLAYS.length; see ?face= and cycleFace). */
-  faceDisplay = Math.min(FACE_DISPLAYS.length, Math.max(1, Math.round(Number(param('face')) || 1)));
   pendingCollapses: PendingCollapse[] = [];
   unstable: Unstable[] = [];
   /** Incremented whenever entity lists change, so React can re-render the lists. */
@@ -431,8 +428,7 @@ export class Game {
 
   /**
    * The face demo (level 'faces'): the base deployed with both wings out and a full stockpile,
-   * saying a line in each mood in turn, so the face displays (FACE_DISPLAYS, switched in the HUD or
-   * with C) can be compared.
+   * saying a line in each mood in turn, to watch its face act each one out.
    */
   private setUpFaceDemo() {
     this.skipIntro();
@@ -918,14 +914,6 @@ export class Game {
     this.voiceQueue.push({ text, mood });
     if (this.voiceQueue.length > 3) this.voiceQueue.shift();
     if (!this.voice || this.time >= this.voice.talkUntil + 0.6) this.nextLine();
-  }
-
-  /** The C key: show the base's face on the next display, and have it show off the new look. */
-  cycleFace() {
-    this.faceDisplay = (this.faceDisplay % FACE_DISPLAYS.length) + 1;
-    this.voiceQueue = [];
-    this.voice = null;
-    this.say(`${FACE_DISPLAYS[this.faceDisplay - 1].name}. How do I look?`, 'happy');
   }
 
   private nextLine() {
@@ -2065,7 +2053,7 @@ export class Game {
   }
 
   /**
-   * The Furnace upgrade: the smelter unfolds from the base's left side (see WINGS), hung off the
+   * The Furnace upgrade: the smelter unfolds left of the stockpile racks (see WINGS), hung off the
    * wall like the base, so it needs no floor of its own. One per base; if it's lost, it can be
    * deployed again.
    */

@@ -10,7 +10,7 @@ export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'g
 export type Overlay = 0 | 1 | 2 | 3 | 4;
 export const COST = {
   strut: { scrap: 2 },
-  /** The Furnace upgrade: the smelter unfolding from the base's left side. */
+  /** The Furnace upgrade: the smelter unfolding left of the stockpile racks. */
   smelter: { scrap: 8 },
   bot: { plates: 3 },
 } as const;
@@ -110,7 +110,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Smelt plates',
     objective: true,
-    text: 'Press Furnace (4) to deploy the furnace from the base\'s left side (it costs scrap). It turns each ore into a copper plate.',
+    text: 'Press Furnace (4) to deploy the furnace beside the stockpile, left of the base (it costs scrap). It turns each ore into a copper plate.',
     items: [
       { label: 'Deploy the furnace', done: (g) => g.smelters.length > 0 },
       { label: 'Make 3 plates', done: (g) => g.platesMade >= 3, progress: (g) => `${Math.min(3, g.platesMade)} / 3` },
@@ -145,15 +145,3 @@ export const MATERIAL_KEY = [
  * anything in a while.
  */
 export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
-
-/**
- * The displays the base's face (kaomoji acting out each mood) can be shown on: C cycles them,
- * ?face=n picks one. All but the first are wider than tall, to fit the longer faces.
- */
-export const FACE_DISPLAYS = [
-  { name: 'Porthole scope', blurb: 'A round green phosphor oscilloscope behind a riveted brass porthole.' },
-  { name: 'Widescreen scope', blurb: 'A wide green phosphor tube in a long riveted iron box, knobs either side.' },
-  { name: 'Fluorescent tube', blurb: 'A long glass vacuum-fluorescent tube on brass saddles, glowing cyan through its fine grid.' },
-  { name: 'Amber marquee', blurb: 'A strip of amber dot-matrix bulbs in a riveted frame, chaser lights round the rim.' },
-  { name: 'Amber terminal', blurb: 'A wide amber monochrome screen in a bakelite cabinet, with scanlines and a power lamp.' },
-] as const;

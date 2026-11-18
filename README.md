@@ -42,26 +42,26 @@ one pad on that deck; more drones need more pads, an outpost's or a vehicle's dr
 furnace, depot, outposts, drones and the vehicle share its look: matte brass, weathered copper
 and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
 
-**Its face.** Beside the pad, the base wears a face on a screen (`src/render/face.tsx`), and talks
-to you through it: each log line is also said aloud, typed out in a speech bubble over the face
-while its mouth moves, a few lines queued at most. The face is a kaomoji acting out the line's mood
-(`Mood` in `defs.ts`, `ANTICS` in `face.tsx`): putting on sunglasses when there's nothing much to
-say, waving at news, dancing when elated (an upgrade, research, the quota), sweating more and more
-at warnings, flailing at cave-ins, looking about at an order it can't carry out, and snoring after
-40s of silence. It blinks and glances toward the cursor. `C` cycles the screen it's shown on
-through five displays (`FACE_DISPLAYS`): a round green porthole scope, a widescreen scope, a long
-cyan vacuum-fluorescent tube, an amber dot-matrix marquee with chaser lights, and an amber
-terminal. `?face=1` to `5` picks one, and the **face demo** (`?level=faces`) shows the base with
-both wings out, talking through a line in each mood, with a panel to switch between the displays.
+**Its face.** Left of the pad, the base wears a face on a widescreen green phosphor scope in a
+flat-fronted riveted iron box, its knobs, buttons and a talk lamp down the right
+(`src/render/face.tsx`), and talks to you through it: each log line is also said aloud, typed out
+in a speech bubble over the face while its mouth moves, a few lines queued at most. The face is a
+kaomoji acting out the line's mood (`Mood` in `defs.ts`, `ANTICS` in `face.tsx`): putting on
+sunglasses when there's nothing much to say, waving at news, dancing when elated (an upgrade,
+research, the quota), sweating more and more at warnings, flailing at cave-ins, looking about at
+an order it can't carry out, and snoring after 40s of silence. It blinks and glances toward the
+cursor. The **face demo** (`?level=faces`) shows the base with both wings out, talking through a
+line in each mood. The pad sits in the middle of the deck's room right of the scope (`PAD_X`).
 
 **The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
-unfold from the base's sides (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
-on the left and smelts the stockpile. **Depot** (`7`, 6 scrap + 4 plates) unfolds on the right,
+unfold from beside the base (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
+on the left, beyond the stockpile racks, and smelts the stockpile. **Depot** (`7`, 6 scrap + 4 plates) unfolds on the right,
 fenced where it meets the base and ramped down to the floor at its far end. Every depot is 2m
 wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
 built centred on its deck by that whole length. Either can be
 deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern's two
-struts stand clear of both. Left of the furnace, the **stockpile** is an iron rack on the wall
+struts stand clear of them: the left one between the racks and the furnace, the right one behind
+the depot's shed. Against the boiler's left end, the **stockpile** is an iron rack on the wall
 with two decks of pallets, one per resource, colour-tagged: heaps of copper, iron and titanium ore
 and scrap in low collars below, stacked copper plates and criss-crossed iron and titanium ingots
 above, each filling as the stock grows (`src/render/stockpile.tsx`).
@@ -295,13 +295,12 @@ The toolbar has three sections:
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
 | Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost (whatever it was built of), spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
-| Buildings | `4` Furnace | Unfold the furnace from the base's left side (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
+| Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
-| View | `C` | Cycle the display the base's face is shown on |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
 | Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |

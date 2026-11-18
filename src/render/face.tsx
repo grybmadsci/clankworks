@@ -1,21 +1,19 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FACE } from '../game/base';
 import type { Mood } from '../game/defs';
 import type { Game } from '../game/Game';
-import { ELECTRO, Finial } from './electro';
+import { ELECTRO } from './electro';
 import { rustMaterial } from './materials';
 import { view } from './Scene';
 
 /**
- * The base's face: a screen on its landing deck, left of the pad, through which it talks to the
- * player in kaomoji, each mood a little looping act (see ANTICS). It reads the mood of the line
- * it's saying (see Game.voice), flaps its mouth while it says it, glances toward the cursor, and
- * shakes when alarmed or bounces when elated. It can be shown on any of several displays
- * (FACE_DISPLAYS, cycled with C), each with its own housing and screen. Origin on the deck under
- * the screen's centre.
+ * The base's face: a widescreen green phosphor scope on its landing deck, left of the pad, through
+ * which it talks to the player in kaomoji, each mood a little looping act (see ANTICS). It reads
+ * the mood of the line it's saying (see Game.voice), flaps its mouth while it says it, glances
+ * toward the cursor, and shakes when alarmed or bounces when elated. Origin on the deck under the
+ * housing's centre.
  */
 
 // ------------------------------------------------------------------ the rig
@@ -116,113 +114,48 @@ function drawAntic(g: Ctx, rig: Rig, w: number, h: number, px: number, maxW: num
   g.fillText(antic(rig), x, y);
 }
 
-// ------------------------------------------------------------------ screens
+// ------------------------------------------------------------------ the screen
+
+/** The screen's canvas, the text's height and widest run (shares of it), and how fast the glow fades. */
+const SCREEN = { w: 512, h: 192, text: 0.6, fit: 0.9, fade: 0.35 };
 
 /**
- * How a display's screen is drawn: its canvas size, background and ink (with a glow), how fast the
- * glow fades (1: at once), the text's height and widest it may run (shares of the canvas), the
- * screen material's brightness, and its finish: a graticule, a fluorescent tube's grid, dot-matrix
- * bulbs, or scanlines.
+ * The screen's canvas, redrawn every frame: the glow of the last frame fading (phosphor
+ * persistence), a graticule, and the face. Returns the material that shows it.
  */
-interface Screen {
-  w: number; h: number; bg: string; ink: string; glow: string; fade: number; text: number; fit: number;
-  bright: [number, number, number]; finish: 'graticule' | 'grid' | 'dots' | 'scanlines';
-}
-const GREEN = { bg: '2,10,4', ink: '#d8ffd8', glow: 'rgba(120,255,140,0.9)', bright: [0.7, 1.6, 0.8] as [number, number, number] };
-const AMBER = { bg: '12,6,2', ink: '#ffcf80', glow: 'rgba(255,170,60,0.9)', bright: [1.7, 1.05, 0.45] as [number, number, number] };
-const SCREENS: Screen[] = [
-  { w: 256, h: 256, ...GREEN, fade: 0.35, text: 0.26, fit: 0.86, finish: 'graticule' },
-  { w: 512, h: 192, ...GREEN, fade: 0.35, text: 0.6, fit: 0.9, finish: 'graticule' },
-  { w: 512, h: 96, bg: '0,10,10', ink: '#c8fff4', glow: 'rgba(80,255,225,0.9)', bright: [0.6, 1.7, 1.6], fade: 0.5, text: 0.85, fit: 0.92, finish: 'grid' },
-  { w: 512, h: 128, ...AMBER, fade: 1, text: 0.8, fit: 0.96, finish: 'dots' },
-  { w: 512, h: 192, ...AMBER, fade: 0.4, text: 0.6, fit: 0.9, finish: 'scanlines' },
-];
-
-/** The dot-matrix marquee's bulbs across and down. */
-const DOTS = { cols: 96, rows: 24 };
-
-/** A screen's canvas, redrawn every frame with the face, and the material that shows it. */
-function useScreen(rig: Rig, n: number) {
-  const sc = SCREENS[n];
+function useScreen(rig: Rig) {
   const s = useMemo(() => {
-    // OffscreenCanvases: the renderer runs in a worker, which has no document.
-    const canvas = new OffscreenCanvas(sc.w, sc.h), g = canvas.getContext('2d')!;
+    // An OffscreenCanvas: the renderer runs in a worker, which has no document.
+    const canvas = new OffscreenCanvas(SCREEN.w, SCREEN.h), g = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const small = new OffscreenCanvas(DOTS.cols, DOTS.rows), sg = small.getContext('2d', { willReadFrequently: true })!;
-    g.fillStyle = `rgb(${sc.bg})`; g.fillRect(0, 0, sc.w, sc.h);
-    return { g, tex, sg, material: new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(...sc.bright) }) };
-  }, [n]);
+    g.fillStyle = '#020a04'; g.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    return { g, tex, material: new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(0.7, 1.6, 0.8) }) };
+  }, []);
   useFrame(() => {
-    const { g, sg } = s, { w, h } = sc;
+    const { g } = s, { w, h } = SCREEN;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.shadowBlur = 0;
-    // Phosphor persistence: fade the last frame rather than clear it.
-    g.fillStyle = `rgba(${sc.bg},${sc.fade})`;
+    g.fillStyle = `rgba(2,10,4,${SCREEN.fade})`;
     g.fillRect(0, 0, w, h);
-    if (sc.finish === 'graticule') {
-      g.strokeStyle = 'rgba(60,140,80,0.35)'; g.lineWidth = 1;
-      for (let x = 32; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-      for (let y = 32; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-    }
-    if (sc.finish === 'dots') {
-      // The face drawn small, one pixel a bulb; each bulb lit or dim by it.
-      sg.clearRect(0, 0, DOTS.cols, DOTS.rows);
-      sg.fillStyle = '#fff';
-      drawAntic(sg, rig, DOTS.cols, DOTS.rows, DOTS.rows * sc.text, DOTS.cols * sc.fit);
-      const px = sg.getImageData(0, 0, DOTS.cols, DOTS.rows).data, pw = w / DOTS.cols, ph = h / DOTS.rows, r = Math.min(pw, ph) * 0.38;
-      for (const lit of [false, true]) {
-        g.fillStyle = lit ? sc.ink : 'rgba(90,50,20,0.55)';
-        g.beginPath();
-        for (let k = 0; k < DOTS.cols * DOTS.rows; k++) {
-          if ((px[k * 4 + 3] > 100) !== lit) continue;
-          const cx = ((k % DOTS.cols) + 0.5) * pw, cy = (Math.floor(k / DOTS.cols) + 0.5) * ph;
-          g.moveTo(cx + r, cy); g.arc(cx, cy, r, 0, Math.PI * 2);
-        }
-        g.fill();
-      }
-    } else {
-      g.shadowColor = sc.glow; g.shadowBlur = 10;
-      g.fillStyle = sc.ink;
-      drawAntic(g, rig, w, h, h * sc.text, w * sc.fit);
-      g.shadowBlur = 0;
-    }
-    if (sc.finish === 'grid') {
-      // A vacuum-fluorescent tube's fine control grid over the glow.
-      g.fillStyle = 'rgba(0,20,18,0.45)';
-      for (let x = 0; x < w; x += 5) g.fillRect(x, 0, 1, h);
-      for (let y = 0; y < h; y += 5) g.fillRect(0, y, w, 1);
-    }
-    if (sc.finish === 'scanlines') {
-      g.fillStyle = 'rgba(0,0,0,0.3)';
-      for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
-      const v = g.createRadialGradient(w / 2, h / 2, h * 0.4, w / 2, h / 2, w * 0.6);
-      v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.6)');
-      g.fillStyle = v; g.fillRect(0, 0, w, h);
-    }
+    g.strokeStyle = 'rgba(60,140,80,0.35)'; g.lineWidth = 1;
+    for (let x = 32; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 32; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.shadowColor = 'rgba(120,255,140,0.9)'; g.shadowBlur = 10;
+    g.fillStyle = '#d8ffd8';
+    drawAntic(g, rig, w, h, h * SCREEN.text, w * SCREEN.fit);
     s.tex.needsUpdate = true;
   });
   return s.material;
 }
 
-/** A rounded rectangle `w` × `h` with corner radius `r`, its UVs spanning it. */
-function roundedRect(w: number, h: number, r: number) {
-  const s = new THREE.Shape(), x = w / 2, y = h / 2;
-  s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y);
-  s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
-  const g = new THREE.ShapeGeometry(s, 6), pos = g.getAttribute('position'), uv = new Float32Array(pos.count * 2);
-  for (let k = 0; k < pos.count; k++) { uv[k * 2] = (pos.getX(k) + x) / w; uv[k * 2 + 1] = (pos.getY(k) + y) / h; }
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return g;
-}
-
-// ------------------------------------------------------------------ housings
+// ------------------------------------------------------------------ the housing
 
 const std = (color: string, metalness: number, roughness: number) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
 const M = {
   iron: rustMaterial('#2c2724', 0.4),
   dark: std('#0b0c0e', 0.3, 0.7),
-  bakelite: std('#2a1a12', 0.15, 0.45),
+  red: std('#8a2418', 0.3, 0.5),
   brass: ELECTRO.brass,
   glass: ELECTRO.glass,
 };
@@ -237,173 +170,55 @@ function Knob({ position, r = 0.022, turn = 0 }: { position: [number, number, nu
   );
 }
 
-/** Riveted brass corner brackets on a box's front corners, `w` × `h`, at depth z. */
-function Corners({ w, h, z, y }: { w: number; h: number; z: number; y: number }) {
+/** A push button in a brass collar, facing the viewer. */
+function Button({ position, material }: { position: [number, number, number]; material: THREE.Material }) {
   return (
-    <>
-      {[-1, 1].flatMap((sx) => [-1, 1].map((sy) => (
-        <group key={`${sx}${sy}`} position={[sx * (w / 2 - 0.018), y + sy * (h / 2 - 0.018), z]}>
-          <mesh material={M.brass}><boxGeometry args={[0.04, 0.04, 0.008]} /></mesh>
-          <mesh position={[0, 0, 0.006]} material={M.brass}><sphereGeometry args={[0.007, 6, 4]} /></mesh>
-        </group>
-      )))}
-    </>
+    <group position={position} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh material={M.brass}><cylinderGeometry args={[0.016, 0.016, 0.006, 12]} /></mesh>
+      <mesh position={[0, 0.006, 0]} material={material}><cylinderGeometry args={[0.011, 0.011, 0.01, 12]} /></mesh>
+    </group>
   );
 }
 
-/** 1. A round scope behind a riveted brass porthole in an iron box, two knobs under it. */
-function Porthole({ rig }: { rig: Rig }) {
-  const screen = useScreen(rig, 0);
-  const box = useMemo(() => new RoundedBoxGeometry(0.46, 0.46, 0.15, 3, 0.03), []);
-  return (
-    <>
-      <mesh geometry={box} position={[0, 0.24, 0]} material={M.iron} />
-      <group position={[0, 0.27, 0.076]}>
-        <mesh material={M.dark}><circleGeometry args={[0.165, 32]} /></mesh>
-        <mesh position={[0, 0, 0.002]} material={screen}><circleGeometry args={[0.155, 40]} /></mesh>
-        <mesh position={[0, 0, 0.012]} material={M.glass}><sphereGeometry args={[0.16, 24, 8, 0, Math.PI * 2, 0, 0.5]} /></mesh>
-        <mesh material={M.brass}><torusGeometry args={[0.172, 0.018, 8, 40]} /></mesh>
-        {Array.from({ length: 10 }, (_, n) => <mesh key={n} position={[Math.cos(n * 0.628) * 0.172, Math.sin(n * 0.628) * 0.172, 0.016]} material={M.brass}><sphereGeometry args={[0.007, 6, 4]} /></mesh>)}
-      </group>
-      <Knob position={[-0.12, 0.06, 0.08]} turn={0.6} />
-      <Knob position={[0.12, 0.06, 0.08]} turn={-1.1} />
-      <mesh position={[0, 0.06, 0.077]} material={M.brass}><boxGeometry args={[0.1, 0.022, 0.004]} /></mesh>
-      <Corners w={0.46} h={0.46} z={0.077} y={0.24} />
-    </>
-  );
-}
-
-/** 2. A wide green scope in a long riveted iron box, a brass bezel round it, knobs either side. */
-function Widescreen({ rig }: { rig: Rig }) {
-  const screen = useScreen(rig, 1);
-  const geo = useMemo(() => ({ box: new RoundedBoxGeometry(0.88, 0.36, 0.14, 3, 0.03), face: roundedRect(0.62, 0.2325, 0.04), rim: roundedRect(0.66, 0.27, 0.05) }), []);
-  return (
-    <>
-      <mesh geometry={geo.box} position={[0, 0.2, 0]} material={M.iron} />
-      <group position={[0, 0.21, 0.071]}>
-        <mesh geometry={geo.rim} material={M.brass} />
-        <mesh position={[0, 0, 0.002]} geometry={geo.face} material={screen} />
-        <mesh position={[0, 0, 0.006]} geometry={geo.face} material={M.glass} />
-      </group>
-      {[-1, 1].map((s) => (
-        <group key={s}>
-          <Knob position={[s * 0.38, 0.27, 0.075]} turn={s * 0.7} />
-          <Knob position={[s * 0.38, 0.15, 0.075]} r={0.016} turn={-s * 1.2} />
-        </group>
-      ))}
-      <Corners w={0.88} h={0.36} z={0.072} y={0.2} />
-    </>
-  );
-}
+/** The housing: its size, and where the screen sits in it (left of centre: controls on the right). */
+const BOX = { w: FACE.w, h: 0.36, d: 0.14, y: 0.2 };
+const SCR = { x: -0.1, w: 0.6, h: 0.225 };
 
 /**
- * 3. A vacuum-fluorescent tube: a long glass capsule lying on brass saddles on a bakelite plinth,
- * the glowing anode inside behind its fine grid, a getter flash silvering one end, its pins
- * wired down into the plinth.
+ * The base's face: a flat-fronted riveted iron box with the wide scope in a brass frame left of
+ * centre, under flat glass, and its controls down the right: two knobs, a red and a brass push
+ * button, and a lamp that brightens as it talks. Stands on the deck at FACE.x.
  */
-function Tube({ rig }: { rig: Rig }) {
-  const screen = useScreen(rig, 2);
-  return (
-    <>
-      <mesh position={[0, 0.04, 0]} material={M.bakelite}><boxGeometry args={[0.9, 0.06, 0.16]} /></mesh>
-      {[0.022, 0.07].map((y) => <mesh key={y} position={[0, y, 0.081]} material={M.brass}><boxGeometry args={[0.9, 0.008, 0.004]} /></mesh>)}
-      {[-0.33, 0.33].map((x) => <mesh key={x} position={[x, 0.11, 0]} material={M.brass}><boxGeometry args={[0.04, 0.08, 0.13]} /></mesh>)}
-      <group position={[0, 0.2, 0]}>
-        <mesh rotation={[0, 0, Math.PI / 2]} material={M.glass}><capsuleGeometry args={[0.085, 0.72, 6, 20]} /></mesh>
-        <mesh position={[0, 0, -0.03]} material={M.dark}><planeGeometry args={[0.74, 0.15]} /></mesh>
-        <mesh position={[0, 0, -0.025]} material={screen}><planeGeometry args={[0.7, 0.13125]} /></mesh>
-        {/* The getter's silvered end, and the exhaust tip */}
-        <mesh position={[0.43, 0, 0]} material={ELECTRO.chrome}><sphereGeometry args={[0.07, 12, 8, 0, Math.PI]} /></mesh>
-        <mesh position={[-0.48, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={M.glass}><coneGeometry args={[0.015, 0.05, 8]} /></mesh>
-      </group>
-      {[-0.25, -0.12, 0.12, 0.25].map((x) => <mesh key={x} position={[x, 0.1, 0.02]} material={ELECTRO.copper}><cylinderGeometry args={[0.003, 0.003, 0.06, 4]} /></mesh>)}
-      {[-1, 1].map((s) => <Finial key={s} height={0.06} position={[s * 0.42, 0.07, 0.03]} />)}
-    </>
-  );
-}
-
-const CHASERS = 26;
-const BULB_ON = new THREE.Color(3, 1.6, 0.4), BULB_OFF = new THREE.Color(0.12, 0.06, 0.02);
-
-/** 4. An amber dot-matrix strip in a riveted iron frame, chaser bulbs running round its rim. */
-function Marquee({ rig }: { rig: Rig }) {
-  const screen = useScreen(rig, 3);
-  const w = 0.8, h = 0.2;
-  const rim = useMemo(() => {
-    const m = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }), CHASERS);
-    const hw = w / 2 + 0.035, hh = h / 2 + 0.035, per = 4 * (hw + hh), at = new THREE.Matrix4();
-    for (let k = 0; k < CHASERS; k++) {
-      let d = (k / CHASERS) * per, x = 0, y = 0;
-      if (d < 2 * hw) { x = -hw + d; y = hh; } else if ((d -= 2 * hw) < 2 * hh) { x = hw; y = hh - d; } else if ((d -= 2 * hh) < 2 * hw) { x = hw - d; y = -hh; } else { x = -hw; y = -hh + d - 2 * hw; }
-      m.setMatrixAt(k, at.makeTranslation(x, y, 0));
-      m.setColorAt(k, BULB_OFF);
-    }
-    return m;
-  }, []);
-  useFrame(() => {
-    // Faster when it's talking or alarmed.
-    const step = Math.floor(rig.t * (7 + rig.talk * 8 + rig.shake * 10));
-    for (let k = 0; k < CHASERS; k++) rim.setColorAt(k, (k + step) % 3 === 0 ? BULB_ON : BULB_OFF);
-    rim.instanceColor!.needsUpdate = true;
-  });
-  return (
-    <>
-      <group position={[0, 0.06 + h / 2 + 0.05, 0]}>
-        <mesh position={[0, 0, -0.035]} material={M.iron}><boxGeometry args={[w + 0.12, h + 0.12, 0.09]} /></mesh>
-        <mesh position={[0, 0, 0.011]} material={screen}><planeGeometry args={[w, h]} /></mesh>
-        <group position={[0, 0, 0.018]}><primitive object={rim} /></group>
-        <Corners w={w + 0.12} h={h + 0.12} z={0.012} y={0} />
-      </group>
-      {[-0.3, 0.3].map((x) => <mesh key={x} position={[x, 0.03, -0.035]} material={M.iron}><boxGeometry args={[0.05, 0.06, 0.08]} /></mesh>)}
-    </>
-  );
-}
-
-/**
- * 5. A wide amber monochrome screen in a bakelite cabinet: a brass bezel, vent slots and a
- * nameplate beneath, a power lamp that flickers with its voice.
- */
-function Terminal({ rig }: { rig: Rig }) {
-  const screen = useScreen(rig, 4);
-  const lamp = useMemo(() => new THREE.MeshBasicMaterial({ color: '#000' }), []);
-  useFrame(() => { const k = 0.6 + rig.talk * 0.8; lamp.color.setRGB(2.5 * k, 0.7 * k, 0.1 * k); });
-  const geo = useMemo(() => ({ box: new RoundedBoxGeometry(0.86, 0.42, 0.18, 4, 0.05), face: roundedRect(0.62, 0.2325, 0.05), rim: roundedRect(0.67, 0.28, 0.06) }), []);
-  return (
-    <>
-      <mesh geometry={geo.box} position={[0, 0.22, 0]} material={M.bakelite} />
-      <group position={[-0.04, 0.25, 0.091]}>
-        <mesh geometry={geo.rim} material={M.brass} />
-        <mesh position={[0, 0, 0.002]} geometry={geo.face} material={screen} />
-        <mesh position={[0, 0, 0.006]} geometry={geo.face} material={M.glass} />
-      </group>
-      {/* Vents down the right of the screen, a lamp and a knob */}
-      {Array.from({ length: 6 }, (_, n) => <mesh key={n} position={[0.35, 0.36 - n * 0.03, 0.091]} material={M.dark}><boxGeometry args={[0.07, 0.01, 0.004]} /></mesh>)}
-      <mesh position={[0.35, 0.13, 0.092]} material={lamp}><sphereGeometry args={[0.012, 10, 8]} /></mesh>
-      <Knob position={[0.35, 0.07, 0.095]} r={0.018} turn={0.5} />
-      <mesh position={[-0.04, 0.07, 0.091]} material={M.brass}><boxGeometry args={[0.16, 0.026, 0.004]} /></mesh>
-      {[-0.36, 0.3].map((x) => <mesh key={x} position={[x, 0.006, 0]} material={M.brass}><boxGeometry args={[0.06, 0.012, 0.12]} /></mesh>)}
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ the face on the base
-
-/** The base's face, on the display `game.faceDisplay` picks, standing on the deck at FACE.x. */
 export function FaceScreen({ game, y, z }: { game: Game; y: number; z: number }) {
   const { rig, ref } = useRig(game);
-  // Switching displays (C) swaps the housing: re-render when it changes.
-  const shown = useRef(game.faceDisplay);
-  useFrame(() => { if (game.faceDisplay !== shown.current) { shown.current = game.faceDisplay; game.entityVersion++; } });
-  const d = game.faceDisplay;
+  const screen = useScreen(rig);
+  const lamp = useMemo(() => new THREE.MeshBasicMaterial({ color: '#000' }), []);
+  useFrame(() => { const k = 0.5 + rig.talk * 0.9; lamp.color.setRGB(0.4 * k, 2.4 * k, 0.6 * k); });
+  const front = BOX.d / 2, cx = BOX.w / 2 - 0.08;
   return (
     <group ref={ref} position={[FACE.x, y, z]} scale={FACE.scale}>
-      <group key={d}>
-        {d === 1 && <Porthole rig={rig} />}
-        {d === 2 && <Widescreen rig={rig} />}
-        {d === 3 && <Tube rig={rig} />}
-        {d === 4 && <Marquee rig={rig} />}
-        {d === 5 && <Terminal rig={rig} />}
+      <mesh position={[0, BOX.y, 0]} material={M.iron}><boxGeometry args={[BOX.w, BOX.h, BOX.d]} /></mesh>
+      {/* Brass trim round the front edge, riveted */}
+      {[-1, 1].map((s) => <mesh key={`h${s}`} position={[0, BOX.y + s * (BOX.h / 2 - 0.008), front + 0.002]} material={M.brass}><boxGeometry args={[BOX.w, 0.016, 0.004]} /></mesh>)}
+      {[-1, 1].map((s) => <mesh key={`v${s}`} position={[s * (BOX.w / 2 - 0.008), BOX.y, front + 0.002]} material={M.brass}><boxGeometry args={[0.016, BOX.h, 0.004]} /></mesh>)}
+      {Array.from({ length: 12 }, (_, n) => [-1, 1].map((s) => (
+        <mesh key={`r${n}${s}`} position={[-BOX.w / 2 + 0.04 + n * ((BOX.w - 0.08) / 11), BOX.y + s * (BOX.h / 2 - 0.008), front + 0.006]} material={M.brass}><sphereGeometry args={[0.005, 6, 4]} /></mesh>
+      )))}
+      {/* The screen, flush in its brass frame, under flat glass */}
+      <group position={[SCR.x, BOX.y + 0.01, front]}>
+        <mesh position={[0, 0, 0.002]} material={M.brass}><boxGeometry args={[SCR.w + 0.04, SCR.h + 0.04, 0.004]} /></mesh>
+        <mesh position={[0, 0, 0.0045]} material={screen}><planeGeometry args={[SCR.w, SCR.h]} /></mesh>
+        <mesh position={[0, 0, 0.006]} material={M.glass}><planeGeometry args={[SCR.w, SCR.h]} /></mesh>
       </group>
+      {/* The controls, down the right */}
+      <mesh position={[cx, BOX.y + 0.13, front + 0.004]} material={lamp}><sphereGeometry args={[0.011, 10, 8]} /></mesh>
+      <Knob position={[cx, BOX.y + 0.07, front + 0.012]} turn={0.6} />
+      <Knob position={[cx, BOX.y - 0.005, front + 0.01]} r={0.017} turn={-1.1} />
+      <Button position={[cx - 0.022, BOX.y - 0.08, front + 0.004]} material={M.red} />
+      <Button position={[cx + 0.022, BOX.y - 0.08, front + 0.004]} material={M.brass} />
+      <mesh position={[cx, BOX.y - 0.13, front + 0.003]} material={M.brass}><boxGeometry args={[0.07, 0.02, 0.004]} /></mesh>
+      {/* Feet onto the deck */}
+      {[-1, 1].map((s) => <mesh key={`f${s}`} position={[s * (BOX.w / 2 - 0.08), 0.01, 0]} material={M.brass}><boxGeometry args={[0.08, 0.02, BOX.d - 0.02]} /></mesh>)}
     </group>
   );
 }
