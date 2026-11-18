@@ -113,7 +113,7 @@ export interface Bot {
   hp: number;
   heat: number;
   cargo: Partial<Record<Resource, number>>;
-  state: 'docked' | 'idle' | 'toDig' | 'digging' | 'toDepot' | 'toVehicle' | 'loading' | 'salute' | 'tantrum';
+  state: 'docked' | 'idle' | 'toDig' | 'digging' | 'toDepot' | 'toVehicle' | 'loading' | 'salute';
   target: number;
   /** The vehicle this drone is fetching a load from (see Vehicle.pickup), or -1. */
   pickup: number;
@@ -1433,8 +1433,9 @@ export class Game {
     // is gentle enough wins, else the least steep.
     const deckTop = site.y + DEPOT.deck, climb = Math.round(DEPOT.climb / CELL);
     [-1, 1].forEach((s, n) => {
-      // A depot unfolded from the base's side is fenced where it meets the base.
-      if (wing && s < 0) return;
+      // The ramps are narrow enough to run in front of buildings (see DepotBody), so a depot
+      // unfolded beside the base ramps down in front of it: the base's cells don't block that end.
+      const passes = wing && s < 0;
       const edge = s < 0 ? i - half : i + half, ground: number[] = [];
       for (let d = 0, row = top; d < Math.round(DEPOT.ramp / CELL); d++) {
         const g = this.groundNear(edge + s * d, row, climb);
@@ -1452,8 +1453,8 @@ export class Game {
         for (let c = 0; c <= e && fits; c++) {
           // Ground under the ramp may stand up to 10cm proud of it at the column's inner edge
           // (the wheels ride over that); and the ramp needs headroom above it.
-          if (ground[c] > line(c * CELL) + 0.1) fits = false;
-          else if (this.room(edge + s * c, toCell(line((c + 0.5) * CELL) + 0.05), 0, 0, 2, false)) fits = false;
+          const above = this.room(edge + s * c, toCell(line((c + 0.5) * CELL) + 0.05), 0, 0, 2, false);
+          if (ground[c] > line(c * CELL) + 0.1 || above === 'room' || (above === 'built' && !passes)) fits = false;
         }
         if (!fits) continue;
         if (slope <= DEPOT.slope && e + 1 >= minCells) { best = { run, y, slope }; break; }
@@ -1544,7 +1545,7 @@ export class Game {
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
     // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
-    // clears a fence at either end (the base's own depot is fenced where it meets the base).
+    // clears a fence at either end.
     const g = vehicleGeom(d), front = g.pivotX + g.drillLen, back = g.bucketX + 0.12;
     const x = free.x + (back - front) / 2;
     const v = this.spawnVehicle({ x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
@@ -2071,8 +2072,8 @@ export class Game {
   }
 
   /**
-   * The Depot upgrade: the vehicle depot unfolds from the base's right side (see WINGS), fenced
-   * where it meets the base and ramped down to the ground at its far end.
+   * The Depot upgrade: the vehicle depot unfolds from the base's right side (see WINGS), ramped
+   * down to the ground at each end, its left ramp running in front of the base.
    */
   deployDepot() {
     if (this.intro.phase !== 'done') return;
@@ -2099,7 +2100,7 @@ export class Game {
     const used = new Set(this.bots.filter((b) => !b.dead).map((b) => b.pad));
     const pad = this.pads.find((p) => !used.has(p)) ?? 'main:0';
     const { x, y } = this.padPos(pad);
-    // Rotors cancel gravity; only impulses (tantrum kicks, falling rock) knock drones around.
+    // Rotors cancel gravity; only impulses (falling rock) knock drones around.
     const body = this.physics.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).lockRotations().setLinearDamping(0.6).setCcdEnabled(true).setGravityScale(0),
     );
@@ -2602,7 +2603,6 @@ export class Game {
       bot.drillPoint = null;
       switch (bot.state) {
         case 'salute':
-        case 'tantrum':
           this.steer(bot, null, dt);
           if (bot.stateTimer <= 0) bot.state = 'idle';
           continue;
@@ -2625,13 +2625,13 @@ export class Game {
         this.emote(bot, 'forCarl');
       }
 
-      // Stuck detection drives the tantrum.
+      // A drone that has made no headway for a while gives up on its job (see unstick).
       if (this.time - bot.progressAt > 2) {
         const moving = bot.state === 'toDig' || bot.state === 'toDepot' || bot.state === 'toVehicle';
         bot.stuck = moving && dist(p, bot.progressPos) < 0.25 ? bot.stuck + 2 : 0;
         bot.progressPos = { x: p.x, y: p.y };
         bot.progressAt = this.time;
-        if (bot.stuck >= 6) this.tantrum(bot);
+        if (bot.stuck >= 6) this.unstick(bot);
       }
     }
   }
@@ -2928,25 +2928,16 @@ export class Game {
     bot.replanAt = this.time + 0.5;
   }
 
-  private tantrum(bot: Bot) {
+  /**
+   * A drone stuck on its way for a while gives up: it drops the job (and won't take that one again
+   * for 20s) and goes back to looking for work, which replans its route.
+   */
+  private unstick(bot: Bot) {
     bot.stuck = 0;
     if (bot.target >= 0) bot.blacklist.set(bot.target, this.time + 20);
     this.releaseClaim(bot);
     bot.path = [];
-    bot.state = 'tantrum';
-    bot.stateTimer = 1.6;
-    this.emote(bot, 'tantrum');
-    const p = bot.body.translation();
-    // Kick the nearest boulder, or failing that, the wall.
-    const boulder = this.debris.map((d) => ({ d, r: dist(d.body.translation(), p) })).sort((a, b) => a.r - b.r)[0];
-    if (boulder && boulder.r < 2.5) {
-      const bp = boulder.d.body.translation();
-      const m = boulder.d.body.mass();
-      boulder.d.body.applyImpulse({ x: Math.sign(bp.x - p.x || 1) * m * 3, y: m * 2 }, true);
-    } else {
-      // Kicks the wall: lots of noise and dust, but it never digs rock nobody ordered dug.
-      this.gpu?.burst(p.x + bot.facing * 0.35, p.y, 20, Mat.Dirt, 2.5, 0.1);
-    }
+    bot.state = 'idle';
   }
 
   /** Rotor controller: chase a waypoint, or hover in place when target is null. */

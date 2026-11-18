@@ -34,7 +34,6 @@ function droneStatus(b: Bot) {
     case 'toDepot': return cargoTotal(b) > 0.5 ? 'Returning to unload' : 'Returning to base';
     case 'toVehicle': return 'Flying to pick up from a vehicle';
     case 'loading': return 'Loading from a vehicle\'s bucket';
-    case 'tantrum': return 'Having a tantrum';
     case 'salute': return 'Saluting Carl';
     default: return 'Looking for work';
   }

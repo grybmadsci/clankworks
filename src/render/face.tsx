@@ -180,43 +180,77 @@ function Button({ position, material }: { position: [number, number, number]; ma
   );
 }
 
-/** The housing: its size, and where the screen sits in it (left of centre: controls on the right). */
-const BOX = { w: FACE.w, h: 0.36, d: 0.14, y: 0.2 };
-const SCR = { x: -0.1, w: 0.6, h: 0.225 };
+/** A rounded rectangle `w` × `h`, corner radius `r`, centred on the origin (with an optional hole). */
+function roundedShape(w: number, h: number, r: number) {
+  const s = new THREE.Shape(), x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return s;
+}
+
+/** A flat rounded rectangle facing +z, its UVs spanning it (for the screen's picture). */
+function roundedPlane(w: number, h: number, r: number) {
+  const g = new THREE.ShapeGeometry(roundedShape(w, h, r), 6), pos = g.getAttribute('position'), uv = new Float32Array(pos.count * 2);
+  for (let k = 0; k < pos.count; k++) { uv[k * 2] = pos.getX(k) / w + 0.5; uv[k * 2 + 1] = pos.getY(k) / h + 0.5; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+/** A flat rounded-rectangle frame `w` × `h`, `band` wide, facing +z. */
+function roundedFrame(w: number, h: number, r: number, band: number) {
+  const s = roundedShape(w, h, r);
+  s.holes.push(roundedShape(w - band * 2, h - band * 2, Math.max(0.005, r - band)));
+  return new THREE.ShapeGeometry(s, 6);
+}
+
+/** The housing: its size and corner radius, and where the screen sits in it (left of centre: controls on the right). */
+const BOX = { w: FACE.w, h: 0.36, d: 0.14, y: 0.2, r: 0.045 };
+const SCR = { x: -0.1, w: 0.6, h: 0.225, r: 0.03, frame: 0.02 };
+/** The controls' column: centred between the screen's frame and the box's trim, its rows evenly spaced. */
+const COL = { x: (SCR.x + SCR.w / 2 + SCR.frame + BOX.w / 2 - 0.016) / 2, rows: 5, span: 0.26 };
+const row = (n: number) => BOX.y + COL.span / 2 - (n * COL.span) / (COL.rows - 1);
 
 /**
- * The base's face: a flat-fronted riveted iron box with the wide scope in a brass frame left of
- * centre, under flat glass, and its controls down the right: two knobs, a red and a brass push
- * button, and a lamp that brightens as it talks. Stands on the deck at FACE.x.
+ * The base's face: a riveted iron box, flat-fronted with rounded corners, the wide scope in a
+ * rounded brass frame left of centre under flat glass, and its controls in a column down the right:
+ * a lamp that brightens as it talks, two knobs, a red and a brass push button, and a nameplate.
+ * Stands on the deck at FACE.x.
  */
 export function FaceScreen({ game, y, z }: { game: Game; y: number; z: number }) {
   const { rig, ref } = useRig(game);
   const screen = useScreen(rig);
   const lamp = useMemo(() => new THREE.MeshBasicMaterial({ color: '#000' }), []);
   useFrame(() => { const k = 0.5 + rig.talk * 0.9; lamp.color.setRGB(0.4 * k, 2.4 * k, 0.6 * k); });
-  const front = BOX.d / 2, cx = BOX.w / 2 - 0.08;
+  const geo = useMemo(() => {
+    const box = new THREE.ExtrudeGeometry(roundedShape(BOX.w, BOX.h, BOX.r), { depth: BOX.d, bevelEnabled: false, curveSegments: 6 });
+    box.translate(0, 0, -BOX.d / 2);
+    return {
+      box, trim: roundedFrame(BOX.w, BOX.h, BOX.r, 0.016),
+      frame: roundedFrame(SCR.w + SCR.frame * 2, SCR.h + SCR.frame * 2, SCR.r + SCR.frame, SCR.frame + 0.002), screen: roundedPlane(SCR.w, SCR.h, SCR.r),
+    };
+  }, []);
+  const front = BOX.d / 2;
   return (
     <group ref={ref} position={[FACE.x, y, z]} scale={FACE.scale}>
-      <mesh position={[0, BOX.y, 0]} material={M.iron}><boxGeometry args={[BOX.w, BOX.h, BOX.d]} /></mesh>
-      {/* Brass trim round the front edge, riveted */}
-      {[-1, 1].map((s) => <mesh key={`h${s}`} position={[0, BOX.y + s * (BOX.h / 2 - 0.008), front + 0.002]} material={M.brass}><boxGeometry args={[BOX.w, 0.016, 0.004]} /></mesh>)}
-      {[-1, 1].map((s) => <mesh key={`v${s}`} position={[s * (BOX.w / 2 - 0.008), BOX.y, front + 0.002]} material={M.brass}><boxGeometry args={[0.016, BOX.h, 0.004]} /></mesh>)}
+      <mesh geometry={geo.box} position={[0, BOX.y, 0]} material={M.iron} />
+      {/* Brass trim round the front edge, riveted along the top and bottom */}
+      <mesh geometry={geo.trim} position={[0, BOX.y, front + 0.001]} material={M.brass} />
       {Array.from({ length: 12 }, (_, n) => [-1, 1].map((s) => (
-        <mesh key={`r${n}${s}`} position={[-BOX.w / 2 + 0.04 + n * ((BOX.w - 0.08) / 11), BOX.y + s * (BOX.h / 2 - 0.008), front + 0.006]} material={M.brass}><sphereGeometry args={[0.005, 6, 4]} /></mesh>
+        <mesh key={`r${n}${s}`} position={[-BOX.w / 2 + 0.06 + n * ((BOX.w - 0.12) / 11), BOX.y + s * (BOX.h / 2 - 0.008), front + 0.004]} material={M.brass}><sphereGeometry args={[0.005, 6, 4]} /></mesh>
       )))}
       {/* The screen, flush in its brass frame, under flat glass */}
-      <group position={[SCR.x, BOX.y + 0.01, front]}>
-        <mesh position={[0, 0, 0.002]} material={M.brass}><boxGeometry args={[SCR.w + 0.04, SCR.h + 0.04, 0.004]} /></mesh>
-        <mesh position={[0, 0, 0.0045]} material={screen}><planeGeometry args={[SCR.w, SCR.h]} /></mesh>
-        <mesh position={[0, 0, 0.006]} material={M.glass}><planeGeometry args={[SCR.w, SCR.h]} /></mesh>
+      <group position={[SCR.x, BOX.y, front]}>
+        <mesh position={[0, 0, 0.002]} geometry={geo.frame} material={M.brass} />
+        <mesh position={[0, 0, 0.002]} geometry={geo.screen} material={screen} />
+        <mesh position={[0, 0, 0.004]} geometry={geo.screen} material={M.glass} />
       </group>
       {/* The controls, down the right */}
-      <mesh position={[cx, BOX.y + 0.13, front + 0.004]} material={lamp}><sphereGeometry args={[0.011, 10, 8]} /></mesh>
-      <Knob position={[cx, BOX.y + 0.07, front + 0.012]} turn={0.6} />
-      <Knob position={[cx, BOX.y - 0.005, front + 0.01]} r={0.017} turn={-1.1} />
-      <Button position={[cx - 0.022, BOX.y - 0.08, front + 0.004]} material={M.red} />
-      <Button position={[cx + 0.022, BOX.y - 0.08, front + 0.004]} material={M.brass} />
-      <mesh position={[cx, BOX.y - 0.13, front + 0.003]} material={M.brass}><boxGeometry args={[0.07, 0.02, 0.004]} /></mesh>
+      <mesh position={[COL.x, row(0), front + 0.004]} material={lamp}><sphereGeometry args={[0.011, 10, 8]} /></mesh>
+      <Knob position={[COL.x, row(1), front + 0.01]} r={0.019} turn={0.6} />
+      <Knob position={[COL.x, row(2), front + 0.01]} r={0.019} turn={-1.1} />
+      <Button position={[COL.x - 0.022, row(3), front + 0.004]} material={M.red} />
+      <Button position={[COL.x + 0.022, row(3), front + 0.004]} material={M.brass} />
+      <mesh position={[COL.x, row(4), front + 0.003]} material={M.brass}><boxGeometry args={[0.07, 0.02, 0.004]} /></mesh>
       {/* Feet onto the deck */}
       {[-1, 1].map((s) => <mesh key={`f${s}`} position={[s * (BOX.w / 2 - 0.08), 0.01, 0]} material={M.brass}><boxGeometry args={[0.08, 0.02, BOX.d - 0.02]} /></mesh>)}
     </group>

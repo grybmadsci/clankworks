@@ -71,7 +71,7 @@ export const GIRDER = {
 
 /**
  * A vehicle depot: one per base, building one mining vehicle at a time, `width` wide so the long
- * chassis fits on it bin to drill tip with both ends fenced. Its floor is a platform
+ * chassis fits on it bin to drill tip even with both ends fenced. Its floor is a platform
  * `deck` high, standing on a foundation down to the lowest ground under it (which may vary by
  * `reach`). Each end gets a ramp to the ground there, if there is some within `climb` up or down:
  * at least `rampMin` long where there's room, at most `ramp`, as gentle as `slope` (rise over

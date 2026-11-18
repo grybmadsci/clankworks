@@ -235,7 +235,7 @@ try {
     g.resources.scrap += 20; g.resources.plates += 10;
     g.deployFurnace(); g.deployDepot();
     const again = g.smelters.length === 1 && g.depots.filter((p) => p.wing).length === 1 && g.log.slice(log).every((l) => /already out/.test(l.text));
-    const wings = { furnace: +(s.x - d.x).toFixed(2), depot: +(dep.x - d.x).toFixed(2), fenced: dep.sides[0] === null, ramp: !!dep.sides[1], again, pads: g.padsAt(g.bases[0]) };
+    const wings = { furnace: +(s.x - d.x).toFixed(2), depot: +(dep.x - d.x).toFixed(2), ramps: !!dep.sides[0] && !!dep.sides[1], again, pads: g.padsAt(g.bases[0]) };
     const occupiedAlong = (path) => (path ?? []).filter((p) => g.buildingAt(p.x, p.y)).length;
     // From the floor left of the furnace (at the cavern's end) to over the stockpile racks right of
     // it: over the furnace.
@@ -248,8 +248,8 @@ try {
     return { wings, around: around ? { len: around.length, through: occupiedAlong(around) } : null, past: past ? { len: past.length, through: occupiedAlong(past) } : null };
   });
   console.log('buildings', JSON.stringify(build));
-  check(build.wings.furnace < -1.5 && build.wings.depot > 1.5 && build.wings.fenced && build.wings.ramp && build.wings.again && build.wings.pads === 1,
-    `the furnace unfolds left of the base and the depot right (fenced at the base, ramped beyond), once each; the base has one pad (${JSON.stringify(build.wings)})`);
+  check(build.wings.furnace < -1.5 && build.wings.depot > 1.5 && build.wings.ramps && build.wings.again && build.wings.pads === 1,
+    `the furnace unfolds left of the base and the depot right (ramped at both ends, the left ramp in front of the base), once each; the base has one pad (${JSON.stringify(build.wings)})`);
   check(build.around && build.around.through === 0 && build.past && build.past.through > 0, 'drones route around buildings, and straight past them when there is no way around');
 
   // The base's own depot unfolded for the tutorial; the vehicle tests below build theirs in a

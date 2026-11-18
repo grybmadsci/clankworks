@@ -47,7 +47,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`, derived from `FACE` so it sits
   in the deck's room right of the face). The furnace (a `Smelter`) and its vehicle depot aren't
   placed: `deployFurnace`/`deployDepot` unfold them left of the stockpile racks and from the
-  base's right (`WINGS` in base.ts; the depot is `wing`, fenced at the base end). The start
+  base's right (`WINGS` in base.ts; the depot is `wing`, its left ramp in front of the base). The start
   cavern's struts stand clear of them. `placeDepot` stays for the showroom and tests.
 - Buildings' rust (world-space `rustMaterial`) is light and patchy; vehicles' and drones' (`local`)
   is heavier and streakier. Both are the one `rustGraph` per space, so tune it there.

@@ -189,13 +189,13 @@ function DroneModel({ bot, game }: { bot: Bot; game: Game }) {
     const aboard = !!slot && (docked || Math.hypot(p.x - slot.x, p.y - slot.y) < 0.9);
     state.z += ((aboard ? Z_LANE : front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
     root.current.position.set(p.x, p.y + hover, state.z);
-    const saluting = bot.state === 'salute', tantrum = bot.state === 'tantrum';
-    // Bank into the direction of travel; salute with a barrel roll, tantrum with a furious wobble.
-    const roll = saluting ? (1 - Math.max(0, bot.stateTimer) / 2.2) * Math.PI * 2 : -v.x * 0.12 + (tantrum ? Math.sin(t * 28) * 0.4 : 0);
-    frame.current.rotation.set(v.y * 0.05 + (tantrum ? Math.sin(t * 23) * 0.3 : 0), bot.facing > 0 ? -0.35 : Math.PI + 0.35, roll * bot.facing);
+    const saluting = bot.state === 'salute';
+    // Bank into the direction of travel; salute with a barrel roll.
+    const roll = saluting ? (1 - Math.max(0, bot.stateTimer) / 2.2) * Math.PI * 2 : -v.x * 0.12;
+    frame.current.rotation.set(v.y * 0.05, bot.facing > 0 ? -0.35 : Math.PI + 0.35, roll * bot.facing);
     shell.current.emissive.setRGB(bot.heat / 60, bot.heat / 300, 0);
     const blink = Math.sin(t * 5) > 0;
-    const c = tantrum ? [3, 0.2, 0.1] : docked ? [0.2, blink ? 2 : 0.5, 0.4] : bot.state === 'toDepot' ? [0.3, 0.9, 2.5] : [2.5, 1.4, 0.2];
+    const c = docked ? [0.2, blink ? 2 : 0.5, 0.4] : bot.state === 'toDepot' ? [0.3, 0.9, 2.5] : [2.5, 1.4, 0.2];
     led.current.color.setRGB(c[0], c[1], c[2]);
     const k = 0.8 + Math.sin(t * 3) * 0.15;
     core.color.setRGB(1 * k, 0.5 * k, 1.6 * k);
@@ -854,11 +854,16 @@ const DEPOT_MATS = {
  * off the cavern wall behind on tie rods.
  */
 const DEPOT_FRONT = -0.08, DEPOT_BACK = Z_STRUT + 0.26, DEPOT_DEPTH = DEPOT_FRONT - DEPOT_BACK, DEPOT_MID = (DEPOT_FRONT + DEPOT_BACK) / 2;
-/** A quad in side view (x, y pairs), extruded through the platform's depth. */
-function depotSlab(pts: number[]) {
+/**
+ * How far back the ramps reach: only as deep as the lane a vehicle drives along needs, so a ramp
+ * can run in front of a building (the base's own depot ramps down in front of the boiler).
+ */
+const RAMP_BACK = -0.9;
+/** A quad in side view (x, y pairs), extruded from `back` to the platform's front. */
+function depotSlab(pts: number[], back = DEPOT_BACK) {
   const shape = new THREE.Shape(Array.from({ length: pts.length / 2 }, (_, n) => new THREE.Vector2(pts[n * 2], pts[n * 2 + 1])));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPOT_DEPTH, bevelEnabled: false });
-  g.translate(0, 0, DEPOT_BACK);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPOT_FRONT - back, bevelEnabled: false });
+  g.translate(0, 0, back);
   return g;
 }
 
@@ -869,19 +874,22 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
   const m = (own: THREE.Material) => material ?? own;
   const w = DEPOT.width, h = DEPOT.height, back = DEPOT_BACK + 0.03, top = DEPOT.deck;
   const { foot, sides } = ground;
-  // The platform's foundation down to the lowest ground under it, and a ramp wedge per open side
-  // from the platform's edge (x = 0, mirrored for the left) to the ground, sunk a little into it.
+  // A ramp wedge per open side from the platform's edge (x = 0, mirrored for the left) to the
+  // ground, sunk a little into it.
   const slabs = useMemo(() => ({
-    foundation: depotSlab([-w / 2, foot - 0.1, w / 2, foot - 0.1, w / 2, 0, -w / 2, 0]),
-    ramps: sides.map((r) => r && depotSlab([0, top, r.run, r.y, r.run, Math.min(r.y, foot) - 0.1, 0, Math.min(r.y, foot) - 0.1])),
-  }), [w, top, foot, JSON.stringify(sides)]);
-  useEffect(() => () => { slabs.foundation.dispose(); slabs.ramps.forEach((r) => r?.dispose()); }, [slabs]);
+    ramps: sides.map((r) => r && depotSlab([0, top, r.run, r.y, r.run, Math.min(r.y, foot) - 0.1, 0, Math.min(r.y, foot) - 0.1], RAMP_BACK)),
+  }), [top, foot, JSON.stringify(sides)]);
+  useEffect(() => () => { slabs.ramps.forEach((r) => r?.dispose()); }, [slabs]);
   return (
     <>
-      {/* The raised floor the vehicle parks on, with brass-edged ramps down to the cavern floor
-          either side (the game gives them matching colliders) */}
-      <mesh position={[0, DEPOT.deck / 2, DEPOT_MID]} material={m(DEPOT_MATS.frame)}><boxGeometry args={[w, DEPOT.deck, DEPOT_DEPTH]} /></mesh>
-      {foot < -0.01 && <mesh geometry={slabs.foundation} material={m(DEPOT_MATS.iron)} />}
+      {/* The raised floor the vehicle parks on: a deck hung off the wall on gussets like the other
+          buildings', on iron legs down to the ground where it drops away beneath, with
+          brass-edged ramps down to the cavern floor either side (the game gives them matching
+          colliders) */}
+      <WallMount z={0} width={w} height={0} plate={false} deckWidth={w} deckTop={top} front={DEPOT_FRONT} gussets={5} material={material} />
+      {foot < -0.01 && [-1, 0, 1].flatMap((sx) => [DEPOT_FRONT - 0.06, DEPOT_BACK + 0.06].map((z) => (
+        <mesh key={`l${sx}:${z}`} position={[sx * (w / 2 - 0.06), (top - 0.04 + foot - 0.1) / 2, z]} material={m(DEPOT_MATS.iron)}><boxGeometry args={[0.05, top - 0.04 - foot + 0.1, 0.05]} /></mesh>
+      )))}
       {[-1, 1].map((sx, n) => {
         const r = sides[n], ramp = slabs.ramps[n];
         return (

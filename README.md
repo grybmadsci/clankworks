@@ -43,7 +43,8 @@ furnace, depot, outposts, drones and the vehicle share its look: matte brass, we
 and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
 
 **Its face.** Left of the pad, the base wears a face on a widescreen green phosphor scope in a
-flat-fronted riveted iron box, its knobs, buttons and a talk lamp down the right
+flat-fronted, round-cornered riveted iron box, its talk lamp, knobs, buttons and nameplate evenly
+spaced down the right
 (`src/render/face.tsx`), and talks to you through it: each log line is also said aloud, typed out
 in a speech bubble over the face while its mouth moves, a few lines queued at most. The face is a
 kaomoji acting out the line's mood (`Mood` in `defs.ts`, `ANTICS` in `face.tsx`): putting on
@@ -56,8 +57,8 @@ line in each mood. The pad sits in the middle of the deck's room right of the sc
 **The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
 unfold from beside the base (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
 on the left, beyond the stockpile racks, and smelts the stockpile. **Depot** (`7`, 6 scrap + 4 plates) unfolds on the right,
-fenced where it meets the base and ramped down to the floor at its far end. Every depot is 2m
-wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
+ramped down to the floor at both ends, the left ramp running in front of the boiler. Every depot
+is 2m wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
 built centred on its deck by that whole length. Either can be
 deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern's two
 struts stand clear of them: the left one between the racks and the furnace, the right one behind
@@ -99,14 +100,16 @@ are hung off the cavern's back wall rather than standing on the floor: a riveted
 the rock carries the furnace's hearth deck on gussets (its chimney strapped back to the plate),
 the depot's roof on tie rods, and an outpost's pad deck and the bracket shelf its tank stands on.
 New building models use the same `WallMount` (`src/render/mount.tsx`). The depot's floor is a
-platform 15cm up on the highest ground under it, with a foundation down to the lowest (the ground
-under it may vary by up to 75cm). Each end follows the ground outward, column by column, as long as
+deck 15cm up on the highest ground under it, carried on gussets from the wall like the other
+buildings' decks, on iron legs down to the lowest ground where it drops away (it may vary by up to
+75cm). Each end follows the ground outward, column by column, as long as
 it stays within 1.5m up or down of the platform, and the ramp meets it at the nearest point that
 needs no steeper slope than about 30° (at least 75cm out where there's room, at most 2.5m), never
 cutting into rock or a building on the way; failing that, at the least steep point under 48°.
 Where there's no such ground (a sheer drop or wall, no headroom), the end is fenced off. Ramps
 and fences are real colliders, so vehicles drive up onto the platform and can't fall off it. It
-needs a ramp on at least one end.
+needs a ramp on at least one end. The ramps reach only as deep as the vehicles' lane, so one can
+run in front of a building.
 
 **Lights and loading.** three.js writes each point light's code into every lit material's
 shader, so the number of lights sets how big, and how slow to compile, every shader is, and
@@ -307,7 +310,8 @@ The toolbar has three sections:
 | | Right-drag / WASD, wheel | Pan, zoom |
 
 Drones shout the emotes from the design doc when their triggers fire (cave-in
-survivors, Carl's alcove, stuck drones, losses that still increased ore output, and so on).
+survivors, Carl's alcove, losses that still increased ore output, and so on). A drone stuck on its
+way for a while quietly gives up on that job for 20s and looks for another.
 
 ## Architecture
 
