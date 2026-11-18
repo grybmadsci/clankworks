@@ -40,8 +40,9 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
   bedrock gallery, `layout.gallery`, with a depot at its left end) and `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`).
-- A vehicle turns round as its `turnStyle` has it (`turnTime(v)`, not a constant); `turnPoses` in
-  Entities.tsx poses it. The `whole` styles draw the whole model mirrored when facing left, so
+- A vehicle turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short
+  light-duty one, jack and spin otherwise; `turnTime(v)`, not a constant); `turnPoses` in
+  Entities.tsx poses it, and `turnLift` (Game.ts) is how far it lifts, so a docked drone follows. The `whole` styles draw the whole model mirrored when facing left, so
   wheels and mudguards are placed in the turning `body` group, not from physics, during a turn.
 - **Vehicles are drawn baked and instanced** (`src/render/batching.tsx`): each draw costs ~13µs
   of CPU, so a model of many little meshes doesn't scale. A design-dependent fitting goes in the

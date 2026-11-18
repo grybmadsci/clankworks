@@ -822,11 +822,16 @@ try {
     for (; j < cj + 60 && [-1, 0, 1].some((di) => t.density[j * 512 + ci + di] > 0.5); j++) for (let i = ci - 1; i <= ci + 1; i++) { const k = j * 512 + i; t.density[k] = 0; t.material[k] = 0; }
     t.markDirty(ci - 2, cj + 7, ci + 2, j + 1);
     for (let n = 0; n < 10; n++) g.update(1 / 30);
-    return { shaft: [cj + 8, j], depotRow: Math.floor(d.y / 0.25), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * 0.25, (j + 1) * 0.25, 0.3) };
+    return { shaft: [cj + 8, j], shaftX: (ci + 0.5) * 0.25, depotRow: Math.floor(d.y / 0.25), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * 0.25, (j + 1) * 0.25, 0.3) };
   });
-  // Away from the depot (or parking there would unload it), in reach of the shaft.
-  // (It turns round first: it drove home facing left.)
-  await drive(['d'], 2.6);
+  // Away from the depot (or parking there would unload it), with the bucket under the shaft:
+  // driven there rather than for a set time, since how long it takes to turn round (it drove home
+  // facing left) depends on its turn style.
+  await hold(true);
+  await page.keyboard.down('d');
+  for (let n = 0; n < 50 && await sim((x) => { const g = window.__game; return g.bucketPos(g.vehicles[0]).x < x || g.vehicles[0].turn; }, pickup.shaftX - 0.05); n++) await fastForward(0.1);
+  await page.keyboard.up('d');
+  await hold(false);
   await fastForward(1);
   const delivered0 = await sim(() => { const g = window.__game; g.vehicles[0].bucket = { 3: 10, 1: 6 }; return g.oreDelivered; });
   await page.keyboard.press('p');

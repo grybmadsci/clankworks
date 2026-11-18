@@ -143,9 +143,9 @@ bottom, a title block where you can name it, and the Build lever. The parts (`VE
 | --- | --- |
 | Chassis | Short (two axles, 3 plates, 2 deck slots) or long (three axles, a double one at the rear, 5 plates, 3 deck slots; it pulls about 15% less up a climb) |
 | Frame | Light duty (rated for 2 t of fittings) or heavy duty (+2 iron bars, rated for 3.5 t, a riveted I-beam under it) |
-| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, holds 75% more) |
+| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
 | Drill | Light (2 plates) or heavy (+3 iron bars: cuts 75% faster, and hardness slows it less) |
-| Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, twin stacks and a flywheel) |
+| Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, a fatter, longer boiler with twin stacks and a flywheel) |
 | Drone bay | None, or a landing deck on the roof for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
@@ -169,8 +169,9 @@ vehicle is scrapped its drone flies home, or with no pad free is packed away for
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
 about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` dumps the bucket behind it, `P` calls drones
 to fetch the bucket, and right-click gets out; the camera follows it. The drill always leads: driving the
-other way (or `F`) turns it around, holding the hull and wheels still while the drill and bucket
-tuck in, swing past each other and redeploy at the opposite ends. The drill cuts
+other way (or `F`) turns it around: the short light-duty vehicle hops, turning in the air, and
+anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
+up with it). The physics holds the hull and wheels still meanwhile. The drill cuts
 a bore about 1.2m tall into any rock except bedrock (slowly for the hard stuff), into a 40-cell
 bucket (more with research); aimed fully up the bore is 1.75m tall, enough to clear headroom for an outpost, and it
 always clears the bit itself so the drill never sits in rock. The driving panel lists what's in
@@ -237,12 +238,13 @@ on the lowest tier, so new designs can be built and driven out among them.
 side by side: each of seven vehicles drives back and forth along its bay and turns its own way
 at each end, a short wheelbase on the lower tier and a long one above (`TURN_STYLES` in
 `tech.ts`, drawn by `turnPoses` in `Entities.tsx`). Four move the ends across a hull that stays
-put: *swing* (the game's own: drill and bin tuck in and swing past each other), *over the top*
+put: *swing* (drill and bin tuck in and swing past each other), *over the top*
 (the drill arcs over the roof, the bin over behind it), *turret* (both turn round together on a
 turntable) and *retract* (both draw into the hull and push out of the other end). Three turn
 the whole vehicle about, so the hull's fittings end up mirrored too: *jack and spin* (a jack
-lifts it and it spins round), *hop* (it crouches, jumps and turns in the air) and *lane U-turn*
-(it swings out into the lane and back). Whatever the style, the physics is the same: the hull
+lifts it and it spins round: the game's own for all but the short light-duty vehicle), *hop* (it
+crouches, jumps and turns in the air: the short light-duty one's) and *lane U-turn* (it swings
+out into the lane and back). Whatever the style, the physics is the same: the hull
 holds still while the long chassis's middle axle crosses under it. Nothing ever shows its far
 side: a part turning edge-on swaps mirror there, and one turning right round is drawn mirrored
 front to back for the second half, so it ends up exactly as drawn for the other way.

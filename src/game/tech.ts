@@ -205,6 +205,8 @@ export const TURN_STYLES: Record<TurnStyle, { name: string; blurb: string; time:
   hop: { name: 'Hop', blurb: 'It crouches, jumps and turns in the air', time: 1.2, whole: true },
   uturn: { name: 'Lane U-turn', blurb: 'It swings out into the lane and back the other way', time: 2.2, whole: true },
 };
+/** How a vehicle of design `d` turns round: the short light one hops, anything heavier is jacked up and spun. */
+export const turnStyleFor = (d: VehicleDesign): TurnStyle => (d.length === 'short' && d.frame === 'light' ? 'hop' : 'turntable');
 
 /** Every design there is: each slot's two choices, in VEHICLE_PARTS order, the first slot varying slowest. */
 export function allDesigns(): VehicleDesign[] {
@@ -222,8 +224,8 @@ export function allDesigns(): VehicleDesign[] {
 /**
  * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
  * wheel offsets (left to right, facing right) and radius, drill pivot and length, how far back the
- * bucket sits, and the drone bay's deck. The hull is the same whichever way it faces, so the deck
- * stays put. The long chassis has a front axle under the drill and a double axle at the rear: its
+ * bucket sits, and the drone bay's deck. The deck is centred, so it stays put whichever way the
+ * vehicle faces (a whole-vehicle turn draws the hull mirrored). The long chassis has a front axle under the drill and a double axle at the rear: its
  * middle axle sits just ahead of the rear one, and crosses to the other side when it turns
  * around (see axleOffsets), so the pair is always at the back.
  */
@@ -235,7 +237,7 @@ export function vehicleGeom(d: VehicleDesign): VehicleGeom {
   const long = d.length === 'long', hw = long ? 0.6 : 0.4;
   return {
     hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14,
-    pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42, bucketX: hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bayX: 0.04, bayY: 0.34,
+    pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42, bucketX: hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bayX: 0, bayY: 0.34,
   };
 }
 

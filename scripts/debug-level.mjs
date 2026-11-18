@@ -226,10 +226,16 @@ try {
     return { facing: v.facing, mid: +v.axles[1].toFixed(3), wheel: local(v.wheels[1]), rot: +a.toFixed(3) };
   });
   const a0 = await axle();
-  await sim(() => { window.__game.driving = window.__game.vehicles[0]; window.__game.turnVehicle(); });
-  await fastForward(0.55);
-  const a1 = await axle();
-  await fastForward(1);
+  // Halfway through the turn (however long its turn style takes), and once it's done.
+  await sim(() => { const g = window.__game; g.driving = g.vehicles[0]; g.turnVehicle(); });
+  let a1 = null;
+  for (let n = 0; n < 60; n++) {
+    await fastForward(0.05);
+    const half = await sim(() => { const v = window.__game.vehicles[0]; return !v.turn || v.facing === v.turn.to; });
+    if (half && !a1) a1 = await axle();
+    if (await sim(() => !window.__game.vehicles[0].turn)) break;
+  }
+  await fastForward(0.45);
   const a2 = await axle();
   console.log('axles', JSON.stringify({ a0, a1, a2 }));
   check(a0.mid === -a0.facing * 0.11 && Math.abs(a1.mid) < 0.1 && a2.mid === -a2.facing * 0.11 && a2.facing === -a0.facing

@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, vehicleGeom, vehicleStats } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -63,6 +63,27 @@ const AUTO_STRUT = 0.9;
 export type Level = 'normal' | 'debug' | 'vehicles' | 'turns';
 /** Seconds a vehicle takes to turn around (see Vehicle.turn), by its turn style. */
 export const turnTime = (v: Vehicle) => TURN_STYLES[v.turnStyle].time;
+const smooth01 = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+const bump01 = (p: number, a: number, b: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, (p - a) / (b - a))));
+/**
+ * How far a turn has lifted the drawn vehicle off its wheels' line (on the jack, or in a hop) and
+ * squashed it, in its hull's frame: the model is drawn so (see turnPoses in Entities.tsx), and a
+ * drone riding on its bay follows. `spin` is how far round it has turned (0-1).
+ */
+export function turnLift(v: Vehicle) {
+  if (!v.turn) return { y: 0, squash: 1, spin: 0 };
+  const p = v.turn.t / turnTime(v);
+  if (v.turnStyle === 'turntable') {
+    // Up on the jack, round, and down again.
+    return { y: 0.14 * (smooth01(p / 0.2) - smooth01((p - 0.8) / 0.2)), squash: 1, spin: smooth01((p - 0.22) / 0.56) };
+  }
+  if (v.turnStyle === 'hop') {
+    // A crouch, a jump with a half turn at the top of it, and a squash on landing.
+    const u = Math.min(1, Math.max(0, (p - 0.2) / 0.6));
+    return { y: 0.42 * Math.sin(Math.PI * u), squash: 1 - 0.14 * bump01(p, 0, 0.2) - 0.16 * bump01(p, 0.8, 1) + 0.05 * bump01(p, 0.2, 0.8), spin: smooth01(u) };
+  }
+  return { y: 0, squash: 1, spin: 0 };
+}
 /** Cells of rock a drone takes from a vehicle's bucket per pickup trip. */
 const PICKUP_CELLS = 8;
 
@@ -975,7 +996,11 @@ export class Game {
   /** Where a pad is: on the boiler at the main base, on the deck at an outpost, on a vehicle's roof. */
   padPos(pad: string) {
     const v = this.padVehicle(pad);
-    if (v) return this.chassisPoint(v, v.geom.bayX, v.geom.bayY + 0.1);
+    if (v) {
+      // Lifted with the vehicle when it hops or goes up on its jack to turn.
+      const lift = turnLift(v);
+      return this.chassisPoint(v, v.geom.bayX, lift.y + (v.geom.bayY + 0.1) * lift.squash);
+    }
     const [id, n] = pad.split(':');
     const b = this.bases.find((o) => o.id === id) ?? this.bases[0];
     if (b.kind === 'main') return dockSlot(this.layout.depot, Number(n));
@@ -1493,7 +1518,7 @@ export class Game {
     }
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs],
-      body, wheels, motors, facing: 1, turn: null, turnStyle: 'swing', drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
