@@ -46,7 +46,7 @@ try {
   console.log('start', JSON.stringify(start));
   check(start.phase === 'done' && Object.values(start.res).every((n) => n >= 98), `the debug level starts deployed with 100 of every resource (the furnace may already be at work: ${JSON.stringify(start.res)})`);
   check(start.smelters === 1 && start.depots === 1, 'the furnace and vehicle depot are deployed from the base');
-  check(start.floorW >= 60 && start.floorW <= 68 && start.minH >= 12, `the start cavern is about 16m wide (${start.floorW * 0.25}m) and 3m tall across its middle 12m`);
+  check(start.floorW >= 64 && start.floorW <= 74 && start.minH >= 12, `the start cavern is about 17m wide (${start.floorW * 0.25}m) and 3m tall across its middle 12m`);
   check(start.topW < start.floorW - 8, `its ends round over into the roof (${start.topW * 0.25}m wide at the top)`);
   await fastForward(8);
   const settled = await sim(() => ({ detail: JSON.stringify({ u: window.__game.unstable, s: window.__game.struts.map((s) => [s.i - Math.floor(window.__game.layout.depot.x / 0.25), s.j0, s.j1, s.broken, s.atRisk]) }), unstable: window.__game.unstable.length, broken: window.__game.struts.filter((s) => s.broken || s.atRisk).length, struts: window.__game.struts.length }));
@@ -102,10 +102,10 @@ try {
     // The strut-laying arm also needs Pressed struts, from the engineering branch.
     for (const id of ['girder1', 'pressed']) g.research(id);
     for (const id of ['bucket1', 'bucket2', 'autostrut']) { g.research(id); sizes.push(g.bucketSize); }
-    for (let j = j0 - 1; j <= j0 + 20; j++) for (let i = i0 + 28; i <= i0 + 60; i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
-    t.markDirty(i0 + 27, j0 - 2, i0 + 61, j0 + 21);
+    for (let j = j0 - 1; j <= j0 + 20; j++) for (let i = i0 + 33; i <= i0 + 65; i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
+    t.markDirty(i0 + 32, j0 - 2, i0 + 66, j0 + 21);
     g.resources.scrap = 100;
-    return { sizes, struts: g.struts.length, wall: (i0 + 28) * 0.25 - d.x, done: ['bucket1', 'bucket2', 'autostrut'].every((id) => g.researched.has(id)) };
+    return { sizes, struts: g.struts.length, wall: (i0 + 33) * 0.25 - d.x, done: ['bucket1', 'bucket2', 'autostrut'].every((id) => g.researched.has(id)) };
   });
   await page.keyboard.press(' ');
   await page.keyboard.down('d');
@@ -159,15 +159,15 @@ try {
   // wall the strut-laying test built at the cavern's end (about 2.6m up it).
   const ramp = await sim(() => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
-    const foot = i0 + 15, slope = Math.tan((26 * Math.PI) / 180);
-    for (let i = foot - 1; i <= i0 + 30; i++) {
+    const foot = i0 + 20, slope = Math.tan((26 * Math.PI) / 180);
+    for (let i = foot - 1; i <= i0 + 35; i++) {
       const line = j0 * 0.25 + Math.max(0, (i + 0.5 - foot) * 0.25) * slope;
       for (let j = j0; j <= j0 + 14; j++) {
         const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * 0.25) / 0.25));
         if (dens > t.density[k]) { t.density[k] = dens; t.material[k] = 1; }
       }
     }
-    t.markDirty(foot - 1, j0 - 1, i0 + 31, j0 + 15);
+    t.markDirty(foot - 1, j0 - 1, i0 + 36, j0 + 15);
     return { footX: foot * 0.25, y0: j0 * 0.25 };
   });
   const climb = (ramp) => sim(async (ramp) => {

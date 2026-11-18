@@ -92,9 +92,9 @@ export class WorldGen {
     // Starting cavern with a wide flat floor (room to build beside the base), and Carl's alcove.
     ellipse(i0, startJ, 24, 7, Mat.Granite);
     this.add({ kind: 'floor', i0: i0 - 21, i1: i0 + 21, j0: startJ - 9, floorJ, openI0: i0 - 20, openI1: i0 + 20 });
-    // The debug level widens it to 16m, 3m tall over most of the floor, its ends rounded over.
+    // The debug level widens it to 17m, 3m tall over most of the floor, its ends rounded over.
     this.roofJ = debug ? floorJ + 12 : 0;
-    if (debug) this.add({ kind: 'room', i0: i0 - 32, i1: i0 + 31, j0: floorJ, j1: floorJ + 11, round: 8, shell: 3 });
+    if (debug) this.add({ kind: 'room', i0: i0 - 32, i1: i0 + 36, j0: floorJ, j1: floorJ + 11, round: 8, shell: 3 });
     // Carl's alcove opens off the cavern's left end, under its own granite roof.
     ellipse(i0 - 27, startJ - 2, 4, 3, Mat.Granite);
     this.add({ kind: 'ore', i0: i0 + 22, i1: i0 + 36, j0: startJ - 10, j1: startJ + 8, threshold: 0.45, mat: Mat.Copper });
@@ -180,8 +180,8 @@ export class WorldGen {
       carl: { x: wx(i0 - 27), y: (startJ - 5) * CELL },
       grotto: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
       // Clear of the base's wings (see WINGS): the left one between the stockpile racks and the
-      // furnace, the right ones either side of the depot's shed, one against the boiler's end.
-      strutCols: debug ? [i0 - 24, i0 - 11, i0 + 5, i0 + 16, i0 + 23] : [i0 - 11, i0 + 5, i0 + 16],
+      // furnace, the right ones either side of the depot's shed, one just right of the boiler.
+      strutCols: debug ? [i0 - 24, i0 - 13, i0 + 7, i0 + 18, i0 + 28] : [i0 - 13, i0 + 7, i0 + 18],
       emitters,
       deposits,
       surfaceY: (surfaceRow + Math.round((this.nA(i0 * 0.05, 3.7) - 0.5) * 5) + 1) * CELL,

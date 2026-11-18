@@ -61,8 +61,8 @@ ramped down to the floor at both ends, the left ramp running in front of the boi
 is 2m wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
 built centred on its deck by that whole length. Either can be
 deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern (10m
-of floor) has three struts, clear of them: one between the racks and the furnace, one against
-the boiler's right end and one as far beyond the depot's shed, a small gap either side of it. Against the boiler's left end, the **stockpile** is an iron rack on the wall
+of floor) has three struts, clear of them: one between the racks and the furnace, one a little
+right of the boiler and one as far beyond the depot's shed, a small gap either side of it. Against the boiler's left end, the **stockpile** is an iron rack on the wall
 with two decks of pallets, one per resource, colour-tagged: heaps of copper, iron and titanium ore
 and scrap in low collars below, stacked copper plates and criss-crossed iron and titanium ingots
 above, each filling as the stock grows (`src/render/stockpile.tsx`).
@@ -249,7 +249,7 @@ The integrity layer shows the stress map: green rock is sound, and ceilings turn
 then red, as they approach their limit. Cracking rock flashes.
 
 **Debug level.** The main menu's *Load debug level* (or `?level=debug`) starts with the base
-already deployed and the tutorial skipped, 100 of every resource, and a 16m-wide start cavern,
+already deployed and the tutorial skipped, 100 of every resource, and a 17m-wide start cavern,
 3m tall with its ends rounding over into the roof, braced by seven struts, with the furnace and vehicle depot already deployed. *Restart shift* goes
 back to the normal game.
 
