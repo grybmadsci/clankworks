@@ -81,8 +81,9 @@ export function SurfaceSparks({ paths, every = 4, size = 0.008, material = ELECT
     });
     if (r.s - TAIL * 0.025 > line.total) run.current = null;
   });
+  // Live: the beads move, so a baked model leaves them be (see batching.tsx).
   return (
-    <group>
+    <group userData={{ live: true }}>
       {Array.from({ length: TAIL }, (_, k) => (
         <mesh key={k} ref={(m) => { if (m) beads.current[k] = m; }} geometry={sparkGeometry} material={material} visible={false} />
       ))}

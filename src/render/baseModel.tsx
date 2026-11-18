@@ -634,7 +634,7 @@ export function QuantumPort({ position, r, rotation }: { position: V3; r: number
       <mesh position={[0, 0, -depth]} material={M.black}><circleGeometry args={[r, 24]} /></mesh>
       <group position={[0, 0, -depth / 2]}>
         <mesh material={core}><sphereGeometry args={[r * 0.25, 12, 8]} /></mesh>
-        {[0.6, 0.45].map((f, n) => <group key={f} ref={(m) => { if (m) rings.current[n] = m; }}><mesh material={COG}><torusGeometry args={[r * f, Math.max(0.0025, r * 0.035), 5, 24]} /></mesh></group>)}
+        {[0.6, 0.45].map((f, n) => <group key={f} ref={(m) => { if (m) rings.current[n] = m; }} userData={{ live: true }}><mesh material={COG}><torusGeometry args={[r * f, Math.max(0.0025, r * 0.035), 5, 24]} /></mesh></group>)}
       </group>
       <mesh position={[0, 0, 0.003]} material={VIOLET_GLASS}><circleGeometry args={[r, 24]} /></mesh>
       <FlangeTrim r={r} {...COPPER_RING} every={COPPER_RING.every * 2} lip={COPPER_RING.lip * g} width={COPPER_RING.width * g} />

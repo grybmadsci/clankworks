@@ -13,7 +13,7 @@ type Node = any;
 // TSL's TypeScript typings don't model swizzles on storage elements; keep the node graph untyped.
 const {
   abs, clamp, cos, cross, dFdx, dFdy, dot, float, floor, fract, fwidth, instanceIndex, int, length, max, mix, normalize,
-  positionLocal, positionView, positionWorld, select, sign, sin, smoothstep, time, uint, uniform, uniformArray,
+  positionGeometry, positionLocal, positionView, positionWorld, select, sign, sin, smoothstep, time, uint, uniform, uniformArray,
   varying, vec2, vec3, vertexIndex,
 } = TSL as any;
 const noise = (p: Node) => noise2({ p });
@@ -275,7 +275,8 @@ export function backWallMaterial(gpu: GpuSim) {
  * Weathered metal: blotchy rust patches, rust streaks running down from them, and pitting, over a
  * base colour. Rusty areas go rough and lose their shine. `tint` is the corrosion colour pair
  * (dark, light), e.g. orange-brown rust or green verdigris on copper. Things that move pass
- * `local`, so the rust is painted on in the mesh's own space instead of sliding over it.
+ * `local`, so the rust is painted on in the mesh's own space instead of sliding over it: its
+ * geometry's, which for an instanced or baked part (see batching.tsx) is the part's.
  */
 export function rustMaterial(base: string, amount = 0.5, tint: [string, string] = ['#3a1a0e', '#6a3418'], local = false) {
   const g = rustGraph(local);
@@ -300,7 +301,8 @@ function rustGraph(local: boolean) {
   if (cached) return cached;
   const { materialReference } = TSL as any;
   const amount = materialReference('rustAmount', 'float');
-  const p = local ? positionLocal : positionWorld;
+  // Not positionLocal: instancing overwrites that with where each copy is.
+  const p = local ? positionGeometry : positionWorld;
   const blotch = noise(p.xy.mul(3.3).add(p.z.mul(2.1))).mul(0.5).add(0.5).add(noise(p.xy.mul(13).add(p.z.mul(7))).mul(0.18));
   const patches = smoothstep(float(0.85).sub(amount.mul(0.6)), float(0.95).sub(amount.mul(0.5)), blotch);
   // Drips: long thin noise along the vertical, strongest just below the patches.

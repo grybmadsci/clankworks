@@ -104,6 +104,20 @@ far below the world with a camera of its own. Those models stay there, hidden: t
 a pipeline once nothing uses it, and the next building of that kind would compile it all over
 again.
 
+**Draw calls.** The renderer spends about 13µs of CPU on each draw, whatever its size, so a model
+built of many small meshes is slow to draw many times over: a vehicle was ~240 meshes, and the
+showroom's 64 of them ran at 6 fps zoomed out. `src/render/batching.tsx` cuts that two ways.
+`Baked` merges a model's still meshes into one per material (a vehicle's hull, whose shape depends
+on its design, in about five draws). `Instance` marks where a part every copy shares goes (a
+wheel, a mudguard, the boiler, the bit and its cones: `VEHICLE_KIT` in `Entities.tsx`), and
+`InstanceBatches` draws each part once for all vehicles, a draw per material, from matrices it
+gathers each frame; mirrored copies (a vehicle facing left) draw a mirrored copy of the geometry.
+Moving pieces are marked `userData.live`: a baked model leaves them alone, and a part's template
+draws them as batches of their own that follow its animation, so a quantum port's rings still
+turn on every vehicle. Instanced meshes are another shader per material, compiled by `Preload`
+(`InstanceBatches preview`); three.js sizes the instance array into the shader, so every batch is
+128 copies. The showroom now draws in about 7ms either way.
+
 **Dug cells are cleared out.** A cell ordered dug is set to empty once it gives way, rather than
 left just under the solid threshold, where the surface drawn through it would sit almost half a
 cell proud of the open air beside it. Level also sweeps out the loose skin of open cells above its

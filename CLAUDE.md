@@ -20,7 +20,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
   `Entities.tsx` (~1.4k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
-  `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
+  `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
   hologram shaders), `lightPool.tsx`, `renderGate.ts`, `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
   Struts stand at `Z_STRUT` (−1.44) in Entities.tsx.
@@ -39,6 +39,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
 - Levels: `normal`, `debug` and `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
   bedrock gallery, `layout.gallery`, with a depot at its left end).
+- **Vehicles are drawn baked and instanced** (`src/render/batching.tsx`): each draw costs ~13µs
+  of CPU, so a model of many little meshes doesn't scale. A design-dependent fitting goes in the
+  hull's `<Baked>` in VehicleModel; one every design shares goes in `VEHICLE_KIT` with an
+  `<Instance part=...>` where it sits. Anything that moves or toggles inside either (a ref'd
+  mesh, spinning rings) must sit outside `Baked` or be marked `userData={{ live: true }}`, or it
+  freezes. Local rust reads `positionGeometry`, since instancing overwrites `positionLocal`.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of

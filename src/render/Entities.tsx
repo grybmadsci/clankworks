@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
 import { CELL, DEPTH, ISO, Z_ACTORS, Z_LANE } from '../config';
 import { enabled } from '../debug';
@@ -13,6 +13,7 @@ import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
+import { Baked, Instance, InstanceBatches } from './batching';
 import { compileScene, renderGate } from './renderGate';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
@@ -40,6 +41,7 @@ export function Entities({ game }: { game: Game }) {
       {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
+      <InstanceBatches parts={VEHICLE_KIT} />
       <HeadLamps game={game} />
       <StrutLamps game={game} />
       <LightPool center={() => game.view} />
@@ -127,6 +129,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       <OutpostModel base={fakes.outpost} game={game} />
       <DepotModel depot={fakes.depot} game={game} />
       <VehicleModel vehicle={fakes.vehicle} game={game} />
+      <InstanceBatches parts={VEHICLE_KIT} preview />
       <DebrisModel debris={fakes.debris} />
       {extras.map((o, n) => <primitive key={n} object={o} />)}
       <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>
@@ -1070,6 +1073,179 @@ function turnPose(v: Vehicle) {
   return { from: -v.turn.to, to: v.turn.to, out: p < 0.35 ? 1 - smooth(p / 0.35) : smooth((p - 0.65) / 0.35), swap: smooth((p - 0.35) / 0.3) };
 }
 
+/** The drone bay's deck height, the same on every design. */
+const BAY_Y = vehicleGeom(DEFAULT_DESIGN).bayY;
+
+/**
+ * The vehicle's fittings that every design shares, each in its own frame: drawn for all vehicles
+ * at once, a draw per material (see batching.tsx), where VehicleModel puts an `Instance` of each.
+ * A design's sizes move and scale them there. The rest of the hull, which depends on the design,
+ * is baked per vehicle.
+ */
+const VEHICLE_KIT: Record<string, ReactNode> = {
+  // The rusty boiler, with brass end caps, faint field coils and a brass steam dome
+  boiler: (
+    <>
+      <mesh rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[0.07, 0.07, 0.3, 16]} /></mesh>
+      {[-0.15, 0.15].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.074, 0.074, 0.012, 16]} /></mesh>)}
+      {[-0.03, 0.07].map((x) => <GlowRing key={x} radius={0.071} tube={0.006} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} />)}
+      <mesh position={[0.06, 0.065, 0]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.035, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
+    </>
+  ),
+  // A stack with its crown
+  stack: (
+    <>
+      <mesh position={[0, 0.31, -0.03]} material={VEHICLE_MATS.frame}><cylinderGeometry args={[0.024, 0.028, 0.12, 10]} /></mesh>
+      <mesh position={[0, 0.385, -0.03]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.042, 0.024, 0.04, 10]} /></mesh>
+    </>
+  ),
+  finial: <Finial height={1} />,
+  // The heavy engine's flywheel
+  flywheel: (
+    <>
+      <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.05, 0.009, 6, 20]} /></mesh>
+      {[0, 1, 2].map((n) => <mesh key={n} rotation={[0, 0, (n * Math.PI) / 3]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.008, 0.006]} /></mesh>)}
+      <mesh rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.012, 0.012, 0.02, 8]} /></mesh>
+    </>
+  ),
+  // The cab: a brass deck ring, a valve's nixie tube, and a glass dome over them
+  cab: (
+    <>
+      <mesh material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.07, 0.072, 0.012, 16]} /></mesh>
+      <NixieRow position={[0, 0, 0]} count={1} scale={0.55} />
+      <mesh position={[0, 0.005, 0]} material={ELECTRO.glass}><sphereGeometry args={[0.065, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
+    </>
+  ),
+  port: <QuantumPort position={[0, 0, 0]} r={0.028} />,
+  // Drone bay: a riveted landing deck on four posts over the boiler, a glowing landing ring,
+  // hazard-striped edges and charging contacts (its pilot lamp is the vehicle's own)
+  bay: (
+    <>
+      <mesh material={VEHICLE_MATS.frame}><boxGeometry args={[0.3, 0.014, 0.28]} /></mesh>
+      <mesh position={[0, -0.012, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.26, 0.012, 0.24]} /></mesh>
+      {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * 0.125, (0.12 - BAY_Y) / 2, sz * 0.11]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.008, 0.008, BAY_Y - 0.12, 6]} /></mesh>
+      )))}
+      <GlowRing radius={0.085} tube={0.006} position={[0, 0.009, 0]} />
+      {Array.from({ length: 6 }, (_, n) => (
+        <mesh key={`s${n}`} position={[-0.125 + n * 0.05, 0.002, 0.145]} material={n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe}><boxGeometry args={[0.05, 0.016, 0.01]} /></mesh>
+      ))}
+      {[-0.05, 0.05].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.012, 0.014, 0.01, 8]} /></mesh>)}
+    </>
+  ),
+  // A mudguard over a wheel, edged in brass, each side carrying the fixed inner ring a hubless
+  // wheel turns on
+  guard: (
+    <>
+      {[-0.2, 0.2].map((z) => (
+        <group key={z} position={[0, 0, z]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * 0.65, Math.PI * 0.7]} /></mesh>
+          <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * 0.15]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 0.7]} /></mesh>
+          <mesh material={ELECTRO.chrome}><torusGeometry args={[0.07, 0.009, 6, 24]} /></mesh>
+          <mesh position={[0, 0, Math.sign(z) * 0.009]} material={ELECTRO.arc}><torusGeometry args={[0.07, 0.003, 4, 24]} /></mesh>
+          {/* The ring's hanger reaches in from the hull side, through the open centre */}
+          <mesh position={[0, 0.062, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
+        </group>
+      ))}
+    </>
+  ),
+  // A hubless wheel: a tyre round an open rim, turning on the mudguard's fixed inner ring; the
+  // tread shows it roll
+  wheel: (
+    <>
+      {[0.2, -0.2].map((z) => (
+        <group key={z} position={[0, 0, z]}>
+          <mesh material={VEHICLE_MATS.tyre}><torusGeometry args={[0.114, 0.026, 8, 28]} /></mesh>
+          <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.093, 0.007, 5, 28]} /></mesh>
+          {Array.from({ length: 14 }, (_, k) => {
+            const a = (k / 14) * Math.PI * 2;
+            return <mesh key={k} position={[Math.cos(a) * 0.131, Math.sin(a) * 0.131, 0]} rotation={[0, 0, a]} material={VEHICLE_MATS.tyre}><boxGeometry args={[0.016, 0.016, 0.05]} /></mesh>;
+          })}
+        </group>
+      ))}
+    </>
+  ),
+  // The dump bucket: a tub on a hinge, raised by a brass ram, its near side cut away to show what
+  // the drill has cut (the load is the vehicle's own)
+  bucket: (
+    <>
+      <group position={[0, 0.01, 0]}>
+        <mesh position={[0, 0, -BUCKET.d / 2]} geometry={bucketSide} material={VEHICLE_MATS.iron} />
+        <mesh position={[0, -0.006, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.21, 0.014, BUCKET.d]} /></mesh>
+        <mesh position={[0.1, BUCKET.h / 2, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.014, BUCKET.h, BUCKET.d]} /></mesh>
+        <mesh position={[(BUCKET.floor[0] + BUCKET.mouth[0]) / 2, BUCKET.h / 2, 0]} rotation={[0, 0, BUCKET_TAIL.ang - Math.PI / 2]} material={VEHICLE_MATS.paint}>
+          <boxGeometry args={[0.014, BUCKET_TAIL.len, BUCKET.d]} />
+        </mesh>
+        {/* Ribs on the far side, a chrome rim round the mouth, and the cut edge of the near side */}
+        {[-0.06, 0, 0.06].map((x) => <mesh key={x} position={[x - 0.02, BUCKET.h / 2, -BUCKET.d / 2 - 0.004]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.016, BUCKET.h, 0.01]} /></mesh>)}
+        {[-BUCKET.d / 2, BUCKET.d / 2].map((z) => (
+          <mesh key={z} position={[(BUCKET.mouth[0] + BUCKET.mouth[1]) / 2, BUCKET.h, z]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.chrome}><cylinderGeometry args={[0.008, 0.008, BUCKET.mouth[1] - BUCKET.mouth[0] + 0.02, 6]} /></mesh>
+        ))}
+        <mesh position={[0, -0.004, BUCKET.d / 2]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.chrome}><cylinderGeometry args={[0.007, 0.007, 0.21, 6]} /></mesh>
+      </group>
+      {/* Hinge at the tail and the ram that tips it */}
+      <mesh position={[-0.1, -0.005, 0]} rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.014, 0.014, BUCKET.d + 0.02, 8]} /></mesh>
+      <mesh position={[0.09, -0.02, 0.05]} rotation={[0, 0, -1.1]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.014, 0.014, 0.1, 8]} /></mesh>
+    </>
+  ),
+  // The drill's boom: two side plates from inside the hull out to the pivot, and the lamp's bezel
+  boom: (
+    <>
+      {[-1, 1].map((sz) => (
+        <mesh key={sz} position={[-0.15, -0.03, sz * 0.066]} rotation={[0, 0, Math.atan2(0.06, 0.3)]} material={VEHICLE_MATS.paint}><boxGeometry args={[0.32, 0.05, 0.014]} /></mesh>
+      ))}
+      <mesh position={[-0.2, -0.04, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.03, 0.12]} /></mesh>
+      <mesh position={[-0.12, -0.035, 0.083]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.024, 0.006, 6, 14]} /></mesh>
+    </>
+  ),
+  // The arm at the pivot, with field coils round the drive collar
+  arm: (
+    <>
+      <mesh position={[0.03, 0, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.06, 0.12]} /></mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.04, 0.04, 0.16, 12]} /></mesh>
+      <mesh position={[0.065, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.copper}><cylinderGeometry args={[0.07, 0.07, 0.03, 12]} /></mesh>
+      <GlowRing radius={0.072} tube={0.007} position={[0.065, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
+    </>
+  ),
+  // The heavy drill's second coil
+  armCoil: (
+    <>
+      <mesh position={[0.025, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.copper}><cylinderGeometry args={[0.062, 0.062, 0.026, 12]} /></mesh>
+      <GlowRing radius={0.064} tube={0.006} position={[0.025, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
+    </>
+  ),
+  // The tricone bit (see TRICONE), but for its cones
+  bit: (
+    <>
+      {/* Threaded pin screwed into the drive collar, and the shoulder it seats against */}
+      <mesh position={[-0.01, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.045, 0.05, 0.06, 16]} /></mesh>
+      {[-0.034, -0.022, -0.01, 0.002].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={TRICONE.mats.body}><torusGeometry args={[0.048, 0.004, 4, 20]} /></mesh>)}
+      <mesh position={[0.03, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.dark}><cylinderGeometry args={[0.075, 0.075, 0.02, 20]} /></mesh>
+      {/* The forged body */}
+      <mesh position={[0.085, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.105, 0.085, 0.09, 18]} /></mesh>
+      {[0, 1, 2].map((n) => (
+        <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
+          {/* A leg running forward to its journal, its shirttail wrapping the cone's heel */}
+          <mesh position={[0.17, 0.122, 0]} rotation={[0, 0, -0.12]} material={TRICONE.mats.body}><boxGeometry args={[0.16, 0.036, 0.075]} /></mesh>
+          <mesh position={[0.245, 0.118, 0]} rotation={[0, 0, -0.6]} material={TRICONE.mats.body}><boxGeometry args={[0.04, 0.03, 0.07]} /></mesh>
+          {/* A jet nozzle between this leg and the next */}
+          <group rotation={[Math.PI / 3, 0, 0]}>
+            <mesh position={[0.15, 0.065, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.dark}><cylinderGeometry args={[0.013, 0.015, 0.05, 10]} /></mesh>
+            <mesh position={[0.177, 0.065, 0]} rotation={[0, Math.PI / 2, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.011, 0.003, 4, 12]} /></mesh>
+          </group>
+        </group>
+      ))}
+    </>
+  ),
+  // A cone, pointing in and forward, studded with carbide buttons
+  cone: (
+    <>
+      <mesh geometry={TRICONE.cone} material={TRICONE.mats.cone} />
+      <mesh geometry={TRICONE.inserts} material={TRICONE.mats.carbide} />
+    </>
+  ),
+};
+
 /**
  * A steam-driven mining vehicle: a riveted hull with a brass boiler and stack, a spinning drill on
  * a tilting arm with a cyclops lamp at the front, and a bucket at the back that visibly fills. The
@@ -1099,7 +1275,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const guards = useRef<(THREE.Group | null)[]>([]);
   const bayLamp = useRef<THREE.MeshBasicMaterial>(null);
   const state = useMemo(() => ({ spin: 0, puff: 0 }), []);
-  const g = vehicle.geom, d = vehicle.design, hw = g.hw;
+  const g = vehicle.geom, d = vehicle.design, hw = g.hw, designKey = JSON.stringify(d);
   const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
   // Stacks: one, or two with the heavy engine, moved back off the boiler's middle to clear a bay.
   const stacks = d.droneBay ? (heavyEngine ? [-0.2, -0.28] : [-0.2]) : heavyEngine ? [-0.13, -0.21] : [-0.13];
@@ -1184,161 +1360,77 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         {/* Hull: riveted frame and a painted body lined in brass, a rusty boiler on saddles with a
             brass steam dome and a crowned stack, finials on the back corners, and a glass cab
             dome over a valve. Faint field coils round the boiler; now and then a spark runs
-            along the lining or round a coil. */}
-        <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
-        <mesh position={[0.02, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[2 * hw - 0.24, 0.12, 0.3]} /></mesh>
-        {/* Heavy duty: a riveted iron I-beam under the frame, with gusset plates at its ends */}
-        {heavyFrame && (
-          <>
-            <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
-            <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
-            {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
-            {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
-              <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
-            ))}
-          </>
-        )}
-        {/* Brass lining, broken round the quantum port */}
-        {[0.1, 0.02].flatMap((y) => [[-(hw - 0.17), -0.18], [-0.09, hw - 0.13]].map(([x0, x1]) => (
-          <mesh key={`${y}${x0}`} position={[(x0 + x1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[x1 - x0, 0.006, 0.004]} /></mesh>
-        )))}
-        <QuantumPort position={[-0.12, 0.06, 0.153]} r={0.028} />
-        {[-(hw - 0.15), hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
-          <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
-        )))}
-        {[-0.11, 0.06].map((x) => <mesh key={x} position={[x, 0.13, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.03, 0.15]} /></mesh>)}
-        {/* The boiler, fatter for the heavy engine, with its steam dome */}
-        <group position={[-0.04, 0.19, 0]} scale={heavyEngine ? [1.1, 1.2, 1.2] : 1}>
-          <mesh rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[0.07, 0.07, 0.3, 16]} /></mesh>
-          {[-0.15, 0.15].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.074, 0.074, 0.012, 16]} /></mesh>)}
-          {[-0.03, 0.07].map((x) => <GlowRing key={x} radius={0.071} tube={0.006} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} />)}
-          <mesh position={[0.06, 0.065, 0]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.035, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-        </group>
-        {!d.droneBay && <Finial height={0.04} position={[0.02, heavyEngine ? 0.3 : 0.288, 0]} />}
-        {stacks.map((x) => (
-          <group key={x}>
-            <mesh position={[x, 0.31, -0.03]} material={VEHICLE_MATS.frame}><cylinderGeometry args={[0.024, 0.028, 0.12, 10]} /></mesh>
-            <mesh position={[x, 0.385, -0.03]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.042, 0.024, 0.04, 10]} /></mesh>
-          </group>
-        ))}
+            along the lining or round a coil. What depends on the design is baked into a few
+            meshes; the fittings every design shares are drawn for all vehicles at once (see
+            VEHICLE_KIT). */}
+        <Baked deps={designKey}>
+          <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
+          <mesh position={[0.02, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[2 * hw - 0.24, 0.12, 0.3]} /></mesh>
+          {/* Heavy duty: a riveted iron I-beam under the frame, with gusset plates at its ends */}
+          {heavyFrame && (
+            <>
+              <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
+              <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
+              {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
+              {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
+                <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
+              ))}
+            </>
+          )}
+          {/* Brass lining, broken round the quantum port */}
+          {[0.1, 0.02].flatMap((y) => [[-(hw - 0.17), -0.18], [-0.09, hw - 0.13]].map(([x0, x1]) => (
+            <mesh key={`${y}${x0}`} position={[(x0 + x1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[x1 - x0, 0.006, 0.004]} /></mesh>
+          )))}
+          {[-(hw - 0.15), hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
+            <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
+          )))}
+          {[-0.11, 0.06].map((x) => <mesh key={x} position={[x, 0.13, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.03, 0.15]} /></mesh>)}
+          {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
+          {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
+          <SurfaceSparks every={5} size={0.007} paths={[
+            [[-(hw - 0.17), 0.1, 0.154], [hw - 0.13, 0.1, 0.154]],
+            arcPath([-0.07, 0.19, 0], 0.078, -Math.PI / 2, Math.PI / 2, 'yz', 12),
+          ]} />
+        </Baked>
+        <Instance part="port" position={[-0.12, 0.06, 0.153]} />
+        {/* The port's flange lamp (the instanced port's own lamp is the template's, unseen) */}
+        <PoolLight position={[-0.12, 0.06, 0.273]} color="#ffc070" distance={0.9} decay={1.6} intensity={0.2} />
+        {/* The boiler, fatter for the heavy engine */}
+        <Instance part="boiler" position={[-0.04, 0.19, 0]} scale={heavyEngine ? [1.1, 1.2, 1.2] : 1} />
+        {!d.droneBay && <Instance part="finial" position={[0.02, heavyEngine ? 0.3 : 0.288, 0]} scale={0.04} />}
+        {stacks.map((x) => <Instance key={x} part="stack" position={[x, 0, 0]} />)}
         {/* The heavy engine's flywheel on the near side, turning with the wheels */}
-        {heavyEngine && (
-          <group ref={fly} position={[0.1, 0.19, 0.165]}>
-            <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.05, 0.009, 6, 20]} /></mesh>
-            {[0, 1, 2].map((n) => <mesh key={n} rotation={[0, 0, (n * Math.PI) / 3]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.008, 0.006]} /></mesh>)}
-            <mesh rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.012, 0.012, 0.02, 8]} /></mesh>
-          </group>
-        )}
-        {[-1, 1].map((sz) => <Finial key={sz} height={0.05} position={[-(hw - 0.16), 0.12, sz * 0.125]} />)}
-        <mesh position={[0.22, 0.125, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.07, 0.072, 0.012, 16]} /></mesh>
-        <NixieRow position={[0.22, 0.125, 0]} count={1} scale={0.55} />
-        <mesh position={[0.22, 0.13, 0]} material={ELECTRO.glass}><sphereGeometry args={[0.065, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-        <SurfaceSparks every={5} size={0.007} paths={[
-          [[-(hw - 0.17), 0.1, 0.154], [hw - 0.13, 0.1, 0.154]],
-          arcPath([-0.07, 0.19, 0], 0.078, -Math.PI / 2, Math.PI / 2, 'yz', 12),
-        ]} />
-        {/* Drone bay: a riveted landing deck on four posts over the boiler, a glowing landing
-            ring, hazard-striped edges, charging contacts and a pilot lamp */}
-        {d.droneBay && (
-          <group position={[g.bayX, g.bayY, 0]}>
-            <mesh material={VEHICLE_MATS.frame}><boxGeometry args={[0.3, 0.014, 0.28]} /></mesh>
-            <mesh position={[0, -0.012, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.26, 0.012, 0.24]} /></mesh>
-            {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
-              <mesh key={`${sx}${sz}`} position={[sx * 0.125, (0.12 - g.bayY) / 2, sz * 0.11]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.008, 0.008, g.bayY - 0.12, 6]} /></mesh>
-            )))}
-            <GlowRing radius={0.085} tube={0.006} position={[0, 0.009, 0]} />
-            {Array.from({ length: 6 }, (_, n) => (
-              <mesh key={`s${n}`} position={[-0.125 + n * 0.05, 0.002, 0.145]} material={n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe}><boxGeometry args={[0.05, 0.016, 0.01]} /></mesh>
-            ))}
-            {[-0.05, 0.05].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.012, 0.014, 0.01, 8]} /></mesh>)}
-            <mesh position={[0.13, 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>
-          </group>
-        )}
-        {/* Mudguards over the wheels, edged in brass, each carrying the fixed inner ring a
-            hubless wheel turns on; they follow their axles (the long chassis's middle one moves) */}
+        {heavyEngine && <group ref={fly} position={[0.1, 0.19, 0.165]}><Instance part="flywheel" /></group>}
+        {[-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), 0.12, sz * 0.125]} scale={0.05} />)}
+        <Instance part="cab" position={[0.22, 0.125, 0]} />
+        {d.droneBay && <Instance part="bay" position={[g.bayX, g.bayY, 0]} />}
+        {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}
         {g.wheelXs.map((wx, n) => (
-          <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}>
-          {[-0.2, 0.2].map((z) => (
-          <group key={z} position={[0, 0, z]}>
-            <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * 0.65, Math.PI * 0.7]} /></mesh>
-            <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * 0.15]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 0.7]} /></mesh>
-            <mesh material={ELECTRO.chrome}><torusGeometry args={[0.07, 0.009, 6, 24]} /></mesh>
-            <mesh position={[0, 0, Math.sign(z) * 0.009]} material={ELECTRO.arc}><torusGeometry args={[0.07, 0.003, 4, 24]} /></mesh>
-            {/* The ring's hanger reaches in from the hull side, through the open centre */}
-            <mesh position={[0, 0.062, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
-          </group>
-          ))}
-          </group>
+          <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}><Instance part="guard" /></group>
         ))}
-        {/* Dump bucket at the back: a tub on a hinge, raised by a brass ram, its near side cut
-            away to show what the drill has cut */}
+        {/* Dump bucket at the back, filling with what the drill cuts */}
         <group ref={bucket}>
+          <Instance part="bucket" />
           <group position={[0, 0.01, 0]}>
-            <mesh position={[0, 0, -BUCKET.d / 2]} geometry={bucketSide} material={VEHICLE_MATS.iron} />
-            <mesh position={[0, -0.006, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.21, 0.014, BUCKET.d]} /></mesh>
-            <mesh position={[0.1, BUCKET.h / 2, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.014, BUCKET.h, BUCKET.d]} /></mesh>
-            <mesh position={[(BUCKET.floor[0] + BUCKET.mouth[0]) / 2, BUCKET.h / 2, 0]} rotation={[0, 0, BUCKET_TAIL.ang - Math.PI / 2]} material={VEHICLE_MATS.paint}>
-              <boxGeometry args={[0.014, BUCKET_TAIL.len, BUCKET.d]} />
-            </mesh>
-            {/* Ribs on the far side, a chrome rim round the mouth, and the cut edge of the near side */}
-            {[-0.06, 0, 0.06].map((x) => <mesh key={x} position={[x - 0.02, BUCKET.h / 2, -BUCKET.d / 2 - 0.004]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.016, BUCKET.h, 0.01]} /></mesh>)}
-            {[-BUCKET.d / 2, BUCKET.d / 2].map((z) => (
-              <mesh key={z} position={[(BUCKET.mouth[0] + BUCKET.mouth[1]) / 2, BUCKET.h, z]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.chrome}><cylinderGeometry args={[0.008, 0.008, BUCKET.mouth[1] - BUCKET.mouth[0] + 0.02, 6]} /></mesh>
-            ))}
-            <mesh position={[0, -0.004, BUCKET.d / 2]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.chrome}><cylinderGeometry args={[0.007, 0.007, 0.21, 6]} /></mesh>
             <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
             <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
           </group>
-          {/* Hinge at the tail and the ram that tips it */}
-          <mesh position={[-0.1, -0.005, 0]} rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.014, 0.014, BUCKET.d + 0.02, 8]} /></mesh>
-          <mesh position={[0.09, -0.02, 0.05]} rotation={[0, 0, -1.1]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.014, 0.014, 0.1, 8]} /></mesh>
         </group>
-        {/* The drill: a boom of two side plates from inside the hull out to the pivot, with the
-            lamp on its side; at the pivot the arm tilts the bit (see armAngle) */}
+        {/* The drill: a boom out to the pivot, with the lamp on its side; at the pivot the arm tilts
+            the bit (see armAngle), and the bit turns, each cone rolling on its journal */}
         <group ref={drill}>
-          {[-1, 1].map((sz) => (
-            <mesh key={sz} position={[-0.15, -0.03, sz * 0.066]} rotation={[0, 0, Math.atan2(0.06, 0.3)]} material={VEHICLE_MATS.paint}><boxGeometry args={[0.32, 0.05, 0.014]} /></mesh>
-          ))}
-          <mesh position={[-0.2, -0.04, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.03, 0.12]} /></mesh>
-          <mesh position={[-0.12, -0.035, 0.083]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.024, 0.006, 6, 14]} /></mesh>
+          <Instance part="boom" />
           <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
           <PoolLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
           <group ref={arm} scale={d.drill === 'heavy' ? 1.18 : 1}>
-            <mesh position={[0.03, 0, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.06, 0.12]} /></mesh>
-            <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.04, 0.04, 0.16, 12]} /></mesh>
-            {/* Field coils round the drive collar */}
-            <mesh position={[0.065, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.copper}><cylinderGeometry args={[0.07, 0.07, 0.03, 12]} /></mesh>
-            <GlowRing radius={0.072} tube={0.007} position={[0.065, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
-            {d.drill === 'heavy' && (
-              <>
-                <mesh position={[0.025, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.copper}><cylinderGeometry args={[0.062, 0.062, 0.026, 12]} /></mesh>
-                <GlowRing radius={0.064} tube={0.006} position={[0.025, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
-              </>
-            )}
-            {/* The tricone bit (see TRICONE) */}
+            <Instance part="arm" />
+            {d.drill === 'heavy' && <Instance part="armCoil" />}
             <group ref={bit} position={[0.08, 0, 0]}>
-              {/* Threaded pin screwed into the drive collar, and the shoulder it seats against */}
-              <mesh position={[-0.01, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.045, 0.05, 0.06, 16]} /></mesh>
-              {[-0.034, -0.022, -0.01, 0.002].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={TRICONE.mats.body}><torusGeometry args={[0.048, 0.004, 4, 20]} /></mesh>)}
-              <mesh position={[0.03, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.dark}><cylinderGeometry args={[0.075, 0.075, 0.02, 20]} /></mesh>
-              {/* The forged body */}
-              <mesh position={[0.085, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.105, 0.085, 0.09, 18]} /></mesh>
+              <Instance part="bit" />
               {[0, 1, 2].map((n) => (
                 <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
-                  {/* A leg running forward to its journal, its shirttail wrapping the cone's heel */}
-                  <mesh position={[0.17, 0.122, 0]} rotation={[0, 0, -0.12]} material={TRICONE.mats.body}><boxGeometry args={[0.16, 0.036, 0.075]} /></mesh>
-                  <mesh position={[0.245, 0.118, 0]} rotation={[0, 0, -0.6]} material={TRICONE.mats.body}><boxGeometry args={[0.04, 0.03, 0.07]} /></mesh>
-                  {/* Its cone, pointing in and forward, rolling on the journal */}
                   <group position={[0.245, 0.092, 0]} rotation={[0, 0, -(Math.PI / 2 + TRICONE.journal)]}>
-                    <group ref={(g) => { if (g) cones.current[n] = g; }}>
-                      <mesh geometry={TRICONE.cone} material={TRICONE.mats.cone} />
-                      <mesh geometry={TRICONE.inserts} material={TRICONE.mats.carbide} />
-                    </group>
-                  </group>
-                  {/* A jet nozzle between this leg and the next */}
-                  <group rotation={[Math.PI / 3, 0, 0]}>
-                    <mesh position={[0.15, 0.065, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.dark}><cylinderGeometry args={[0.013, 0.015, 0.05, 10]} /></mesh>
-                    <mesh position={[0.177, 0.065, 0]} rotation={[0, Math.PI / 2, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.011, 0.003, 4, 12]} /></mesh>
+                    <group ref={(g) => { if (g) cones.current[n] = g; }}><Instance part="cone" /></group>
                   </group>
                 </group>
               ))}
@@ -1348,22 +1440,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
       </group>
-      {/* Hubless wheels: a tyre round an open rim, turning on the fixed inner ring the mudguard
-          carries; the tread shows them roll */}
-      {vehicle.wheels.map((_, n) => (
-        <group key={n} ref={(g) => { wheels.current[n] = g; }}>
-          {[0.2, -0.2].map((z) => (
-            <group key={z} position={[0, 0, z]}>
-              <mesh material={VEHICLE_MATS.tyre}><torusGeometry args={[0.114, 0.026, 8, 28]} /></mesh>
-              <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.093, 0.007, 5, 28]} /></mesh>
-              {Array.from({ length: 14 }, (_, k) => {
-                const a = (k / 14) * Math.PI * 2;
-                return <mesh key={k} position={[Math.cos(a) * 0.131, Math.sin(a) * 0.131, 0]} rotation={[0, 0, a]} material={VEHICLE_MATS.tyre}><boxGeometry args={[0.016, 0.016, 0.05]} /></mesh>;
-              })}
-            </group>
-          ))}
-        </group>
-      ))}
+      {vehicle.wheels.map((_, n) => <group key={n} ref={(g) => { wheels.current[n] = g; }}><Instance part="wheel" /></group>)}
     </>
   );
 }
