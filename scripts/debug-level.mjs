@@ -51,7 +51,7 @@ try {
   await fastForward(8);
   const settled = await sim(() => ({ detail: JSON.stringify({ u: window.__game.unstable, s: window.__game.struts.map((s) => [s.i - Math.floor(window.__game.layout.depot.x / 0.25), s.j0, s.j1, s.broken, s.atRisk]) }), unstable: window.__game.unstable.length, broken: window.__game.struts.filter((s) => s.broken || s.atRisk).length, struts: window.__game.struts.length }));
   console.log('settled', settled.detail);
-  check(settled.unstable === 0 && settled.broken === 0 && settled.struts >= 6, `its struts brace the roof: nothing unstable (${settled.struts} struts)`);
+  check(settled.unstable === 0 && settled.broken === 0 && settled.struts >= 5, `its struts brace the roof: nothing unstable (${settled.struts} struts)`);
   await page.screenshot({ path: 'smoke-debug-level.png' });
 
   // V opens the design panel at the depot; the default design builds the standard vehicle.

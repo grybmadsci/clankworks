@@ -90,25 +90,25 @@ export class WorldGen {
     };
 
     // Starting cavern with a wide flat floor (room to build beside the base), and Carl's alcove.
-    ellipse(i0, startJ, 20, 7, Mat.Granite);
-    this.add({ kind: 'floor', i0: i0 - 17, i1: i0 + 17, j0: startJ - 9, floorJ, openI0: i0 - 16, openI1: i0 + 16 });
+    ellipse(i0, startJ, 24, 7, Mat.Granite);
+    this.add({ kind: 'floor', i0: i0 - 21, i1: i0 + 21, j0: startJ - 9, floorJ, openI0: i0 - 20, openI1: i0 + 20 });
     // The debug level widens it to 16m, 3m tall over most of the floor, its ends rounded over.
     this.roofJ = debug ? floorJ + 12 : 0;
     if (debug) this.add({ kind: 'room', i0: i0 - 32, i1: i0 + 31, j0: floorJ, j1: floorJ + 11, round: 8, shell: 3 });
     // Carl's alcove opens off the cavern's left end, under its own granite roof.
-    ellipse(i0 - 23, startJ - 2, 4, 3, Mat.Granite);
-    this.add({ kind: 'ore', i0: i0 + 18, i1: i0 + 32, j0: startJ - 10, j1: startJ + 8, threshold: 0.45, mat: Mat.Copper });
+    ellipse(i0 - 27, startJ - 2, 4, 3, Mat.Granite);
+    this.add({ kind: 'ore', i0: i0 + 22, i1: i0 + 36, j0: startJ - 10, j1: startJ + 8, threshold: 0.45, mat: Mat.Copper });
     // One iron vein at the edge of the starting dig range, so the first outpost can be paid for.
     const deposits: WorldLayout['deposits'] = [];
     const vein = (mat: Mat, ci: number, cj: number, w: number, h: number, threshold: number) => {
       this.add({ kind: 'ore', i0: Math.round(ci - w), i1: Math.round(ci + w), j0: Math.round(cj - h), j1: Math.round(cj + h), threshold, mat });
       deposits.push({ mat, x: wx(ci), y: (cj + 0.5) * CELL });
     };
-    vein(Mat.Iron, i0 + 30, startJ - 17, 6, 5, 0.42);
+    vein(Mat.Iron, i0 + 34, startJ - 17, 6, 5, 0.42);
     // An oxygen-rich grotto, joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
     // under a granite roof that holds 26) that the start area raises no structural warnings.
     ellipse(i0 - 42, terrJ, 9, 5, Mat.Granite, OXYGEN);
-    tunnel(i0 - 32, terrJ - 2, i0 - 25, startJ - 2, 1.6, OXYGEN);
+    tunnel(i0 - 33, terrJ - 2, i0 - 29, startJ - 2, 1.6, OXYGEN);
     emitters.push({ x: i0 - 42, y: terrJ, radius: 5, type: Emit.Oxygen, rate: 0.02 });
     // Toxic pocket under the grotto and an aquifer with an ice rim to the right.
     ellipse(i0 - 38, terrJ - 24, 8, 4, Mat.Granite, TOXIC);
@@ -119,7 +119,7 @@ export class WorldGen {
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.
     const nearStart = (ci: number, cj: number, r: number) =>
-      Math.hypot(ci - i0, cj - startJ) < r || (Math.abs(ci - i0) < 24 && cj > startJ);
+      Math.hypot(ci - i0, cj - startJ) < r || (Math.abs(ci - i0) < 28 && cj > startJ);
     const spot = (jLo: number, jHi: number, keepOut: number) => {
       for (;;) {
         const ci = 16 + rand() * (W - 32), cj = jLo + rand() * (jHi - jLo);
@@ -177,11 +177,11 @@ export class WorldGen {
         : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).
-      carl: { x: wx(i0 - 23), y: (startJ - 5) * CELL },
+      carl: { x: wx(i0 - 27), y: (startJ - 5) * CELL },
       grotto: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
       // Clear of the base's wings (see WINGS): the left one between the stockpile racks and the
-      // furnace, the right one behind the depot's shed (which stands in front of struts).
-      strutCols: debug ? [i0 - 24, i0 - 11, i0 + 5, i0 + 9, i0 + 19, i0 + 23] : [i0 - 11, i0 + 10],
+      // furnace, the right ones either side of the depot's shed, one against the boiler's end.
+      strutCols: debug ? [i0 - 24, i0 - 11, i0 + 5, i0 + 16, i0 + 23] : [i0 - 11, i0 + 5, i0 + 16],
       emitters,
       deposits,
       surfaceY: (surfaceRow + Math.round((this.nA(i0 * 0.05, 3.7) - 0.5) * 5) + 1) * CELL,
@@ -292,7 +292,7 @@ export class WorldGen {
     const floorBelow = (i: number, j: number) => { while (j > 0 && t.isOpen(i, j - 1)) j--; return j; };
     const { startJ } = this.layout;
     const i0 = W / 2;
-    this.layout.carl = { x: wx(i0 - 23), y: floorBelow(i0 - 23, startJ - 2) * CELL };
+    this.layout.carl = { x: wx(i0 - 27), y: floorBelow(i0 - 27, startJ - 2) * CELL };
     this.layout.grotto.y = floorBelow(i0 - 42, startJ + 1) * CELL;
   }
 }
