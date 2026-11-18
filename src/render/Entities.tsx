@@ -93,9 +93,9 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       holo: hologramMaterial().material,
       fakes: {
         vehicle, debris,
-        smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0 } as unknown as Smelter,
+        smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0, since: -99 } as unknown as Smelter,
         outpost: { id: 'preload', kind: 'outpost', x: -1.4, y: 0 } as BaseSite,
-        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN } as Depot,
+        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false } as Depot,
       },
     };
   }, []);
@@ -135,9 +135,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>
       <group position={[-1, -0.4, 0]}><GirderBody length={2} /></group>
       <group position={[0, 2.5, 0]}>
-        <group position={[-3.2, 0, Z_ACTORS]}><SmelterBody material={holo} /></group>
         <group position={[-1.4, 0, 0]}><OutpostBody material={holo} /></group>
-        <group position={[1.6, 0, 0]}><DepotBody material={holo} ground={{ foot: -0.2, sides: [{ run: 1, y: -0.2 }, null] }} /></group>
         <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 4 }} material={holo} /></group>
         <group position={[-1, -0.4, 0]}><GirderBody length={2} material={holo} /></group>
       </group>
@@ -537,6 +535,25 @@ function VBand({ x = 0, y, z = 0, r, material }: { x?: number; y: number; z?: nu
   );
 }
 
+/** How long a wing takes to unfold from the base's side (s). */
+const UNFOLD = 1.4;
+
+/**
+ * Unfolding from the base's side: a wing that went up at `since` slides out from behind the base
+ * (which is `toward` the wing's -x or +x, by -1 or 1) and opens out, overshooting a little as it
+ * locks into place. Returns the ref for the group to move.
+ */
+function useUnfold(game: Game, since: number, x: number, toward: number) {
+  const ref = useRef<THREE.Group>(null!);
+  useFrame(() => {
+    const f = Math.min(1, Math.max(0, (game.time - since) / UNFOLD));
+    const e = f >= 1 ? 1 : 1 + 2.7 * (f - 1) ** 3 + 1.7 * (f - 1) ** 2;
+    ref.current.position.x = x + toward * (1 - Math.min(1, e)) * 0.9;
+    ref.current.scale.set(0.15 + 0.85 * e, Math.min(1, 0.6 + 0.4 * e), 1);
+  });
+  return ref;
+}
+
 const SMELTER_MATS = {
   brick: brickMaterial(),
   body: rustMaterial('#4a4038', 0.55),
@@ -656,8 +673,10 @@ function SmelterModel({ smelter, game }: { smelter: Smelter; game: Game }) {
       if (Math.random() < 0.4) game.gpu.burst(smelter.x - 0.1, smelter.y + 0.36, 4, ParticleKind.Spark, 1.2, 0.04);
     }
   });
+  // It unfolds from the base on its right.
+  const unfold = useUnfold(game, smelter.since, smelter.x, 1);
   return (
-    <group position={[smelter.x, smelter.y, Z_ACTORS]}>
+    <group ref={unfold} position={[smelter.x, smelter.y, Z_ACTORS]}>
       <SmelterBody parts={parts} />
     </group>
   );
@@ -969,8 +988,10 @@ function DepotModel({ depot, game }: { depot: Depot; game: Game }) {
     const blink = Math.sin(clock.elapsedTime * 2.5) > 0 ? 1 : 0.4;
     if (out) lamp.current.color.setRGB(2.4 * blink, 1.2 * blink, 0); else lamp.current.color.setRGB(0.3, 2.2, 0.5);
   });
+  // The depot unfolds from the base on its left; one built anywhere else just appears.
+  const unfold = useUnfold(game, depot.wing ? depot.since : -99, depot.x, -1);
   return (
-    <group position={[depot.x, depot.y, 0]}>
+    <group ref={unfold} position={[depot.x, depot.y, 0]}>
       <DepotBody lamp={lamp} ground={{ foot: depot.foot - depot.y, sides: depot.sides.map((r) => r && { run: r.run, y: r.y - depot.y }) }} />
       <PoolLight position={[0, DEPOT.deck + DEPOT.height - 0.2, -0.3]} color="#ffd9a8" distance={3.5} decay={1.5} intensity={1.2} />
     </group>

@@ -31,10 +31,8 @@ export const TECHS: Tech[] = [
   { id: 'cargo', branch: 'Drones', name: 'Cargo pods', effect: 'Drones carry 50% more per trip (9)', cost: { plates: 6, ironBars: 2 }, requires: ['rotor1'], col: 0 },
   { id: 'cell2', branch: 'Drones', name: 'Iron-core cells', effect: 'Drone batteries last twice as long', cost: { ironBars: 5 }, requires: ['cell1'], col: 2 },
   { id: 'rotor2', branch: 'Drones', name: 'Titanium rotors', effect: 'Drones fly 50% faster', cost: { tiBars: 4 }, requires: ['rotor1', 'cell2'], col: 1 },
-  // The base: landing pads, and the smelter's bellows.
-  { id: 'pads3', branch: 'Base', name: 'Third landing pad', effect: '+1 drone capacity at the base (3)', cost: { plates: 6 }, col: 3.5 },
-  { id: 'pads4', branch: 'Base', name: 'Fourth landing pad', effect: '+1 drone capacity at the base (4)', cost: { ironBars: 5 }, requires: ['pads3'], col: 3 },
-  { id: 'bellows', branch: 'Base', name: 'Steam bellows', effect: 'Smelters work 50% faster', cost: { plates: 6 }, requires: ['pads3'], col: 4 },
+  // The base: the furnace's bellows. (It keeps one drone: more come with outposts and drone bays.)
+  { id: 'bellows', branch: 'Base', name: 'Steam bellows', effect: 'The furnace works 50% faster', cost: { plates: 6 }, col: 3.5 },
   // Engineering: girders, and cheaper struts.
   { id: 'girder1', branch: 'Engineering', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 }, col: 5.5 },
   { id: 'girder2', branch: 'Engineering', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: ['girder1'], col: 5 },

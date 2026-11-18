@@ -211,47 +211,54 @@ try {
   await doStep(() => sim(() => {
     const g = window.__game, d = g.layout.depot;
     g.resources.scrap += 8;
-    g.placeSmelter(d.x - 3.2, d.y + 0.5);
+    g.deployFurnace();
     g.platesMade = 3;
   }));
   await doStep(async () => {
-    await sim(() => { window.__game.resources.plates = 3; });
+    await sim(() => { const g = window.__game; g.resources.plates = 4; g.resources.scrap = Math.max(6, g.resources.scrap); });
     await page.waitForTimeout(300);
-    await page.keyboard.press('b');
+    await page.keyboard.press('7');
   });
   await page.waitForTimeout(400);
-  const tutorial = { steps: tutorialLog, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), drones: await sim(() => window.__game.bots.length) };
+  const tutorial = { steps: tutorialLog, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), depot: await sim(() => window.__game.depots.filter((p) => p.wing).length) };
   console.log('tutorial', JSON.stringify(tutorial));
   check(tutorial.steps.length === 7 && tutorial.steps.every((s) => s.items > 0 && s.ticked === s.items && s.advanced),
     `tutorial checklists tick as each action is done and move on by themselves (${tutorial.steps.map((s) => `${s.ticked}/${s.items}`).join(' ')})`);
   check(tutorial.steps.slice(1, 4).every((s) => s.pointers > 0), 'tutorial steps about the HUD highlight it and draw a line to it');
-  check(tutorial.done && tutorial.drones === 2, 'tutorial finishes after building a drone');
-  // Buildings need flat ground, and drones route around them (or past them when they must).
+  check(tutorial.done && tutorial.depot === 1, 'tutorial finishes after deploying the vehicle depot');
+  // The base's upgrades unfold from its sides (once each), and drones route around them (or past
+  // them when they must).
   const build = await sim(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
-    const x = d.x + 3.2, y = d.y + 0.5;
-    const flat = g.smelterSite(x, y).error ?? 'ok';
-    const ci = Math.floor(x / 0.25), cj = Math.floor(d.y / 0.25) - 1, k = cj * 512 + ci + 2;
-    const keep = [t.density[k], t.material[k]];
-    t.density[k] = 0; t.material[k] = 0;
-    const bumpy = g.smelterSite(x, y).error ?? 'ok';
-    t.density[k] = keep[0]; t.material[k] = keep[1];
-    const s = g.smelters[0];
+    const s = g.smelters[0], dep = g.depots.find((p) => p.wing);
+    const log = g.log.length;
+    g.resources.scrap += 20; g.resources.plates += 10;
+    g.deployFurnace(); g.deployDepot();
+    const again = g.smelters.length === 1 && g.depots.filter((p) => p.wing).length === 1 && g.log.slice(log).every((l) => /already out/.test(l.text));
+    const wings = { furnace: +(s.x - d.x).toFixed(2), depot: +(dep.x - d.x).toFixed(2), fenced: dep.sides[0] === null, ramp: !!dep.sides[1], again, pads: g.padsAt(g.bases[0]) };
     const occupiedAlong = (path) => (path ?? []).filter((p) => g.buildingAt(p.x, p.y)).length;
-    const around = g.route(s.x - 1.2, s.y + 0.4, s.x + 1.0, s.y + 0.4, 0.3);
+    // From the floor left of the furnace to over the base beside it: over the furnace.
+    const around = g.route(s.x - 1.3, s.y + 0.4, s.x + 0.8, s.y + 1.3, 0.3);
     // Wall the smelter in with "building" cells up to the ceiling: now there is no way around.
     const saved = [];
     for (let j = Math.floor(s.y / 0.25); j < Math.floor(s.y / 0.25) + 14; j++) for (let i = Math.floor((s.x - 0.45) / 0.25); i <= Math.floor((s.x + 0.45) / 0.25); i++) { saved.push([j * 512 + i, t.occupied[j * 512 + i]]); t.occupied[j * 512 + i] = 1; }
-    const past = g.route(s.x - 1.2, s.y + 0.4, s.x + 1.0, s.y + 0.4, 0.3);
+    const past = g.route(s.x - 1.3, s.y + 0.4, s.x + 0.8, s.y + 1.3, 0.3);
     for (const [k2, v] of saved) t.occupied[k2] = v;
-    return { flat, bumpy, around: around ? { len: around.length, through: occupiedAlong(around) } : null, past: past ? { len: past.length, through: occupiedAlong(past) } : null };
+    return { wings, around: around ? { len: around.length, through: occupiedAlong(around) } : null, past: past ? { len: past.length, through: occupiedAlong(past) } : null };
   });
   console.log('buildings', JSON.stringify(build));
-  check(build.flat === 'ok' && /flat ground/i.test(build.bumpy), 'smelters need flat ground');
+  check(build.wings.furnace < -1.5 && build.wings.depot > 1.5 && build.wings.fenced && build.wings.ramp && build.wings.again && build.wings.pads === 1,
+    `the furnace unfolds left of the base and the depot right (fenced at the base, ramped beyond), once each; the base has one pad (${JSON.stringify(build.wings)})`);
   check(build.around && build.around.through === 0 && build.past && build.past.through > 0, 'drones route around buildings, and straight past them when there is no way around');
 
-  // A third drone for the mining tests below: the base starts with two pads, so research a third.
-  await sim(() => { const g = window.__game; g.resources.plates += 9; g.research('pads3'); g.buildBot(); });
+  // The base's own depot unfolded for the tutorial; the vehicle tests below build theirs in a
+  // prepared room, one per base, so take it down again.
+  await sim(() => {
+    const g = window.__game, dep = g.depots.find((p) => p.wing);
+    for (const c of dep.colliders) g.physics.removeCollider(c, true);
+    g.depots = g.depots.filter((p) => p !== dep);
+    g.entityVersion++;
+  });
 
   // Dig orders outside the drones' range are refused.
   const range = await sim(() => {
@@ -325,9 +332,12 @@ try {
   console.log('battery', JSON.stringify(battery));
   check(battery && battery.heading === 'toDepot' && battery.docked === 'docked' && battery.charged > battery.landed + 20 && battery.log,
     `a low-battery drone flies home and recharges (${battery?.landed.toFixed(0)}% → ${battery?.charged.toFixed(0)}%)`);
-  await fastForward(26);
-  const m1 = await marks();
-  check(m1.stripReach === 0, `drones finished every reachable dig order (${m1.stripReach} left)`);
+  // The base keeps one drone, so give it as long as it needs (up to 150s).
+  let m1 = await marks(), dug = 0;
+  for (; m1.stripReach > 0 && dug < 150; dug += 10) {
+    await fastForward(10); m1 = await marks();
+  }
+  check(m1.stripReach === 0, `drones finished every reachable dig order (${m1.stripReach} left, ${dug}s)`);
   const after = await sim(() => {
     const g = window.__game;
     return {
@@ -405,10 +415,10 @@ try {
     'a strut placed during the warning stopped the cave-in');
 
   // A ceiling just under its safe span gets an early structural warning. Build a dirt block below
-  // the base and hollow out a room 8 cells wide under it (dirt holds 9).
+  // the base, clear of the cavern's struts, and hollow out a room 8 cells wide under it (dirt holds 9).
   const strain = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 128 * 4;
-    const ci = Math.floor((d.x + 4.5) / 0.25), cj = Math.floor((d.y - 3) / 0.25);
+    const ci = Math.floor((d.x + 5.5) / 0.25), cj = Math.floor((d.y - 3) / 0.25);
     for (let j = cj - 2; j <= cj + 5; j++) for (let i = ci - 8; i <= ci + 8; i++) {
       const open = j >= cj && j <= cj + 1 && i >= ci - 4 && i <= ci + 3;
       t.density[j * W + i] = open ? 0 : 1;
@@ -597,7 +607,7 @@ try {
   const card2 = await hover(craft.x - 0.1, craft.y + 0.4, -1.25 * 0.45);
   const cardHtml = await page.evaluate(() => document.querySelector('.inspector').innerHTML);
   check(craft.mid.crafting && craft.mid.f > 0.2 && craft.made >= 1, `smelter takes ore and makes plates in batches (${craft.made} made)`);
-  check(/Smelter/.test(card2) && /class="ring"/.test(cardHtml) && /class="recipe"/.test(cardHtml) && /\/min/.test(card2),
+  check(/Furnace/.test(card2) && /class="ring"/.test(cardHtml) && /class="recipe"/.test(cardHtml) && /\/min/.test(card2),
     'the smelter Info card shows job progress and its recipe');
   await sim(() => { const d = window.__game.layout.depot; window.__view.goto(d.x, d.y + 1); });
   await sim(() => { window.__game.tool = 'dig'; });
@@ -633,11 +643,11 @@ try {
 
   // Resource icons in the top bar, and cost cards on priced buttons.
   const resIcons = await page.evaluate(() => document.querySelectorAll('.topbar .res svg').length);
-  await page.getByRole('button', { name: /Smelter/ }).hover();
+  await page.getByRole('button', { name: /Drone/ }).hover();
   await page.waitForTimeout(250);
   const card = await page.evaluate(() => { const c = document.querySelector('.cost-card'); return c ? { bar: c.querySelector('.cost-bar').textContent, icons: c.querySelectorAll('.cost-bar svg').length } : null; });
   await page.mouse.move(640, 300);
-  check(resIcons === 8 && card && /8/.test(card.bar) && card.icons === 1, `resources have icons, and building cards lead with their cost (${card?.bar})`);
+  check(resIcons === 8 && card && /3/.test(card.bar) && card.icons === 1, `resources have icons, and building cards lead with their cost (${card?.bar})`);
 
   // Right-click drops back to the plain cursor; Esc opens the main menu from any tool and pauses;
   // Settings can switch alerts off.
@@ -817,10 +827,11 @@ try {
   const pickup = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, v = g.vehicles[0];
     const ci = Math.floor((d.x + 4) / 0.25), cj = Math.floor((d.y - 4) / 0.25);
-    // A shaft up from the room until it opens into the base cavern.
+    // A shaft up from the room until it opens into the base cavern, wide enough that the base's
+    // one drone doesn't get wedged in it.
     let j = cj + 8;
-    for (; j < cj + 60 && [-1, 0, 1].some((di) => t.density[j * 512 + ci + di] > 0.5); j++) for (let i = ci - 1; i <= ci + 1; i++) { const k = j * 512 + i; t.density[k] = 0; t.material[k] = 0; }
-    t.markDirty(ci - 2, cj + 7, ci + 2, j + 1);
+    for (; j < cj + 60 && [-2, -1, 0, 1, 2].some((di) => t.density[j * 512 + ci + di] > 0.5); j++) for (let i = ci - 2; i <= ci + 2; i++) { const k = j * 512 + i; t.density[k] = 0; t.material[k] = 0; }
+    t.markDirty(ci - 3, cj + 7, ci + 3, j + 1);
     for (let n = 0; n < 10; n++) g.update(1 / 30);
     return { shaft: [cj + 8, j], shaftX: (ci + 0.5) * 0.25, depotRow: Math.floor(d.y / 0.25), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * 0.25, (j + 1) * 0.25, 0.3) };
   });
@@ -874,10 +885,11 @@ try {
   // Real input path: toolbar button, canvas click, and hotkeys.
   const ui = await sim(() => {
     const g = window.__game;
-    g.resources.scrap += 10; g.resources.plates += 3; g.resources.ironBars += 5; g.research('pads4');
+    g.resources.scrap += 10; g.resources.plates += 3;
     g.tool = 'dig';
     const d = g.layout.depot;
-    return { at: { x: d.x - 2.5, y: d.y + 1.2 }, struts: g.struts.length, bots: g.bots.length };
+    // In front of the stockpile racks: the tests never dig there.
+    return { at: { x: d.x - 3.4, y: d.y + 1.2 }, struts: g.struts.length, bots: g.bots.length };
   });
   Object.assign(ui, await toScreen(ui.at.x, ui.at.y, 0));
   await page.getByRole('button', { name: /Strut/ }).click();

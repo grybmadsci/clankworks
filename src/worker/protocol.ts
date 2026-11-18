@@ -1,7 +1,7 @@
 // Messages between the page (HUD, input, sound) and the worker that runs the game and draws it on
 // an OffscreenCanvas. Everything here is plain data: it crosses by structured clone.
 import type { Resource } from '../config';
-import type { AlertKind, Overlay, Tool } from '../game/defs';
+import type { AlertKind, Mood, Overlay, Tool } from '../game/defs';
 import type { Inspection } from '../game/inspect';
 import type { Cost, VehicleDesign } from '../game/tech';
 import type { Sound } from '../game/audio';
@@ -15,11 +15,11 @@ export type InputMsg =
   | { kind: 'keydown' | 'keyup'; key: string; repeat: boolean };
 
 /** Game methods the HUD may call (with plain-data arguments). */
-export type GameCall = 'skipIntro' | 'buildBot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
+export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
   | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research';
 
 /** Game settings the HUD may change directly. */
-export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
+export interface GamePatch { designing?: number | null; faceStyle?: number; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
 
 export type ToWorker =
   | { type: 'init'; canvas: OffscreenCanvas; width: number; height: number; dpr: number; search: string }
@@ -85,6 +85,15 @@ export interface HudState {
   /** What the Info tool is pointing at. */
   inspect: Inspection | null;
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
+  /** Whether the base's wings are out: the furnace on its left, the vehicle depot on its right. */
+  wings: { furnace: boolean; depot: boolean };
+  /**
+   * What the base is saying, pinned over its face: the line, how much of it has been said so far
+   * (it types out as the face talks), and the mood.
+   */
+  voice: null | ({ id: number; text: string; shown: number; mood: Mood } & Ndc);
+  /** Which face design the base wears, and whether this is the face demo (which can switch it). */
+  face: { style: number; demo: boolean };
   /** The vehicle showroom's tags: each vehicle's build over it, and each tier's chassis at its end. */
   tags: ({ id: string; title: string; text: string; bad: boolean } & Ndc)[];
   struts: ({ id: number; broken: boolean } & Ndc)[];

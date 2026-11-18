@@ -8,7 +8,7 @@ import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { CELL, DEPTH, H, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
 import { BRUSH, type Game } from '../game/Game';
-import { DepotBody, type DepotGround, Entities, Preload, GirderBody, OutpostBody, SmelterBody, StrutBody, Z_ACTORS } from './Entities';
+import { Entities, Preload, GirderBody, OutpostBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { drawFrame, renderGate } from './renderGate';
@@ -60,10 +60,8 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
       {enabled('entities') && <Entities game={game} />}
       <Foreground />
       <DigRange game={game} />
-      <SmelterHologram game={game} />
       <StrutHologram game={game} />
       <OutpostHologram game={game} />
-      <DepotHologram game={game} />
       <GirderHologram game={game} />
       <ScrapHighlight game={game} />
       <Cursor game={game} preview={loading} />
@@ -300,30 +298,6 @@ function Cursor({ game, preview }: { game: Game; preview: boolean }) {
 }
 
 /**
- * With the Smelter tool, a hologram of the building follows the cursor, snapped to where it
- * would actually stand: cyan when it can be built there, red when it can't.
- */
-function SmelterHologram({ game }: { game: Game }) {
-  const group = useRef<THREE.Group>(null!);
-  const { material, tint } = useMemo(hologramMaterial, []);
-  useFrame(() => {
-    const c = view.cursor;
-    const show = game.tool === 'smelter' && !!c;
-    group.current.visible = show;
-    if (!show) return;
-    const site = game.smelterSite(c.x, c.y);
-    group.current.position.set(site.x, site.y, Z_ACTORS);
-    tint.value.set(site.error ? '#ff4a3a' : '#5fe3ff');
-  });
-  return (
-    <group ref={group} visible={false} renderOrder={15}>
-      <SmelterBody material={material} />
-      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} material={material}><ringGeometry args={[0.5, 0.56, 32]} /></mesh>
-    </group>
-  );
-}
-
-/**
  * With the Strut tool, a hologram of the strut spans the gap under the cursor, floor to ceiling:
  * cyan when it can be built, red when it can't (too tall, no floor or ceiling, no scrap).
  */
@@ -355,28 +329,6 @@ function OutpostHologram({ game }: { game: Game }) {
     tint.value.set(site.error ? '#ff4a3a' : '#5fe3ff');
   });
   return <group ref={group} visible={false} renderOrder={15}><OutpostBody material={material} /></group>;
-}
-
-/** With the Depot tool, a hologram of the depot where it would stand: cyan if allowed, red if not. */
-function DepotHologram({ game }: { game: Game }) {
-  const group = useRef<THREE.Group>(null!);
-  const { material, tint } = useMemo(hologramMaterial, []);
-  // The ramps and fences follow the ground the site probed, so re-render when that changes.
-  const [ground, setGround] = useState<DepotGround>({ foot: 0, sides: [null, null] });
-  const key = useRef('');
-  useFrame(() => {
-    const c = view.cursor;
-    const show = game.tool === 'depot' && !!c;
-    group.current.visible = show;
-    if (!show) return;
-    const site = game.depotSite(c.x, c.y);
-    group.current.position.set(site.x, site.y, 0);
-    tint.value.set(site.error ? '#ff4a3a' : '#5fe3ff');
-    const next = { foot: site.foot - site.y, sides: site.sides.map((r) => r && { run: r.run, y: r.y - site.y }) };
-    const k = JSON.stringify(next);
-    if (k !== key.current) { key.current = k; setGround(next); }
-  });
-  return <group ref={group} visible={false} renderOrder={15}><DepotBody material={material} ground={ground} /></group>;
 }
 
 /**
@@ -471,7 +423,7 @@ function DigRing({ game, x, y }: { game: Game; x: number; y: number }) {
     return mesh;
   }, [game, x, y]);
   useFrame(() => {
-    mesh.material.ringOpacity = game.tool === 'dig' || game.tool === 'level' || game.tool === 'cancel' || game.tool === 'outpost' || game.tool === 'depot' ? 0.75 : 0.18;
+    mesh.material.ringOpacity = game.tool === 'dig' || game.tool === 'level' || game.tool === 'cancel' || game.tool === 'outpost' ? 0.75 : 0.18;
   });
   return <primitive object={mesh} />;
 }

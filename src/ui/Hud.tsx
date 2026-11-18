@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource } from '../config';
-import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
+import { ALERTS, COST, FACE_STYLES, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
@@ -27,11 +27,16 @@ const ORDERS: ToolDef[] = [
 const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
-  { id: 'smelter', key: '4', label: 'Smelter', hint: 'Turns ore into plates (8 scrap). Shows a hologram where it would go' },
-  { id: 'depot', key: '7', label: 'Depot', hint: 'A vehicle depot: builds one mining vehicle at a time, which unloads its bucket here. One per base, within its dig range. Its platform ramps down to the ground at each end, or is fenced off where there is none within 0.5m' },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
 ];
 const TOOLS = [...ORDERS, ...BUILDINGS];
+/** The base's upgrades: wings that unfold from its sides, bought with a press rather than placed. */
+const WINGS = [
+  { id: 'furnace', call: 'deployFurnace', key: '4', label: 'Furnace', icon: 'smelter',
+    hint: 'Unfolds a furnace from the base\'s left side. It smelts ore from the stockpile into plates and bars, whichever ore there is most of' },
+  { id: 'depot', call: 'deployDepot', key: '7', label: 'Depot', icon: 'depot',
+    hint: 'Unfolds a vehicle depot from the base\'s right side, ramped down to the floor. It builds one mining vehicle at a time, which unloads its bucket here' },
+] as const;
 const LAYERS = [
   { label: 'Normal', icon: 'normal', hint: 'Plain view' },
   { label: 'Heat', icon: 'heat', hint: 'Temperature: blue freezing, green comfortable, red hot' },
@@ -82,6 +87,8 @@ export function Hud() {
       }
       const tool = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
       if (tool) sim.set({ tool: tool.id });
+      const wing = WINGS.find((w) => w.key === e.key);
+      if (wing) sim.call(wing.call);
       if (e.key === 'b') sim.call('buildBot');
       if (e.key === 'v') sim.call('openDesigner');
       if (game.driving && e.key === 'g') sim.call('callDrone');
@@ -126,11 +133,20 @@ export function Hud() {
           </ToolGroup>
           <ToolGroup title="Buildings">
             {BUILDINGS.map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
+            {WINGS.map((w) => {
+              const out = game.wings[w.id];
+              return (
+                <button key={w.id} className={`build${out ? ' done' : ''}`} disabled={out} onClick={() => { unlockAudio(); sim.call(w.call); force((n) => n + 1); }}
+                  onMouseEnter={(e) => costCard.show(e.currentTarget, w.id, out ? `${w.label} (deployed)` : w.label, w.hint)} onMouseLeave={() => costCard.hide()}>
+                  <Icon name={w.icon} /><span>{w.label}</span><kbd>{w.key}</kbd>
+                </button>
+              );
+            })}
             <button className={tech ? 'active' : ''} data-tip="Research tree: upgrades for the drones, the base, girders and struts, and the vehicles" onClick={() => setTech(!tech)}>
               <Icon name="research" /><span>Research</span><kbd>R</kbd>
             </button>
             <button className="build" onClick={() => { unlockAudio(); sim.call('buildBot'); force((n) => n + 1); }}
-              onMouseEnter={(e) => costCard.show(e.currentTarget, 'drone', 'Drone', 'A mining drone. It takes the next free landing pad on the base; there are four.')} onMouseLeave={() => costCard.hide()}>
+              onMouseEnter={(e) => costCard.show(e.currentTarget, 'drone', 'Drone', 'A mining drone, to replace one lost or to crew an outpost or a vehicle\'s drone bay. The base itself keeps one, on its single landing pad.')} onMouseLeave={() => costCard.hide()}>
               <Icon name="drone" /><span>Drone</span><kbd>B</kbd>
             </button>
             <button className="build" onClick={() => { unlockAudio(); sim.call('openDesigner'); force((n) => n + 1); }}
@@ -204,6 +220,18 @@ export function Hud() {
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
+
+      {game.face.demo && (
+        <aside className="panel face-demo">
+          <h3>Face design</h3>
+          {FACE_STYLES.map((f, n) => (
+            <button key={f.name} className={game.face.style === n + 1 ? 'active' : ''} data-tip={f.blurb} onClick={() => { sim.set({ faceStyle: n + 1 }); force((k) => k + 1); }}>
+              <b>{n + 1}</b>{f.name}
+            </button>
+          ))}
+          <p>{FACE_STYLES[game.face.style - 1].blurb}</p>
+        </aside>
+      )}
 
       <Bubbles />
       <Inspector />
@@ -488,8 +516,8 @@ function ToolGroup({ title, hint, children }: { title: string; hint?: string; ch
 }
 
 /** What each priced tool costs (or refunds, for Scrap). */
-const PRICES: Partial<Record<Tool | 'drone' | 'vehicle', { cost: Record<string, number>; refund?: boolean }>> = {
-  smelter: { cost: COST.smelter },
+const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', { cost: Record<string, number>; refund?: boolean }>> = {
+  furnace: { cost: COST.smelter },
   drone: { cost: COST.bot },
   scrap: { cost: { scrap: 1 }, refund: true },
   outpost: { cost: OUTPOST.cost as Record<string, number> },
@@ -508,7 +536,7 @@ function CostCard({ game }: { game: HudState }) {
   costCard.show = (el, id, title, hint) => setCard({ rect: el.getBoundingClientRect(), id, title, hint });
   costCard.hide = () => setCard(null);
   if (!card) return null;
-  const price = card.id === 'strut' ? { cost: game.strutCost as Record<string, number>, refund: false } : PRICES[card.id as Tool | 'drone' | 'vehicle'];
+  const price = card.id === 'strut' ? { cost: game.strutCost as Record<string, number>, refund: false } : PRICES[card.id as keyof typeof PRICES];
   if (!price) return null;
   const r = game.resources as Record<string, number>;
   return (
@@ -555,8 +583,8 @@ function Inspector() {
       const canvas = document.querySelector('canvas');
       if (canvas && tool !== game.tool) {
         tool = game.tool;
-        // Strut and Smelter show holograms; the rest get an icon cursor.
-        canvas.style.cursor = tool === 'strut' || tool === 'smelter' || tool === 'girder' || tool === 'depot' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
+        // Strut and Girder show holograms; the rest get an icon cursor.
+        canvas.style.cursor = tool === 'strut' || tool === 'girder' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
       }
       const el = card.current, info = game.inspect;
       if (!el) return;
@@ -686,6 +714,22 @@ function Bubbles() {
         const p = toScreen(b, W, H);
         el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y}px)`;
         el.style.opacity = String(Math.min(1, b.ttl * 2));
+      }
+      // What the base is saying, over its face: typed out as the face talks, tinted by its mood.
+      const v = game.voice;
+      if (v) {
+        seen.add('voice');
+        let el = els.get('voice');
+        if (!el) {
+          el = document.createElement('div');
+          host.appendChild(el);
+          els.set('voice', el);
+        }
+        el.className = `bubble voice ${v.mood}`;
+        const said = v.text.slice(0, v.shown);
+        if (el.dataset.said !== said) { el.dataset.said = said; el.textContent = said; }
+        const p = toScreen(v, W, H);
+        el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y - 8}px)`;
       }
       // Countdown tags over rock that is cracking ahead of a cave-in. Off-screen ones stick to the
       // screen edge with an arrow pointing at the danger; clicking a tag jumps the camera there.

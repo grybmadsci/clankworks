@@ -6,10 +6,11 @@ import type { Game } from './Game';
 /** Brush radii (m) of the Dig and Level tools, and of Cancel. */
 export const BRUSH = { dig: 0.7, cancel: 0.9 };
 
-export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'smelter' | 'depot' | 'outpost' | 'scrap';
+export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap';
 export type Overlay = 0 | 1 | 2 | 3 | 4;
 export const COST = {
   strut: { scrap: 2 },
+  /** The Furnace upgrade: the smelter unfolding from the base's left side. */
   smelter: { scrap: 8 },
   bot: { plates: 3 },
 } as const;
@@ -74,16 +75,16 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Stockpiles',
     focus: '.topbar',
-    text: 'Ore, scrap, plates and your drone count. The bins beside the base fill up to match. The quota on the right is the long-term goal: 30 copper plates.',
+    text: 'Ore, scrap, plates and your drone count. The pallets on the racks left of the base fill up to match. The quota on the right is the long-term goal: 30 copper plates.',
     items: [{ label: 'Hover the inventory bar at the top of the screen', done: (_, t) => t.flags.has('hover:topbar') }],
   },
   {
     title: 'Orders and buildings',
     focus: '.tools',
-    text: 'Orders tell drones what to do: Dig, Cancel, Scrap. Buildings cost resources: struts hold up ceilings, smelters turn ore into plates, and Drone builds another drone. Hover any button for details.',
+    text: 'Orders tell drones what to do: Dig, Cancel, Scrap. Buildings cost resources: struts hold up ceilings, girders make floors. The Furnace and the Depot are upgrades that unfold from the base itself. Hover any button for details.',
     items: [
       { label: 'Pick the Dig tool (1)', done: (g) => g.tool === 'dig' },
-      { label: 'Pick a building: Strut (3) or Smelter (4)', done: (g) => g.tool === 'strut' || g.tool === 'smelter' },
+      { label: 'Pick a building: Strut (3) or Girder (6)', done: (g) => g.tool === 'strut' || g.tool === 'girder' },
       { label: 'Go back to the Select cursor (right-click)', done: (g, t) => t.checked[0] && t.checked[1] && g.tool === 'select' },
     ],
   },
@@ -109,19 +110,19 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Smelt plates',
     objective: true,
-    text: 'Build a Smelter on open floor near the base (it costs scrap). It turns each ore into a copper plate.',
+    text: 'Press Furnace (4) to deploy the furnace from the base\'s left side (it costs scrap). It turns each ore into a copper plate.',
     items: [
-      { label: 'Build a smelter', done: (g) => g.smelters.length > 0 },
+      { label: 'Deploy the furnace', done: (g) => g.smelters.length > 0 },
       { label: 'Make 3 plates', done: (g) => g.platesMade >= 3, progress: (g) => `${Math.min(3, g.platesMade)} / 3` },
     ],
   },
   {
-    title: 'Build a drone',
+    title: 'Deploy the depot',
     objective: true,
-    text: 'A new drone costs 3 plates. Press Drone (or B) to build one; it takes the next free landing pad.',
+    text: 'The vehicle depot unfolds from the base\'s right side for 6 scrap and 4 plates. Press Depot (7), then click it to design a mining vehicle.',
     items: [
-      { label: 'Have 3 plates', done: (g) => g.resources.plates >= 3, progress: (g) => `${Math.min(3, Math.floor(g.resources.plates))} / 3` },
-      { label: 'Build a drone', done: (g) => g.bots.filter((b) => !b.dead).length >= 2 },
+      { label: 'Have 4 plates', done: (g) => g.resources.plates >= 4, progress: (g) => `${Math.min(4, Math.floor(g.resources.plates))} / 4` },
+      { label: 'Deploy the vehicle depot', done: (g) => g.depots.some((d) => d.wing) },
     ],
   },
 ];
@@ -138,3 +139,19 @@ export const MATERIAL_KEY = [
   { id: 8, name: 'Iron ore', color: '#ff7a8a' },
   { id: 9, name: 'Titanium ore', color: '#f5f2a0' },
 ];
+
+/**
+ * How the base feels about what it's saying, which its face shows: 'sleepy' when it hasn't said
+ * anything in a while.
+ */
+export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
+
+/** The base's face designs (the face demo, ?level=faces, compares them; ?face=n picks one). */
+export const FACE_STYLES = [
+  { name: 'Nixie noggin', blurb: 'Three big nixie tubes in a bakelite head: two eyes and a mouth, glowing orange wire.' },
+  { name: 'Oscilloscope', blurb: 'A round green phosphor scope in a brass porthole; it talks in waveforms.' },
+  { name: 'Marquee', blurb: 'A riveted marquee of little amber bulbs, chaser lights round the rim.' },
+  { name: 'Flip-dot', blurb: 'A clattering panel of yellow flip-dots that turn over to draw each face.' },
+  { name: 'Parlour set', blurb: 'A wooden cabinet television with rabbit ears, showing a flickering cartoon in black and white.' },
+  { name: 'Quantum projection', blurb: 'A brass projector lens throwing a violet hologram of a face into the air.' },
+] as const;

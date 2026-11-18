@@ -17,7 +17,7 @@ import type { FromWorker, GameCall, ToWorker } from './protocol';
 extend(THREE as unknown as Parameters<typeof extend>[0]);
 
 const post = (m: FromWorker) => self.postMessage(m);
-const CALLS = new Set<GameCall>(['skipIntro', 'buildBot', 'buildVehicle', 'openDesigner', 'dumpBucket', 'turnVehicle', 'requestPickup', 'callDrone',
+const CALLS = new Set<GameCall>(['skipIntro', 'buildBot', 'deployFurnace', 'deployDepot', 'buildVehicle', 'openDesigner', 'dumpBucket', 'turnVehicle', 'requestPickup', 'callDrone',
   'tutorialNote', 'tutorialNext', 'skipTutorial', 'resolveStrutConfirm', 'research']);
 
 let game: Game | null = null;
@@ -40,7 +40,7 @@ async function init(m: Extract<ToWorker, { type: 'init' }>) {
   setSoundRemote((sound, args) => post({ type: 'sound', sound, args }));
   post({ type: 'stage', stage: 'boot' });
   if (!navigator.gpu) throw new Error('This game needs WebGPU (compute shaders). Try a recent Chrome or Edge.');
-  const level: Level = (['debug', 'vehicles', 'turns'] as const).find((l) => l === param('level')) ?? 'normal';
+  const level: Level = (['debug', 'vehicles', 'turns', 'faces'] as const).find((l) => l === param('level')) ?? 'normal';
   const g = game = await Game.create(undefined, level);
   // For the tests and debugging tools (see scripts/browser.mjs's inSim).
   Object.assign(self, { __game: g, __quality: quality });

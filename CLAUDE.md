@@ -10,9 +10,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
   page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
   `src/worker/state.ts` builds `HudState`.
-- `src/game/Game.ts` (~2.9k lines): all game logic (tools, buildings, depot siting, vehicles,
-  drones, struts, collapses, tutorial). `src/game/defs.ts`: what the HUD shares with it (tools,
-  costs, alerts, tutorial, material key), so the page never loads Game.ts. `tech.ts`: research
+- `src/game/Game.ts` (~3k lines): all game logic (tools, buildings, the base's wings, depot
+  siting, vehicles, drones, struts, collapses, the base's voice, tutorial). `src/game/defs.ts`:
+  what the HUD shares with it (tools, costs, alerts, tutorial, material key, `Mood`,
+  `FACE_STYLES`), so the page never loads Game.ts. `tech.ts`: research
   tree and building constants (`DEPOT`, `GIRDER`, ...), and vehicle designs (`VehicleDesign`,
   `VEHICLE_PARTS`, `vehicleStats`, `vehicleGeom`: shared by the game, the model and the HUD's
   design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards.
@@ -20,8 +21,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
   `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
-  `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit), `materials.ts` (terrain/rock/rust/
-  hologram shaders), `lightPool.tsx`, `renderGate.ts`, `input.ts`, `mount.tsx` (WallMount).
+  `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
+  `face.tsx` (the base's face: one expression rig, six screen designs), `stockpile.tsx` (the pallet
+  racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
+  `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
   Struts stand at `Z_STRUT` (−1.44) in Entities.tsx.
 
@@ -38,8 +41,16 @@ architecture; read its sections only when a task needs them. This file is the ma
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
-  bedrock gallery, `layout.gallery`, with a depot at its left end) and `turns` (the turn demo: a
-  vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`).
+  bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
+  vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
+  (the face demo: a line in each mood, a HUD panel to switch `faceStyle`; `?face=n` picks one
+  anywhere).
+- **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`). The furnace (a `Smelter`) and
+  its vehicle depot aren't placed: `deployFurnace`/`deployDepot` unfold them from its left and
+  right sides (`WINGS` in base.ts; the depot is `wing`, fenced at the base end). The start
+  cavern's struts stand clear of both. `placeDepot` stays for the showroom and tests.
+- **The base talks**: `info`/`warn` also `say` the line through its face (`Game.voice`, a short
+  queue, with a `Mood`); the HUD types it out in a bubble pinned over the face (`HudState.voice`).
 - A vehicle turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short
   light-duty one, jack and spin otherwise; `turnTime(v)`, not a constant); `turnPoses` in
   Entities.tsx poses it, and `turnLift` (Game.ts) is how far it lifts, so a docked drone follows. The `whole` styles draw the whole model mirrored when facing left, so

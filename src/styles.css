@@ -121,6 +121,7 @@ canvas.view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action
 .tools button:hover { border-color: var(--accent); }
 .tools button.active { background: #5a4220; border-color: var(--accent); }
 .tools button.build { border-color: #3e6b2f; }
+.tools button.build.done { border-color: #3a2f24; opacity: 0.55; cursor: default; }
 kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); border-radius: 3px; padding: 0 4px; margin-right: 6px; }
 
 .panel { position: absolute; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; }
@@ -189,6 +190,31 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
   padding: 10px 16px; background: rgba(20, 16, 12, 0.85); border: 1px solid #c19a4b; border-radius: 8px; color: #f3dfb5; font-weight: 700;
 }
 .intro button { pointer-events: auto; }
+
+/* The base's voice: what it's saying, over its face, tinted by its mood */
+.bubble.voice {
+  white-space: normal; width: max-content; max-width: 300px; font-size: 13px; line-height: 1.3; padding: 6px 11px;
+  border-radius: 12px; background: #fff3d6; border: 2px solid #b8934a;
+}
+.bubble.voice::after { border-top-color: #b8934a; bottom: -8px; border-width: 8px 7px 0; margin-left: -7px; }
+.bubble.voice.worried { background: #fff0c2; border-color: #d9a521; }
+.bubble.voice.worried::after { border-top-color: #d9a521; }
+.bubble.voice.alarmed { background: #ffd9cc; border-color: #e0442b; color: #4a0e04; }
+.bubble.voice.alarmed::after { border-top-color: #e0442b; }
+.bubble.voice.puzzled { background: #eef0ff; border-color: #8a8fd0; }
+.bubble.voice.puzzled::after { border-top-color: #8a8fd0; }
+.bubble.voice.elated { background: #e9ffd9; border-color: #6fbf4a; }
+.bubble.voice.elated::after { border-top-color: #6fbf4a; }
+
+/* The face demo's design picker (?level=faces) */
+.face-demo { left: 12px; top: 56px; width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.face-demo button {
+  display: flex; gap: 8px; align-items: center; background: #2a2119; color: var(--text, #f3dfb5); border: 1px solid #4a3a28;
+  border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; text-align: left;
+}
+.face-demo button b { color: #b89a6a; width: 12px; }
+.face-demo button.active { background: #5a4220; border-color: #c19a4b; }
+.face-demo p { margin: 4px 0 0; font-size: 12px; color: #b8a888; line-height: 1.35; }
 
 /* Strut warnings */
 .bubble.strut { font-size: 11px; padding: 3px 8px; }

@@ -84,7 +84,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
     const f = s.crafting ? s.smeltTimer / recipe.time : 0;
     return {
       kind: 'smelter',
-      title: 'Smelter',
+      title: 'Furnace',
       lines: [`Integrity ${pct(s.hp)} · ${game.platesMade} plates made so far`],
       progress: {
         value: f,
@@ -101,7 +101,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
     return {
       kind: 'base',
       title: 'Base (boiler house)',
-      lines: [`${dockedAt('main')} drones docked · ${game.padsAt(main)} of 4 pads in use`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${DIG_RADIUS}m`],
+      lines: [`${dockedAt('main')} of ${game.padsAt(main)} drones docked on its landing pad`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${DIG_RADIUS}m`],
     };
   }
   for (const b of game.bases) {

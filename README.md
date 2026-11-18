@@ -17,7 +17,7 @@ npm run build
 
 The world is 128m wide and 192m deep. A shift opens with your steam-age base drilling its own
 shaft from the surface down to a flat-floored cavern 30m underground, then deploying: brackets
-clamp it to the back wall, and the conveyor, shelf, lamps and bulbs unfold (`Space` skips). Everything you haven't explored is hidden under fog of war; the drones' lamps and
+clamp it to the back wall, and the stockpile racks, lamps and bulbs unfold (`Space` skips). Everything you haven't explored is hidden under fog of war; the drones' lamps and
 the base push it back as they go. Underground there is very little ambient light, so the base's
 gas lamps, the drones' headlamps, glowing machinery and magma provide most of it.
 
@@ -29,22 +29,43 @@ next step starts a moment after the last box is ticked:
 4. Show the Material layer, toggle a material in its key, and go back to Normal.
 
 Each tour step points a line at the part of the HUD it describes, and can be skipped. Three
-objectives follow: order a dig on copper ore and deliver 5 ore, build a smelter and make 3
-plates, then save 3 plates and build a second drone. Objectives draw no pointer lines and can't
+objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furnace and make 3
+plates, then save 4 plates and deploy the vehicle depot. Objectives draw no pointer lines and can't
 be skipped. You start with one drone and no plates.
 
 The base is a steam boiler powered by quantum energy, a bit worse for wear
 (`src/render/baseModel.tsx`): a riveted boiler hung off the back wall with its violet core seen through a
 copper-framed window cut in its shell, a steam engine turning a pair of cogs, an AI brain behind
 an open service door with nixie tubes turning over hex beneath it, live gauges, a side stack that
-puffs, and a raised landing deck with glowing circuitry. Mining drones wait on that deck's four
-pads. Only two are in service at first; research brings the other two online. The smelter, depot,
-outposts, drones and the vehicle share its look: matte brass, weathered copper and clean iron,
-small violet quantum ports, red nixies, gauges and glowing circuit traces.
+puffs, and a raised landing deck with glowing circuitry. The base keeps one mining drone, on the
+one pad on that deck; more drones need more pads, an outpost's or a vehicle's drone bay. The
+furnace, depot, outposts, drones and the vehicle share its look: matte brass, weathered copper
+and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
+
+**Its face.** Beside the pad, the base wears a face on a screen (`src/render/face.tsx`), and talks
+to you through it: each log line is also said aloud, typed out in a speech bubble over the face
+while its mouth moves, a few lines queued at most. The face takes the line's mood (`Mood` in
+`defs.ts`): cheerful for news, elated for an upgrade, research or the quota, worried at warnings,
+alarmed at cave-ins, puzzled at an order it can't carry out, and it nods off after 40s of
+silence. Its eyes blink and follow the cursor. There are six designs to choose from
+(`FACE_STYLES`): nixie tubes, an oscilloscope, a marquee of bulbs, a flip-dot panel, a parlour
+television and a quantum hologram. `?face=1` to `6` picks one, and the **face demo**
+(`?level=faces`) shows the base with both wings out, talking through a line in each mood, with a
+panel to switch between the designs.
+
+**The base's upgrades.** The furnace and the vehicle depot aren't placed: they're upgrades that
+unfold from the base's sides (`WINGS` in `src/game/base.ts`). **Furnace** (`4`, 8 scrap) unfolds
+on the left and smelts the stockpile. **Depot** (`7`, 6 scrap + 4 plates) unfolds on the right,
+fenced where it meets the base and ramped down to the floor at its far end. Either can be
+deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern's two
+struts stand clear of both. Left of the furnace, the **stockpile** is an iron rack on the wall
+with two decks of pallets, one per resource, colour-tagged: heaps of copper, iron and titanium ore
+and scrap in low collars below, stacked copper plates and criss-crossed iron and titanium ingots
+above, each filling as the stock grows (`src/render/stockpile.tsx`).
 
 **Ores and expansion.** Copper ore lies around the starting cavern. Iron ore starts at the edge of
 the starting dig range and becomes common further out; titanium ore only appears 28m or more from
-the start, and deeper. The smelter cooks whichever ore you have most of: copper into plates
+the start, and deeper. The furnace cooks whichever ore you have most of: copper into plates
 (2.5 s), iron into iron bars (4 s), titanium into titanium bars (6 s). To reach further, build an
 **outpost** (10 copper plates + 8 iron bars): a satellite base with two more landing pads and its
 own 11m dig range. It needs 2m of flat ground and must be at least 20m from any other base.
@@ -53,8 +74,8 @@ own 11m dig range. It needs 2m of flat ground and must be at least 20m from any 
 into ones that need iron or titanium. Drones: focused lasers (mine 50% faster), then arc lasers
 (twice as fast, and cut titanium), tuned rotors (fly 25% faster) and bigger cells (batteries last
 50% longer); cargo pods (carry 9) follow the rotors, iron-core cells (twice as long) the cells, and
-titanium rotors (50% faster) need both the rotors and the iron-core cells. Base: a third landing
-pad, then a fourth, and steam bellows (smelters 50% faster). Engineering: riveted girders (6m),
+titanium rotors (50% faster) need both the rotors and the iron-core cells. Base: steam bellows
+(the furnace works 50% faster). Engineering: riveted girders (6m),
 then lattice girders (8m) and pressed struts (1 scrap instead of 2). Vehicles: a deep bucket (twice
 as big), then a riveted hopper (twice again) and a hardened bit (drill 50% faster, then a titanium
 tricone for twice as fast); the strut-laying arm needs the hopper and pressed struts. It braces any
@@ -70,9 +91,9 @@ on rock, butt against a wall, a strut or another girder, or be bolted under the 
 dug free at both ends tears loose. Buildings count a girder as flat ground, vehicles drive on it,
 and drones fly around it.
 
-**Buildings hang off the wall.** Like the main base, the smelter, the vehicle depot and outposts
+**Buildings hang off the wall.** Like the main base, the furnace, the vehicle depot and outposts
 are hung off the cavern's back wall rather than standing on the floor: a riveted plate bolted to
-the rock carries the smelter's hearth deck on gussets (its chimney strapped back to the plate),
+the rock carries the furnace's hearth deck on gussets (its chimney strapped back to the plate),
 the depot's roof on tie rods, and an outpost's pad deck and the bracket shelf its tank stands on.
 New building models use the same `WallMount` (`src/render/mount.tsx`). The depot's floor is a
 platform 15cm up on the highest ground under it, with a foundation down to the lowest (the ground
@@ -131,8 +152,8 @@ from just behind the cutaway back to just in front of the struts (which stand 1.
 off the wall plate behind on tie rods. Struts can stand behind it in the same columns, and they
 don't count when placing it or choosing its ramps.
 
-**Vehicles.** A **vehicle depot** (6 scrap + 4 plates; one per base, within its dig range, with
-ground to ramp down to on at least one end) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
+**Vehicles.** The **vehicle depot** (6 scrap + 4 plates, deployed from the base's right side; see
+above) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
 tricone drill turning at about 50 rpm on a boom) at a time. Clicking the depot (or `V`) opens its
 **design panel**: a blueprint of the vehicle on a drafting sheet, redrawn as you pick its parts
 from the list beside it (hovering a part lights it up on the drawing), with its figures along the
@@ -193,9 +214,9 @@ drone that runs flat limps home slowly. When you designate rock, they launch, cu
 unload and dock. Dig orders only work inside the dashed ring 11m around the base. Orders show
 as fine hatching. Amber means the drones can reach it: it borders space they can fly to from
 the base, or it joins such rock through other orders, so they will tunnel in. Red means nothing
-can get at it yet, such as a pocket sealed in solid rock. Dirt digs quickly; granite and copper ore take about twice as long as they used to. A smelter
-turns ore into plates. New drones cost 3 plates. Wall-hung bins beside the base fill with ore,
-scrap and plates to match the stockpile. The
+can get at it yet, such as a pocket sealed in solid rock. Dirt digs quickly; granite and copper ore take about twice as long as they used to. The furnace
+turns ore into plates. New drones cost 3 plates. The pallets on the stockpile racks fill with ore,
+scrap, plates and bars to match the stockpile. The
 quarterly quota is 30 plates.
 
 Structural warnings come in two stages:
@@ -223,7 +244,7 @@ then red, as they approach their limit. Cracking rock flashes.
 
 **Debug level.** The main menu's *Load debug level* (or `?level=debug`) starts with the base
 already deployed and the tutorial skipped, 100 of every resource, and a 16m-wide start cavern,
-3m tall with its ends rounding over into the roof, braced by seven struts, with a smelter and a vehicle depot already built. *Restart shift* goes
+3m tall with its ends rounding over into the roof, braced by seven struts, with the furnace and vehicle depot already deployed. *Restart shift* goes
 back to the normal game.
 
 **Vehicle showroom.** *Load vehicle showroom* (or `?level=vehicles`) opens on a gallery cut in
@@ -271,12 +292,12 @@ The toolbar has three sections:
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
 | Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost (whatever it was built of), spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
-| Buildings | `4` Smelter | Ore → plates or bars (8 scrap): one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe. It needs flat, level ground and can't overlap the base, a strut or another building. A hologram previews where it will stand: cyan if it fits, red if not |
+| Buildings | `4` Furnace | Unfold the furnace from the base's left side (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
-| Buildings | `7` Depot | Vehicle depot (6 scrap + 4 plates), one per base |
+| Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
-| Buildings | `B` Drone | Build a drone (3 plates), one per landing pad in service |
+| Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
 | Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |

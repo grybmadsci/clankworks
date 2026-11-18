@@ -9,22 +9,21 @@ import { gearGeometry } from './gear';
 import { rustMaterial } from './materials';
 import { WallMount } from './mount';
 import { PoolLight, type PooledLight } from './lightPool';
-import { HUB } from '../game/base';
+import { HUB, PAD_X } from '../game/base';
 
 /**
  * The base's model — a steam boiler powered by quantum energy, a bit worse for wear — and the kit
  * of parts and finishes the other buildings, the drones and the vehicle share with it: matte brass,
  * weathered copper and clean iron, live gauges, nixie tubes, glowing circuit traces, AI-brain
  * panels and quantum ports. The base hangs off the cavern wall (see WallMount) under a raised
- * landing deck whose four pads sit where the drones dock (see dockSlot). Origins are at the floor,
+ * landing deck whose one pad sits where its drone docks (see dockSlot), beside the base's face
+ * (see FaceScreen). Origins are at the floor,
  * centred.
  */
 
 // Bay coordinates (see config): the base's root is pushed back by BAY_Z.
 const Z_HUB = -BAY * 0.62;
 const Z_ACTORS = -BAY * 0.45;
-/** The real base's landing pads (see dockSlot), so the drones' docking spots line up. */
-const PAD_X = [-0.6, -0.2, 0.2, 0.6];
 
 const glow = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
 const std = (color: string, metalness: number, roughness: number) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
@@ -183,8 +182,8 @@ function SteamEngine({ game, position, rotation = 0, side = 1, cog = 0.13, teeth
 }
 
 /**
- * The raised landing deck: a plate clear above the boiler carrying the four pads, glowing circuitry
- * along its front and round each pad, sparks running along it, held up by two posts at the front
+ * The raised landing deck: a plate clear above the boiler carrying the pad (the face stands on the
+ * rest of it), glowing circuitry along its front and round the pad, sparks running along it, held up by two posts at the front
  * with scroll brackets.
  */
 function PadDeck() {
@@ -199,13 +198,11 @@ function PadDeck() {
       <mesh position={[0, y, (front + back) / 2]} material={M.ironDark}><boxGeometry args={[w, 0.04, front - back]} /></mesh>
       <mesh position={[0, y - 0.028, front - 0.01]} material={ELECTRO.brass}><boxGeometry args={[w, 0.012, 0.02]} /></mesh>
       <Circuit paths={traces} every={2.5} />
-      {PAD_X.map((x) => (
-        <group key={x} position={[x, PAD_Y, Z_ACTORS]}>
-          <mesh material={ELECTRO.brass}><cylinderGeometry args={[0.15, 0.15, 0.025, 24]} /></mesh>
-          <mesh position={[0, 0.014, 0]} rotation={[Math.PI / 2, 0, 0]} material={lit}><torusGeometry args={[0.125, 0.005, 4, 28]} /></mesh>
-          <mesh position={[0, 0.0135, 0]} rotation={[-Math.PI / 2, 0, 0]} material={lit}><ringGeometry args={[0.03, 0.036, 16]} /></mesh>
-        </group>
-      ))}
+      <group position={[PAD_X, PAD_Y, Z_ACTORS]}>
+        <mesh material={ELECTRO.brass}><cylinderGeometry args={[0.15, 0.15, 0.025, 24]} /></mesh>
+        <mesh position={[0, 0.014, 0]} rotation={[Math.PI / 2, 0, 0]} material={lit}><torusGeometry args={[0.125, 0.005, 4, 28]} /></mesh>
+        <mesh position={[0, 0.0135, 0]} rotation={[-Math.PI / 2, 0, 0]} material={lit}><ringGeometry args={[0.03, 0.036, 16]} /></mesh>
+      </group>
       {[-0.92, 0.92].map((x) => <mesh key={x} position={[x, (0.1 + y) / 2, front + 0.04]} material={M.ironDark}><cylinderGeometry args={[0.02, 0.024, y - 0.1, 8]} /></mesh>)}
       {[-0.92, 0.92].map((x) => <Scroll key={`s${x}`} size={0.06} flip={x > 0} position={[x * 0.93, y - 0.09, front + 0.035]} />)}
       {[-1, 1].map((s) => <Finial key={s} height={0.07} position={[s * 0.93, y + 0.02, front + 0.03]} />)}

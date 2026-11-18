@@ -12,10 +12,11 @@ import { Terrain, type Yield } from '../sim/terrain';
 import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
-import { DIG_RADIUS, DOCK_SLOTS, HUB, digCenter, dockSlot } from './base';
+import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
-import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Overlay, type Tool, type TutorialState } from './defs';
+import { ALERTS, BRUSH, COST, FACE_STYLES, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
+import { param } from '../params';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
 type Vec = { x: number; y: number };
@@ -60,7 +61,18 @@ const DRILL_AIM = 0.45, ARM_SWING = 1.0;
 /** How far past its safe span (as a fraction) a ceiling a vehicle digs gets braced (see braceBore). */
 const AUTO_STRUT = 0.9;
 /** Which level a game loads: the normal shift, the debug level, the vehicle showroom or the turn demo. */
-export type Level = 'normal' | 'debug' | 'vehicles' | 'turns';
+/** The face demo's script: a line in each mood (sleepy: nothing, while it nods off). */
+const FACE_DEMO_LINES: [Mood, string][] = [
+  ['happy', 'Good morning! Another glorious shift underground.'],
+  ['puzzled', 'You want me to dig... the ceiling? Bold.'],
+  ['worried', 'That strut is making a noise I do not care for.'],
+  ['alarmed', 'CAVE-IN! Everybody look busy!'],
+  ['elated', 'QUOTA MET! Management is mildly pleased!'],
+  ['neutral', 'Ore in, plates out. The circle of life.'],
+  ['sleepy', ''],
+];
+
+export type Level = 'normal' | 'debug' | 'vehicles' | 'turns' | 'faces';
 /** Seconds a vehicle takes to turn around (see Vehicle.turn), by its turn style. */
 export const turnTime = (v: Vehicle) => TURN_STYLES[v.turnStyle].time;
 const smooth01 = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
@@ -142,7 +154,7 @@ export interface Strut { id: number; i: number; j0: number; j1: number; broken: 
  * A smelter. While `crafting`, `smeltTimer` counts up to SMELT.time and the batch's ore has
  * already been taken; `hotUntil` keeps it glowing a little after a batch.
  */
-export interface Smelter { id: number; x: number; y: number; hp: number; smeltTimer: number; hotUntil: number; crafting: boolean; recipe: number }
+export interface Smelter { id: number; x: number; y: number; hp: number; smeltTimer: number; hotUntil: number; crafting: boolean; recipe: number; since: number }
 
 /** A horizontal girder filling cells i0..i1 of row j; `cost` is what it cost in plates. */
 export interface Girder { id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider }
@@ -152,6 +164,9 @@ export interface Depot {
   id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[];
   /** The design last drawn up here, which the design panel opens with. */
   design: VehicleDesign;
+  /** When it went up (game time), for its unfolding; `wing`: unfolded from the main base's side. */
+  since: number;
+  wing: boolean;
 }
 /** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
 export type DepotSide = { run: number; y: number } | null;
@@ -290,6 +305,16 @@ export class Game {
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
   bubbles: Bubble[] = [];
   log: LogEntry[] = [];
+  /**
+   * What the base is saying through its face: the line, how it feels about it, when it started
+   * and when it's done saying it (`talkUntil`; the line stays up a beat after, to `until`).
+   */
+  voice: { id: number; text: string; mood: Mood; at: number; talkUntil: number; until: number } | null = null;
+  private voiceQueue: { text: string; mood: Mood }[] = [];
+  /** When the base last said anything: a while after, it nods off. */
+  lastSpoke = 0;
+  /** Which of the face designs the base wears (1 to FACE_STYLES.length; see ?face=). */
+  faceStyle = Math.min(FACE_STYLES.length, Math.max(1, Math.round(Number(param('face')) || 1)));
   pendingCollapses: PendingCollapse[] = [];
   unstable: Unstable[] = [];
   /** Incremented whenever entity lists change, so React can re-render the lists. */
@@ -346,12 +371,13 @@ export class Game {
   private drillFxAt = 0;
 
   /**
-   * `level` 'debug' loads the debug level: the deployed base in a big, braced cavern with a smelter and a
-   * vehicle depot already built, and 100 of every resource.
+   * `level` 'debug' loads the debug level: the deployed base in a big, braced cavern with its furnace
+   * and vehicle depot already out, and 100 of every resource. 'faces' is the face demo (see
+   * setUpFaceDemo).
    */
   static async create(seed?: number, level: Level = 'normal') {
     await RAPIER.init();
-    return new Game(new WorldGen(seed, level), level);
+    return new Game(new WorldGen(seed, level === 'faces' ? 'normal' : level), level);
   }
 
   /** The debug level (see create). */
@@ -400,6 +426,34 @@ export class Game {
     if (this.level === 'debug') this.setUpDebug();
     if (this.level === 'vehicles') this.setUpShowroom();
     if (this.level === 'turns') this.setUpTurnDemo();
+    if (this.level === 'faces') this.setUpFaceDemo();
+  }
+
+  /**
+   * The face demo (level 'faces'): the base deployed with both wings out and a full stockpile,
+   * saying a line in each mood in turn, so the face designs (FACE_STYLES, switched in the HUD)
+   * can be compared.
+   */
+  private setUpFaceDemo() {
+    this.skipIntro();
+    this.skipTutorial();
+    for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
+    this.deployFurnace();
+    this.deployDepot();
+    this.voiceQueue = [];
+    this.voice = null;
+    this.faceDemoAt = this.time + 1;
+  }
+
+  /** The face demo's next line, and when it's due. */
+  private faceDemoAt = Infinity;
+  private faceDemoLine = 0;
+  private updateFaceDemo() {
+    if (this.time < this.faceDemoAt || this.voice) return;
+    const [mood, text] = FACE_DEMO_LINES[this.faceDemoLine++ % FACE_DEMO_LINES.length];
+    if (mood === 'sleepy') { this.lastSpoke = this.time - 60; this.faceDemoAt = this.time + 7; return; }
+    this.say(text, mood);
+    this.faceDemoAt = this.time + 1.2;
   }
 
   /**
@@ -454,11 +508,10 @@ export class Game {
     this.skipTutorial();
     const fill = () => { for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100; };
     fill();
-    const i0 = toCell(this.layout.depot.x), y = this.layout.depot.y + 0.1;
-    this.placeSmelter(cellCenter(i0 + 12), y);
-    this.placeDepot((i0 - 12) * CELL + 0.1, y);
+    this.deployFurnace();
+    this.deployDepot();
     fill();
-    this.info('Debug level: 100 of everything, a smelter and a vehicle depot. Click the depot (or press V) to design a vehicle.');
+    this.info('Debug level: 100 of everything, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
   }
 
   // ---------------------------------------------------------------- chunk streaming
@@ -843,11 +896,43 @@ export class Game {
   /** True while the main menu is open: nothing in the world moves. */
   paused = false;
 
-  info(text: string, kind?: AlertKind) { if (!kind || this.alerts[kind]) this.pushLog(text, 'info'); }
+  /** A log line, which the base also says through its face, cheerfully unless `mood` says otherwise. */
+  info(text: string, kind?: AlertKind, mood: Mood = 'happy') {
+    if (kind && !this.alerts[kind]) return;
+    this.pushLog(text, 'info');
+    this.say(text, mood);
+  }
+  /** A warning: the base says it worried, alarmed for cave-ins, puzzled at an order it can't carry out. */
   warn(text: string, kind?: AlertKind) {
     if (kind && !this.alerts[kind]) return;
     this.pushLog(text, 'warn');
+    this.say(text, kind === 'caveIn' ? 'alarmed' : kind === 'hints' ? 'puzzled' : 'worried');
     chirp(-1, 2);
+  }
+
+  /**
+   * Queue a line for the base's face. It talks at a steady pace and holds each line a moment
+   * after; a backlog keeps only the latest few, so it never falls far behind the log.
+   */
+  say(text: string, mood: Mood) {
+    this.voiceQueue.push({ text, mood });
+    if (this.voiceQueue.length > 3) this.voiceQueue.shift();
+    if (!this.voice || this.time >= this.voice.talkUntil + 0.6) this.nextLine();
+  }
+
+  private nextLine() {
+    const line = this.voiceQueue.shift();
+    if (!line) return;
+    const talk = Math.min(6, 0.4 + line.text.length / 30);
+    this.voice = { id: nextId++, ...line, at: this.time, talkUntil: this.time + talk, until: this.time + talk + 2.5 };
+    this.lastSpoke = this.time;
+  }
+
+  private updateVoice() {
+    const v = this.voice;
+    if (!v) return;
+    if (this.voiceQueue.length && this.time >= v.talkUntil + 0.6) this.nextLine();
+    else if (this.time >= v.until) this.voice = null;
   }
 
   emote(bot: Bot | undefined, id: EmoteId, cooldown = 0) {
@@ -887,8 +972,6 @@ export class Game {
         if (!drag) this.girderDrag = { x0: x, y0: y, x1: x };
         else if (this.girderDrag) this.girderDrag.x1 = x;
         break;
-      case 'smelter': if (!drag) this.placeSmelter(x, y); break;
-      case 'depot': if (!drag) this.placeDepot(x, y); break;
       case 'outpost': if (!drag) this.placeOutpost(x, y); break;
       case 'scrap': if (!drag) this.scrapAt(x, y); break;
     }
@@ -951,7 +1034,7 @@ export class Game {
     if (missing.length) { this.warn(`Research ${missing.map((r) => TECHS.find((t) => t.id === r)!.name).join(' and ')} first.`, 'hints'); return false; }
     if (!this.pay(tech.cost)) { this.warn(`Not enough materials for ${tech.name}.`, 'hints'); return false; }
     this.researched.add(id);
-    this.info(`Research complete: ${tech.name}. ${tech.effect}.`);
+    this.info(`Research complete: ${tech.name}. ${tech.effect}.`, undefined, 'elated');
     chirp(1, 4);
     this.entityVersion++;
     return true;
@@ -971,10 +1054,9 @@ export class Game {
 
   // ---------------------------------------------------------------- bases and landing pads
 
-  /** Landing pads in use at a base: the main base starts with 2 of its 4, outposts have 2. */
+  /** Landing pads at a base: the main base's one, an outpost's two. */
   padsAt(b: BaseSite) {
-    if (b.kind === 'outpost') return OUTPOST.pads;
-    return 2 + (this.researched.has('pads3') ? 1 : 0) + (this.researched.has('pads4') ? 1 : 0);
+    return b.kind === 'outpost' ? OUTPOST.pads : MAIN_PADS;
   }
 
   /** Every usable landing pad: the bases' (main base first), then each vehicle's drone bay. */
@@ -1003,7 +1085,7 @@ export class Game {
     }
     const [id, n] = pad.split(':');
     const b = this.bases.find((o) => o.id === id) ?? this.bases[0];
-    if (b.kind === 'main') return dockSlot(this.layout.depot, Number(n));
+    if (b.kind === 'main') return dockSlot(this.layout.depot);
     return { x: b.x - 0.35 + Number(n) * 0.7, y: b.y + OUTPOST.height + 0.1 };
   }
 
@@ -1181,35 +1263,6 @@ export class Game {
   }
 
   /**
-   * Where a smelter would stand for a click at (x, y): dropped to the floor below, centred on the
-   * clicked column. `error` says why it can't be built there (also used by the placement hologram).
-   */
-  smelterSite(x: number, y: number): { x: number; y: number; error?: string } {
-    const t = this.terrain;
-    const i = toCell(x);
-    let j = toCell(y);
-    if (!t.isClear(i, j)) return { x, y, error: 'Smelters must be placed in open space.' };
-    while (j > 0 && t.isClear(i, j - 1)) j--;
-    const site = { x: cellCenter(i), y: j * CELL };
-    const ground = this.footprint(i, j, -2, 2, 5);
-    if (ground === 'flat') return { ...site, error: 'Smelters need flat ground: the floor under it must be level.' };
-    if (ground === 'room') return { ...site, error: 'Not enough room for a smelter (needs 1.25m × 1.25m).' };
-    if (ground === 'built') return { ...site, error: 'Something is already built there.' };
-    if (!this.canAfford(COST.smelter)) return { ...site, error: 'Insufficient scrap for a smelter (8).' };
-    return site;
-  }
-
-  /**
-   * Whether columns i+di0..i+di1 have level floor (rock or girder) under row j and `rows` of open,
-   * unbuilt space above it: null if so, else what's wrong.
-   */
-  private footprint(i: number, j: number, di0: number, di1: number, rows: number): 'flat' | 'room' | 'built' | null {
-    const t = this.terrain;
-    for (let di = di0; di <= di1; di++) if (!t.isFloor(i + di, j - 1) || !t.isOpen(i + di, j)) return 'flat';
-    return this.room(i, j, di0, di1, rows);
-  }
-
-  /**
    * Whether columns i+di0..i+di1 have `rows` of open, unbuilt space from row j up: null if so.
    * `struts` false lets struts stand there (the vehicle depot stands in front of them).
    */
@@ -1350,7 +1403,7 @@ export class Game {
    * (`foot`). `sides` is, left then right, the ramp down (or up) to the ground, or null where there
    * is no ground within reach beside it, or no headroom, and it gets a fence instead.
    */
-  depotSite(x: number, y: number): DepotSite {
+  depotSite(x: number, y: number, wing = false): DepotSite {
     const t = this.terrain;
     const i = toCell(x);
     let j = toCell(y);
@@ -1383,6 +1436,8 @@ export class Game {
     // is gentle enough wins, else the least steep.
     const deckTop = site.y + DEPOT.deck, climb = Math.round(DEPOT.climb / CELL);
     [-1, 1].forEach((s, n) => {
+      // A depot unfolded from the base's side is fenced where it meets the base.
+      if (wing && s < 0) return;
       const edge = s < 0 ? i - 3 : i + 3, ground: number[] = [];
       for (let d = 0, row = top; d < Math.round(DEPOT.ramp / CELL); d++) {
         const g = this.groundNear(edge + s * d, row, climb);
@@ -1414,8 +1469,9 @@ export class Game {
     return site;
   }
 
-  placeDepot(atX: number, atY: number) {
-    const site = this.depotSite(atX, atY);
+  /** Build a vehicle depot at (x, y), as the Depot upgrade (`wing`) or anywhere (the showroom, tests). */
+  placeDepot(atX: number, atY: number, wing = false) {
+    const site = this.depotSite(atX, atY, wing);
     if (site.error || !site.baseId || !this.pay(DEPOT.cost)) return this.warn(site.error ?? 'A vehicle depot needs 6 scrap and 4 copper plates.', 'hints');
     // A raised floor the vehicle drives up onto, on a foundation down to the ground, with a ramp
     // down (or up) to the ground or a fence at each end.
@@ -1434,10 +1490,10 @@ export class Game {
       colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
       this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
     });
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN } });
+    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing });
     this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
-    this.info('Vehicle depot built. Click it (or press Vehicle, V) to design a mining vehicle there.');
+    this.info(`Vehicle depot ${wing ? 'deployed' : 'built'}. Click it (or press Vehicle, V) to design a mining vehicle there.`, undefined, 'elated');
   }
 
   /** The depot under a world position, if any: its shed, floor to roof. */
@@ -1451,7 +1507,7 @@ export class Game {
    */
   openDesigner(depotId?: number) {
     if (this.intro.phase !== 'done') return;
-    if (!this.depots.length) return this.warn('Build a vehicle depot first (7).', 'hints');
+    if (!this.depots.length) return this.warn('Deploy the vehicle depot first (7).', 'hints');
     const depot = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
     if (!depot) return this.nextVehicle();
     this.designing = depot.id;
@@ -1480,7 +1536,7 @@ export class Game {
    */
   buildVehicle(design: VehicleDesign = DEFAULT_DESIGN, depotId?: number, name?: string) {
     if (this.intro.phase !== 'done') return;
-    if (!this.depots.length) return this.warn('Build a vehicle depot first (7).', 'hints');
+    if (!this.depots.length) return this.warn('Deploy the vehicle depot first (7).', 'hints');
     const free = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
     if (!free) return this.nextVehicle();
     const out = this.vehicleOf(free);
@@ -1490,7 +1546,10 @@ export class Game {
     if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
-    const v = this.spawnVehicle({ x: free.x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
+    // Clear of a fenced end (the base's own depot is fenced where it meets the base), or the long
+    // chassis's bin rests on the fence and it sits tilted.
+    const x = free.x + (free.sides[0] ? 0 : 0.2) - (free.sides[1] ? 0 : 0.2);
+    const v = this.spawnVehicle({ x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
     this.designing = null;
     this.info(`${v.name} rolls out of the depot.`);
     chirp(1, 4);
@@ -1995,19 +2054,41 @@ export class Game {
     }
   }
 
-  placeSmelter(x: number, y: number) {
-    const site = this.smelterSite(x, y);
-    if (site.error || !this.pay(COST.smelter)) return this.warn(site.error ?? 'Insufficient scrap for a smelter (8).', 'hints');
-    this.smelters.push({ id: nextId++, x: site.x, y: site.y, hp: 100, smeltTimer: 0, hotUntil: 0, crafting: false, recipe: 0 });
-    this.occupy(site.x - 0.45, site.y, site.x + 0.45, site.y + 0.95, 1);
+  /**
+   * The Furnace upgrade: the smelter unfolds from the base's left side (see WINGS), hung off the
+   * wall like the base, so it needs no floor of its own. One per base; if it's lost, it can be
+   * deployed again.
+   */
+  deployFurnace() {
+    if (this.intro.phase !== 'done') return;
+    if (this.smelters.length) return this.warn('The furnace is already out.', 'hints');
+    if (!this.pay(COST.smelter)) return this.warn('Deploying the furnace takes 8 scrap.', 'hints');
+    const d = this.layout.depot, x = d.x + WINGS.furnace;
+    this.smelters.push({ id: nextId++, x, y: d.y, hp: 100, smeltTimer: 0, hotUntil: 0, crafting: false, recipe: 0, since: this.time });
+    this.occupy(x - 0.45, d.y, x + 0.45, d.y + 0.95, 1);
+    this.gpu?.burst(x + 0.4, d.y + 0.6, 12, ParticleKind.Steam, 0.8, 0.25);
     this.entityVersion++;
-    this.info('Smelter online. Ore in, plates out.');
+    this.info('Furnace deployed. Ore in, plates out.', undefined, 'elated');
     this.emote(this.randomBot(), 'quarryMustGrow');
+  }
+
+  /**
+   * The Depot upgrade: the vehicle depot unfolds from the base's right side (see WINGS), fenced
+   * where it meets the base and ramped down to the ground at its far end.
+   */
+  deployDepot() {
+    if (this.intro.phase !== 'done') return;
+    if (this.depots.some((o) => o.baseId === 'main')) return this.warn('The vehicle depot is already out.', 'hints');
+    const d = this.layout.depot;
+    const site = this.depotSite(d.x + WINGS.depot, d.y + 0.1, true);
+    if (site.error) return this.warn(`The depot can't unfold there: ${site.error.charAt(0).toLowerCase()}${site.error.slice(1)}`, 'hints');
+    this.placeDepot(site.x, site.y + 0.1, true);
+    if (this.depots.some((o) => o.wing)) this.gpu?.burst(site.x - 0.6, site.y + 0.6, 12, ParticleKind.Steam, 0.8, 0.3);
   }
 
   buildBot() {
     if (this.intro.phase !== 'done') return;
-    if (this.bots.filter((b) => !b.dead).length >= this.droneCapacity) return this.warn('Every landing pad is taken. Research more pads, or build an outpost.', 'hints');
+    if (this.bots.filter((b) => !b.dead).length >= this.droneCapacity) return this.warn('Every landing pad is taken: the base keeps one drone. Build an outpost, or a vehicle with a drone bay.', 'hints');
     if (!this.pay(COST.bot)) return this.warn('A new drone needs 3 plates.', 'hints');
     const bot = this.spawnBot(true);
     this.emote(bot, 'strikeTheEarth');
@@ -2074,6 +2155,8 @@ export class Game {
     this.physics.step();
     this.updateDebris(dt);
     this.updateSmelters(dt);
+    this.updateVoice();
+    this.updateFaceDemo();
     this.updateEvents();
     this.updatePendingCollapses(dt);
     this.updateReachability();
@@ -2400,7 +2483,7 @@ export class Game {
     }
     if (!this.quotaAnnounced && this.platesMade >= QUOTA) {
       this.quotaAnnounced = true;
-      this.info('QUOTA MET. Management is mildly pleased. Please continue indefinitely.');
+      this.info('QUOTA MET. Management is mildly pleased. Please continue indefinitely.', undefined, 'elated');
       this.emote(this.randomBot(), 'cogAndStone');
     }
   }

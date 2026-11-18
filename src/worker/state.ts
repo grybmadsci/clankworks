@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { CELL, Z_ACTORS, Z_LANE } from '../config';
 import { TUTORIAL } from '../game/defs';
+import { FACE } from '../game/base';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
 import { TURN_STYLES, allDesigns, designParts, vehicleStats } from '../game/tech';
@@ -98,6 +99,13 @@ export function hudState(game: Game, now: number): HudState {
     girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },
     inspect: inspection(game, now),
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
+    wings: { furnace: game.smelters.length > 0, depot: game.depots.some((p) => p.wing) },
+    voice: game.voice && game.intro.phase === 'done' ? {
+      id: game.voice.id, text: game.voice.text, mood: game.voice.mood,
+      shown: Math.ceil(game.voice.text.length * Math.min(1, (game.time - game.voice.at) / (game.voice.talkUntil - game.voice.at))),
+      ...ndc(game.layout.depot.x + FACE.x, game.layout.depot.y + FACE.top, Z_ACTORS),
+    } : null,
+    face: { style: game.faceStyle, demo: game.level === 'faces' },
     tags: showroomTags(game),
     struts: game.alerts.strut ? game.struts.filter((s) => s.broken || s.atRisk)
       .map((s) => ({ id: s.id, broken: s.broken, ...ndc((s.i + 0.5) * CELL, ((s.j0 + s.j1 + 1) / 2) * CELL, 0) })) : [],

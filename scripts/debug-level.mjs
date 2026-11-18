@@ -44,8 +44,8 @@ try {
     return { floorW: width(j0), topW: width(j0 + 11), phase: g.intro.phase, res: { ...g.resources }, smelters: g.smelters.length, depots: g.depots.length, struts: g.struts.length, minH: Math.min(...heights) };
   });
   console.log('start', JSON.stringify(start));
-  check(start.phase === 'done' && Object.values(start.res).every((n) => n >= 98), `the debug level starts deployed with 100 of every resource (the smelter may already be at work: ${JSON.stringify(start.res)})`);
-  check(start.smelters === 1 && start.depots === 1, 'a smelter and a vehicle depot stand in the start cavern');
+  check(start.phase === 'done' && Object.values(start.res).every((n) => n >= 98), `the debug level starts deployed with 100 of every resource (the furnace may already be at work: ${JSON.stringify(start.res)})`);
+  check(start.smelters === 1 && start.depots === 1, 'the furnace and vehicle depot are deployed from the base');
   check(start.floorW >= 60 && start.floorW <= 68 && start.minH >= 12, `the start cavern is about 16m wide (${start.floorW * 0.25}m) and 3m tall across its middle 12m`);
   check(start.topW < start.floorW - 8, `its ends round over into the roof (${start.topW * 0.25}m wide at the top)`);
   await fastForward(8);
@@ -65,7 +65,12 @@ try {
   check(panel.cost === '8' && panel.build && first.n === 1 && first.wheels === 2 && first.open === null && first.design === JSON.stringify({ length: 'short', frame: 'light', bin: 'small', drill: 'light', engine: 'light', droneBay: false }),
     `V opens the vehicle design panel; its default design costs 8 plates and Build makes the standard vehicle (${JSON.stringify({ panel, first })})`);
 
-  // Drive left: the vehicle turns round in place first, then drives off drill first.
+  // Down the depot's ramp (it's fenced where it meets the base), then drive left: the vehicle
+  // turns round in place first, then drives off drill first.
+  await page.keyboard.down('d');
+  await fastForward(0.8);
+  await page.keyboard.up('d');
+  await fastForward(2.5);
   const parked = await vehicle();
   await page.keyboard.down('a');
   await fastForward(0.5);
@@ -149,29 +154,30 @@ try {
     && big.cost === JSON.stringify({ plates: 15, ironBars: 5 }) && Math.abs(big.paid[0] - 15) <= 1 && Math.abs(big.paid[1] - 5) <= 1,
     `clicking the depot opens its design panel: a long heavy-duty build with a large bin, heavy drill and drone bay is drawn on three axles, warns it's underpowered full, costs 15 plates and 5 iron bars, and builds as designed (${big.wheels} wheels, a ${big.cap}-cell bin)`);
 
-  // A 26° ramp, shaved smooth like a drilled one, rising to the right of the base: with a full
-  // bin a light engine stalls at its foot, a heavy engine climbs it.
+  // A 26° ramp, shaved smooth like a drilled one, rising to the right of the depot: with a full
+  // bin a light engine stalls at its foot, a heavy engine climbs it until its drill meets the dirt
+  // wall the strut-laying test built at the cavern's end (about 2.6m up it).
   const ramp = await sim(() => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
-    const foot = i0 + 8, slope = Math.tan((26 * Math.PI) / 180);
-    for (let i = foot - 1; i <= i0 + 27; i++) {
+    const foot = i0 + 15, slope = Math.tan((26 * Math.PI) / 180);
+    for (let i = foot - 1; i <= i0 + 30; i++) {
       const line = j0 * 0.25 + Math.max(0, (i + 0.5 - foot) * 0.25) * slope;
       for (let j = j0; j <= j0 + 14; j++) {
         const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * 0.25) / 0.25));
         if (dens > t.density[k]) { t.density[k] = dens; t.material[k] = 1; }
       }
     }
-    t.markDirty(foot - 1, j0 - 1, i0 + 28, j0 + 15);
+    t.markDirty(foot - 1, j0 - 1, i0 + 31, j0 + 15);
     return { footX: foot * 0.25, y0: j0 * 0.25 };
   });
   const climb = (ramp) => sim(async (ramp) => {
-    const g = window.__game, v = g.vehicles[0], d = g.depots[0];
+    const g = window.__game, v = g.vehicles[0];
     g.driving = v;
     g.drive = { throttle: 1, tilt: 0, drill: false };
     let maxX = -1e9, filled = false;
     for (let n = 0; n < 10 * 30; n++) {
-      // Filled once it's clear of the depot, or it would unload there.
-      if (!filled && v.body.translation().x > d.x + 1.6) { v.bucket = { 1: g.bucketCap(v) }; filled = true; }
+      // Filled once it's clear of the depot (or it would unload there), just short of the ramp.
+      if (!filled && v.body.translation().x > ramp.footX - 0.9) { v.bucket = { 1: g.bucketCap(v) }; filled = true; }
       g.update(1 / 30);
       maxX = Math.max(maxX, v.body.translation().x);
       if (n % 10 === 0) await new Promise((r) => setTimeout(r, 5));
@@ -187,7 +193,7 @@ try {
   });
   const heavy = await climb(ramp);
   console.log('ramp', JSON.stringify({ light, heavy }));
-  check(light < 1.5 && heavy > 3, `with a full bin a light engine stalls at the foot of a 26° cut ramp (${light}m up it) and a heavy engine climbs it (${heavy}m)`);
+  check(light < 1.5 && heavy > 2.4, `with a full bin a light engine stalls at the foot of a 26° cut ramp (${light}m up it) and a heavy engine climbs it (${heavy}m)`);
 
   // The drone bay: G calls the nearest drone, which lands on it, rides along, and drops what it
   // mines into the bin.

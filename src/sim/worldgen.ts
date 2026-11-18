@@ -179,7 +179,9 @@ export class WorldGen {
       // Refined once the start chunks exist (see locate()).
       carl: { x: wx(i0 - 23), y: (startJ - 5) * CELL },
       grotto: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
-      strutCols: debug ? [i0 - 24, i0 - 5, i0 + 5, i0 + 9, i0 + 19, i0 + 23] : [i0 - 8, i0 + 8],
+      // Clear of the base's wings: the furnace unfolds from its left side, the depot from its right
+      // (struts may stand behind the depot's shed). See WINGS.
+      strutCols: debug ? [i0 - 24, i0 - 11, i0 + 5, i0 + 9, i0 + 19, i0 + 23] : [i0 - 10, i0 + 10],
       emitters,
       deposits,
       surfaceY: (surfaceRow + Math.round((this.nA(i0 * 0.05, 3.7) - 0.5) * 5) + 1) * CELL,
