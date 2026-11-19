@@ -233,29 +233,33 @@ export const buildableDesigns = () => allDesigns().filter((d) => !vehicleStats(d
  * The boiler and stacks are set out from the front of the hull (`foreX` is how far forward of the
  * short chassis's places they move), so every design looks the same from the drill back along the
  * boiler, whose front end is at the body's; `coreX` is where the quantum core's window is in the boiler's side, and `flywheelX` where the
- * heavy engine's flywheel turns on the frame, between the front wheel and the next. The short chassis's bucket hangs off its back; the long one's rides on its frame over the
+ * heavy engine's flywheel turns on the frame, between the front wheel and the next; `panelX` is where
+ * the circuit panel stands, behind the boiler. The short chassis's bucket hangs off its back; the long one's rides on its frame over the
  * rear axles (`binOnDeck`). A heavy-duty frame runs on bigger rear tyres (`rearR`; see wheelRadii).
  */
 export interface VehicleGeom {
   hw: number; hh: number; wheelXs: number[]; wheelY: number; wheelR: number; rearR: number;
   pivotX: number; pivotY: number; drillLen: number; bucketX: number; bucketY: number; binOnDeck: boolean; bayX: number; bayY: number;
-  foreX: number; boilerX: number; coreX: number; flywheelX: number; stacks: number[];
+  foreX: number; boilerX: number; coreX: number; flywheelX: number; panelX: number; stacks: number[];
 }
 /** Where the core's window is along each boiler, from its middle (before the heavy one's 1.2 scale). */
 export const BOILER_CORE = { light: -0.09, heavy: -0.035 };
 export function vehicleGeom(d: VehicleDesign): VehicleGeom {
   const long = d.length === 'long', hw = long ? 0.6 : 0.4, foreX = hw - 0.4, heavyEngine = d.engine === 'heavy';
-  // Stacks: one, or two with the heavy engine, standing on the boiler. A bay's deck covers the
-  // hull's middle, so with one they move forward of it, to the boiler's front end.
-  const stacks = !d.droneBay ? [0.06, -0.025].map((x) => x + foreX) : long ? [0.205, 0.28] : [0.19, 0.275];
+  // Stacks: one, or two with the heavy engine, standing on the boiler's front end, where a drone
+  // bay's deck (over the hull's middle) leaves them clear, so they're in the same place on every design.
+  const stacks = [0.19, 0.275].map((x) => x + foreX);
   // The boiler's front end is at the body's (the heavy one is longer, so its middle is further back).
   const boilerX = (heavyEngine ? 0.089 : 0.125) + foreX;
+  // The circuit panel stands on the body between its back (short of the long chassis's bin) and the
+  // boiler's, clear of its end cap.
+  const panelX = ((long ? -0.13 : -(hw - 0.14)) + boilerX - (heavyEngine ? 0.216 : 0.175) - 0.01) / 2;
   return {
     hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14, rearR: d.frame === 'heavy' ? 0.17 : 0.14,
     pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42,
     bucketX: long ? 0.32 : hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bucketY: long ? 0.03 : 0.02, binOnDeck: long,
     bayX: 0, bayY: 0.34, foreX, boilerX,
-    coreX: boilerX + (heavyEngine ? BOILER_CORE.heavy * 1.2 : BOILER_CORE.light), flywheelX: 0.02 + foreX, stacks: stacks.slice(0, heavyEngine ? 2 : 1),
+    coreX: boilerX + (heavyEngine ? BOILER_CORE.heavy * 1.2 : BOILER_CORE.light), flywheelX: 0.02 + foreX, panelX, stacks: stacks.slice(0, heavyEngine ? 2 : 1),
   };
 }
 

@@ -165,7 +165,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
   const tip = g.pivotX + g.drillLen * bit * 0.86;
   const stacks = g.stacks;
   const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
-  const bw = heavyEngine ? 0.216 : 0.175, br = 0.07 * (heavyEngine ? 1.2 : 1);
+  const bw = heavyEngine ? 0.216 : 0.175, br = 0.09 * (heavyEngine ? 1.2 : 1);
   const cls = (slot: Slot | Slot[]) => ((Array.isArray(slot) ? slot : [slot]).includes(hover!) ? 'part hot' : 'part');
   const pts = (p: number[][]) => p.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(' ');
   // Callout balloons: a letter in a circle, with a leader line to the part.
@@ -207,7 +207,11 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
             </g>
           );
         })}
-        <polyline points={pts([[bodyBack, 0], [bodyBack, 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
+        <polyline points={pts([[bodyBack, 0], [bodyBack, 0.04], [hw - 0.1, 0.04], [hw - 0.1, 0]])} />
+        {/* The circuit panel on its cabinet, behind the boiler */}
+        <rect x={g.panelX - 0.06} y={-0.21} width={0.12} height={0.17} />
+        <rect className="thin" x={g.panelX - 0.055} y={-0.195} width={0.11} height={0.11} />
+        <rect className="thin" x={g.panelX - 0.012} y={-0.15} width={0.024} height={0.02} />
       </g>
       {/* B: the frame: the light-duty truss, or the heavy-duty beam with its I-beam under it */}
       <g key={`f${d.length}${d.frame}`} className={cls('frame')}>
@@ -225,8 +229,8 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         <rect x={g.boilerX - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
         {[-1, 1].map((s) => <line key={s} className="thin" x1={g.boilerX + s * (bw - 0.012)} y1={-0.19 - br} x2={g.boilerX + s * (bw - 0.012)} y2={-0.19 + br} />)}
         {/* The quantum core's window in the boiler's side, and its flange */}
-        <circle className="thin" cx={g.coreX} cy={-0.19} r={0.03 * (br / 0.07)} />
-        <circle className="thin dashed" cx={g.coreX} cy={-0.19} r={0.041 * (br / 0.07)} />
+        <circle className="thin" cx={g.coreX} cy={-0.19} r={0.036 * (br / 0.09)} />
+        <circle className="thin dashed" cx={g.coreX} cy={-0.19} r={0.049 * (br / 0.09)} />
         {stacks.map((x) => <polyline key={x} points={pts([[x - 0.028, 0.25], [x - 0.024, 0.365], [x - 0.042, 0.405], [x + 0.042, 0.405], [x + 0.024, 0.365], [x + 0.028, 0.25]])} />)}
         {heavyEngine && (
           <g>
@@ -261,7 +265,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       {d.droneBay && (
         <g key="bay" className={cls('droneBay')}>
           <rect x={g.bayX - 0.15} y={-g.bayY - 0.007} width={0.3} height={0.014} />
-          {[-0.125, 0.125].map((x) => <line key={x} x1={g.bayX + x} y1={-0.12} x2={g.bayX + x} y2={-g.bayY + 0.007} />)}
+          {[-0.125, 0.125].map((x) => <line key={x} x1={g.bayX + x} y1={-0.04} x2={g.bayX + x} y2={-g.bayY + 0.007} />)}
           <g className="phantom">
             <ellipse cx={g.bayX} cy={-g.bayY - 0.1} rx={0.09} ry={0.05} />
             {[-1, 1].map((s) => <line key={s} x1={g.bayX + s * 0.04} y1={-g.bayY - 0.13} x2={g.bayX + s * 0.13} y2={-g.bayY - 0.16} />)}

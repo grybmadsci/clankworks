@@ -1213,11 +1213,11 @@ function turnPoses(v: Vehicle, grow: number) {
  * BOILER_CORE), along it.
  */
 const BOILERS = {
-  light: { len: 0.35, r: 0.07, scale: 1, rings: [-0.005, 0.095], core: BOILER_CORE.light },
-  heavy: { len: 0.36, r: 0.07, scale: 1.2, rings: [0.04, 0.124, -0.11], core: BOILER_CORE.heavy },
+  light: { len: 0.35, r: 0.09, scale: 1, rings: [-0.005, 0.095], core: BOILER_CORE.light },
+  heavy: { len: 0.36, r: 0.09, scale: 1.2, rings: [0.04, 0.124, -0.11], core: BOILER_CORE.heavy },
 };
-/** The core's window: the base's (see CoreWindow), a fifth the size. */
-const CORE = { r: 0.15, scale: 0.2 };
+/** The core's window: the base's (see CoreWindow), a quarter the size. */
+const CORE = { r: 0.15, scale: 0.24 };
 
 /**
  * A boiler's shell along x, with a round window cut through its near side at `hx` (radius `hr`
@@ -1331,6 +1331,9 @@ const FLYWHEEL = (() => {
   return { r, inner, face, hub, rim };
 })();
 
+/** The top of the painted body, a thin deck over the frame that the fittings stand on. */
+const BODY_TOP = 0.04;
+
 /** How high the flywheel's shaft is: over the frame, its rim clear of the mudguards. */
 const FLY_Y = 0.04;
 
@@ -1384,13 +1387,23 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
       <mesh material={VEHICLE_MATS.frame}><boxGeometry args={[0.3, 0.014, 0.28]} /></mesh>
       <mesh position={[0, -0.012, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.26, 0.012, 0.24]} /></mesh>
       {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
-        <mesh key={`${sx}${sz}`} position={[sx * 0.125, (0.12 - BAY_Y) / 2, sz * 0.11]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.008, 0.008, BAY_Y - 0.12, 6]} /></mesh>
+        <mesh key={`${sx}${sz}`} position={[sx * 0.125, (BODY_TOP - BAY_Y) / 2, sz * 0.125]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.008, 0.008, BAY_Y - BODY_TOP, 6]} /></mesh>
       )))}
       <GlowRing radius={0.085} tube={0.006} position={[0, 0.009, 0]} />
       {Array.from({ length: 6 }, (_, n) => (
         <mesh key={`s${n}`} position={[-0.125 + n * 0.05, 0.002, 0.145]} material={n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe}><boxGeometry args={[0.05, 0.016, 0.01]} /></mesh>
       ))}
       {[-0.05, 0.05].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.012, 0.014, 0.01, 8]} /></mesh>)}
+    </>
+  ),
+  // The circuit panel behind the boiler, in the base's style (see BrainPanel): a dense board in a
+  // riveted brass frame, its core chip pulsing violet and lamps blinking, on an iron cabinet
+  panel: (
+    <>
+      <mesh position={[0, 0.085, 0.01]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.12, 0.17, 0.16]} /></mesh>
+      <mesh position={[0, 0.173, 0.01]} material={VEHICLE_MATS.brass}><boxGeometry args={[0.13, 0.006, 0.17]} /></mesh>
+      {/* Set high on it, clear of a heavy-duty frame's bigger rear mudguard */}
+      <group position={[0, 0.1, 0.094]} scale={0.55}><BrainPanel position={[0, 0, 0]} w={0.2} h={0.2} seed={9} density={3} /></group>
     </>
   ),
   // A mudguard over a wheel, edged in brass, each side carrying the fixed inner ring a hubless
@@ -1558,6 +1571,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   // long chassis to just short of the bucket riding on its frame.
   const stacks = g.stacks, boiler = BOILERS[heavyEngine ? 'heavy' : 'light'];
   const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14), bodyFront = hw - 0.1;
+  // The saddles reach a little into the boiler, so they meet its curve.
+  const saddleTop = 0.19 - boiler.r * boiler.scale + 0.012;
   useFrame(({ clock }, dt) => {
     if (vehicle.removed) return;
     const p = vehicle.body.translation();
@@ -1651,9 +1666,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       <group ref={root}>
         {/* The whole model, as a turn moves it (see turnPoses) */}
         <group ref={body}>
-          {/* Hull: riveted frame and a painted body lined in brass, a rusty boiler on saddles with a
-              crowned stack and its quantum core behind a flanged window, and finials on the back
-              corners. Faint field coils round the boiler; now and then a spark runs
+          {/* Hull: riveted frame and a thin painted body lined in brass, a rusty boiler on saddles
+              with a crowned stack and its quantum core behind a flanged window, a circuit panel
+              behind it, and finials on the back corners. Faint field coils round the boiler; now and then a spark runs
               along the lining or round a coil. What depends on the design is baked into a few
               meshes; the fittings every design shares are drawn for all vehicles at once (see
               VEHICLE_KIT). */}
@@ -1672,11 +1687,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
                   ))}
                 </>
               ) : <TrussFrame hw={hw} />}
-              <mesh position={[(bodyBack + bodyFront) / 2, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[bodyFront - bodyBack, 0.12, 0.3]} /></mesh>
+              <mesh position={[(bodyBack + bodyFront) / 2, BODY_TOP / 2, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[bodyFront - bodyBack, BODY_TOP, 0.3]} /></mesh>
               {/* Brass lining */}
-              {[0.1, 0.02].map((y) => (
-                <mesh key={y} position={[(bodyBack + hw - 0.1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[hw - 0.13 - bodyBack - 0.03, 0.006, 0.004]} /></mesh>
-              ))}
+              <mesh position={[(bodyBack + hw - 0.1) / 2, BODY_TOP / 2, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[hw - 0.13 - bodyBack - 0.03, 0.006, 0.004]} /></mesh>
               {/* The flywheel's bearing: an iron pedestal bolted to the frame's side and standing up
                   the body's, a brass cap over the shaft running out through it */}
               {heavyEngine && (
@@ -1686,16 +1699,15 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
                   {[-1, 1].map((sy) => <mesh key={sy} position={[g.flywheelX, FLY_Y - 0.045 + sy * 0.04, 0.179]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.0035, 6, 4]} /></mesh>)}
                 </>
               )}
-              {[bodyBack + 0.01, hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
-                <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
-              )))}
-              {[0.03, 0.22].map((x) => <mesh key={x} position={[x + fx, 0.13, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.03, 0.15]} /></mesh>)}
-              {/* The heavy engine's boiler runs back past its saddles: a post from the frame under its end */}
-              {heavyEngine && <mesh position={[-0.1 + fx, 0.06, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, 0.1, 0.15]} /></mesh>}
+              {[bodyBack + 0.01, hw - 0.11].map((x) => (
+                <mesh key={x} position={[x, BODY_TOP / 2, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
+              ))}
+              {/* Saddles from the body up to the boiler, and a third under the heavy engine's, which runs further back */}
+              {(heavyEngine ? [-0.1, 0.03, 0.22] : [0.03, 0.22]).map((x) => <mesh key={x} position={[x + fx, (BODY_TOP + saddleTop) / 2, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, saddleTop - BODY_TOP, 0.15]} /></mesh>)}
               {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
               {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
               <SurfaceSparks every={5} size={0.007} paths={[
-                [[bodyBack + 0.03, 0.1, 0.154], [hw - 0.13, 0.1, 0.154]],
+                [[bodyBack + 0.03, BODY_TOP / 2, 0.154], [hw - 0.13, BODY_TOP / 2, 0.154]],
                 arcPath([g.boilerX - 0.005, 0.19, 0], boiler.r * boiler.scale + 0.008, -Math.PI / 2, Math.PI / 2, 'yz', 12),
               ]} />
             </Baked>
@@ -1707,7 +1719,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             {/* The heavy engine's flywheel on the frame's near side, between the wheels, turning with them */}
             {heavyEngine && <group ref={fly} position={[g.flywheelX, FLY_Y, 0.193]}><Instance part="flywheel" /></group>}
             {/* Finials on the back corners, where there's no bucket riding over them */}
-            {!g.binOnDeck && [-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), 0.12, sz * 0.125]} scale={0.05} />)}
+            {!g.binOnDeck && [-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), BODY_TOP, sz * 0.125]} scale={0.05} />)}
+            {/* The circuit panel, behind the boiler */}
+            <Instance part="panel" position={[g.panelX, BODY_TOP, 0]} />
             {d.droneBay && <Instance part="bay" position={[g.bayX, g.bayY, 0]} />}
           </group>
           {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}

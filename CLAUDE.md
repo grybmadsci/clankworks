@@ -42,7 +42,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
   A heavy-duty frame's rear tyres are bigger and swap ends in a turn (`Vehicle.wheelRs`,
   `wheelRadii`, `axleY`): `geom.wheelR` is only the front one's. Fittings are set out from the
-  front (`geom.foreX`, `boilerX`, `stacks`); the long chassis carries its bin on the frame
+  front (`geom.foreX`, `boilerX`, `stacks`, the same on every design; `panelX`, the circuit panel); the long chassis carries its bin on the frame
   (`geom.binOnDeck`, `bucketY`), and the short one can't take the large bin.
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: the 42 buildable designs, `buildableDesigns`, in a
   bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
