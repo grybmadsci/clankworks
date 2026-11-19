@@ -374,36 +374,50 @@ function shellWithWindow(R: number, len: number, hx: number, hy: number, hr: num
  * across it, and behind it a black cavity in which the core turns inside its gyroscope.
  */
 function InsetCore({ x, y, r }: { x: number; y: number; r: number }) {
+  const th = Math.asin((y - KY) / KR), zs = KZ + KR * Math.cos(th);
+  return (
+    <group position={[x, y, zs]} rotation={[-th, 0, 0]}>
+      <CoreWindow r={r} light />
+    </group>
+  );
+}
+
+/**
+ * The core's window itself, facing +z from the shell's surface: drawn at the base's size, and
+ * scaled down for the vehicles' boilers (with no light of its own there, being instanced: the
+ * vehicle lights it). The gyroscope's rings are marked live, so instanced copies turn too.
+ */
+export function CoreWindow({ r, light }: { r: number; light?: boolean }) {
   const rings = useRef<THREE.Group[]>([]);
   const core = useMemo(() => glow(2.2, 1.1, 3.6), []);
-  const light = useRef<PooledLight>(null!);
+  const lamp = useRef<PooledLight>(null);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     rings.current.forEach((g, n) => { if (g) g.rotation.set(t * (0.9 + n * 0.4), t * (0.5 - n * 0.3), 0); });
     // Kept low, so the core glows rather than blooming out over its window.
     const k = (0.85 + Math.sin(t * 3) * 0.1 + (Math.random() < 0.03 ? 0.3 : 0)) * 0.45;
     core.color.setRGB(2.2 * k, 1.1 * k, 3.6 * k);
-    light.current.intensity = 1.3 * k;
+    if (lamp.current) lamp.current.intensity = 1.3 * k;
   });
-  const th = Math.asin((y - KY) / KR), zs = KZ + KR * Math.cos(th), depth = 0.24, s = r / 0.19;
+  const depth = 0.24, s = r / 0.19;
   const cavity = useMemo(() => new THREE.MeshStandardMaterial({ color: '#050506', roughness: 0.9, side: THREE.DoubleSide }), []);
   return (
-    <group position={[x, y, zs]} rotation={[-th, 0, 0]}>
+    <>
       {/* The cavity: a black-walled well into the boiler, closed at the back */}
       <mesh position={[0, 0, -depth / 2]} rotation={[Math.PI / 2, 0, 0]} material={cavity}><cylinderGeometry args={[r, r, depth, 32, 1, true]} /></mesh>
       <mesh position={[0, 0, -depth]} material={cavity}><circleGeometry args={[r, 32]} /></mesh>
       <group position={[0, 0, -0.1]}>
         <mesh material={core}><sphereGeometry args={[0.045 * s, 16, 12]} /></mesh>
         {[0.11, 0.09, 0.07].map((rr, n) => (
-          <group key={rr} ref={(m) => { if (m) rings.current[n] = m; }}><mesh material={COG}><torusGeometry args={[rr * s, 0.006, 6, 32]} /></mesh></group>
+          <group key={rr} ref={(m) => { if (m) rings.current[n] = m; }} userData={{ live: true }}><mesh material={COG}><torusGeometry args={[rr * s, 0.006, 6, 32]} /></mesh></group>
         ))}
-        <PoolLight ref={light} color="#b48aff" distance={2.2} decay={1.6} />
+        {light && <PoolLight ref={lamp} color="#b48aff" distance={2.2} decay={1.6} />}
       </group>
       {/* Glass across the opening, unlit and faintly violet so the rim's light can't wash the core
           out, and the copper flange round it, flush with the shell */}
       <mesh position={[0, 0, 0.004]} material={VIOLET_GLASS}><circleGeometry args={[r, 32]} /></mesh>
       <FlangeTrim r={r} {...COPPER_RING} />
-    </group>
+    </>
   );
 }
 

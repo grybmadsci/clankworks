@@ -8,14 +8,14 @@ import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
 import { bucketTotal, cargoTotal, turnLift } from '../game/Game';
-import { DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
 import { Baked, Instance, InstanceBatches } from './batching';
 import { compileScene, renderGate } from './renderGate';
-import { BrainPanel, CLEAN_IRON, COG, Circuit, LiveGauge, NixieRow, QuantumPort } from './baseModel';
+import { BrainPanel, CLEAN_IRON, COG, Circuit, CoreWindow, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 
 export { Z_ACTORS };
 const DEBRIS_COLORS = ['#000', '#7a5236', '#6f6c6a', '#9a6440', '#9fc8dc', '#2b2a2e', '#6b5644', '#5f6450', '#7a3f2c', '#3c4250'];
@@ -1015,6 +1015,11 @@ const VEHICLE_MATS = {
   copper: rustMaterial('#a65c34', 0.4, undefined, true),
   brass: COG,
   steel: new THREE.MeshStandardMaterial({ color: '#8f9399', metalness: 0.8, roughness: 0.35 }),
+  // The drill's hinge pin: dull, worn brass, as it sits right under the drill's lamp
+  hinge: new THREE.MeshStandardMaterial({ color: '#5a4628', metalness: 0.2, roughness: 0.95 }),
+  // The flywheel's cast iron, and its rim's machined face
+  cast: new THREE.MeshStandardMaterial({ color: '#2a2624', metalness: 0.5, roughness: 0.6 }),
+  turned: new THREE.MeshStandardMaterial({ color: '#7d7a76', metalness: 0.85, roughness: 0.4 }),
   tyre: new THREE.MeshStandardMaterial({ color: '#1a1816', roughness: 0.95 }),
   glass: new THREE.MeshStandardMaterial({ color: '#1d2a30', metalness: 0.2, roughness: 0.15 }),
 };
@@ -1204,16 +1209,47 @@ function turnPoses(v: Vehicle, grow: number) {
 /**
  * The boilers, in their own frame (centred, x along it), and where VehicleModel puts them: the
  * heavy engine's is fatter and runs further back, so both its stacks stand on it, clear of a drone
- * bay's deck. `rings` are its field coils, `dome` its steam dome, along it.
+ * bay's deck. `rings` are its field coils, `dome` its steam dome, `core` its quantum core's window
+ * (see BOILER_CORE), along it.
  */
 const BOILERS = {
-  light: { len: 0.35, r: 0.07, x: -0.065, scale: 1, dome: 0.085, rings: [-0.005, 0.095] },
-  heavy: { len: 0.36, r: 0.07, x: -0.1175, scale: 1.2, dome: 0.115, rings: [0.04, 0.124, -0.11] },
+  light: { len: 0.35, r: 0.07, x: -0.065, scale: 1, dome: 0.085, rings: [-0.005, 0.095], core: BOILER_CORE.light },
+  heavy: { len: 0.36, r: 0.07, x: -0.1175, scale: 1.2, dome: 0.115, rings: [0.04, 0.124, -0.11], core: BOILER_CORE.heavy },
 };
-function boilerKit({ len, r, dome, rings }: (typeof BOILERS)['light']) {
+/** The core's window: the base's (see CoreWindow), a fifth the size. */
+const CORE = { r: 0.15, scale: 0.2 };
+
+/**
+ * A boiler's shell along x, with a round window cut through its near side at `hx` (radius `hr`
+ * over the curved surface), as the base's boiler has for its core.
+ */
+function boilerShell(len: number, r: number, hx: number, hr: number) {
+  const nx = 96, nt = 64, pos: number[] = [], nrm: number[] = [], uv: number[] = [];
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nt; k++) {
+    const x0 = -len / 2 + (i / nx) * len, x1 = -len / 2 + ((i + 1) / nx) * len;
+    const t0 = -Math.PI + (k / nt) * Math.PI * 2, t1 = -Math.PI + ((k + 1) / nt) * Math.PI * 2;
+    const cx = (x0 + x1) / 2 - hx, ct = (r * (t0 + t1)) / 2;
+    if (cx * cx + ct * ct < hr * hr) continue;
+    for (const [x, t] of [[x0, t0], [x1, t0], [x1, t1], [x0, t0], [x1, t1], [x0, t1]]) {
+      pos.push(x, r * Math.sin(t), r * Math.cos(t));
+      nrm.push(0, Math.sin(t), Math.cos(t));
+      uv.push(x / len + 0.5, t / (Math.PI * 2) + 0.5);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+function boilerKit({ len, r, dome, rings, core }: (typeof BOILERS)['light']) {
   return (
     <>
-      <mesh rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[r, r, len, 16]} /></mesh>
+      {/* The shell, its quantum core behind a copper-flanged window in the near side as the base's
+          boiler has it (the hole a little wider than the glass, its edge under the flange) */}
+      <mesh geometry={boilerShell(len, r, core, CORE.r * CORE.scale + 0.003)} material={VEHICLE_MATS.iron} />
+      <group position={[core, 0, r]} scale={CORE.scale}><CoreWindow r={CORE.r} /></group>
       {[-len / 2, len / 2].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[r + 0.004, r + 0.004, 0.012, 16]} /></mesh>)}
       {rings.map((x) => <GlowRing key={x} radius={r + 0.001} tube={0.006} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} />)}
       <mesh position={[dome, r - 0.005, 0]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.035, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
@@ -1284,6 +1320,18 @@ function bucketKit(large: boolean) {
   );
 }
 
+/**
+ * The flywheel's sizes: the rim's outer and inner radius and face width, the hub's radius. The rim
+ * is an annulus extruded across its face, with a small bevel on its edges.
+ */
+const FLYWHEEL = (() => {
+  const r = 0.055, inner = 0.044, face = 0.014, hub = 0.013;
+  const shape = new THREE.Shape().absarc(0, 0, r, 0, Math.PI * 2, false);
+  shape.holes.push(new THREE.Path().absarc(0, 0, inner, 0, Math.PI * 2, true));
+  const rim = new THREE.ExtrudeGeometry(shape, { depth: face, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0012, bevelSegments: 1, curveSegments: 40 });
+  return { r, inner, face, hub, rim };
+})();
+
 /** The drone bay's deck height, the same on every design. */
 const BAY_Y = vehicleGeom(DEFAULT_DESIGN).bayY;
 
@@ -1305,12 +1353,26 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
     </>
   ),
   finial: <Finial height={1} />,
-  // The heavy engine's flywheel
+  // The heavy engine's flywheel, as a mill engine's is cast: a heavy flat-faced rim carrying
+  // most of the weight, its face turned bright, on six slim tapered spokes of oval section from
+  // a deep hub keyed to the shaft (the shaft's bearing is on the frame: see VehicleModel)
   flywheel: (
     <>
-      <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.05, 0.009, 6, 20]} /></mesh>
-      {[0, 1, 2].map((n) => <mesh key={n} rotation={[0, 0, (n * Math.PI) / 3]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.008, 0.006]} /></mesh>)}
-      <mesh rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.012, 0.012, 0.02, 8]} /></mesh>
+      <mesh position={[0, 0, -FLYWHEEL.face / 2]} geometry={FLYWHEEL.rim} material={VEHICLE_MATS.cast} />
+      {[-1, 1].map((sz) => <mesh key={sz} position={[0, 0, sz * (FLYWHEEL.face / 2 + 0.0005)]} rotation={[sz < 0 ? Math.PI : 0, 0, 0]} material={VEHICLE_MATS.turned}><ringGeometry args={[FLYWHEEL.r - 0.004, FLYWHEEL.r, 40]} /></mesh>)}
+      {Array.from({ length: 6 }, (_, n) => {
+        const a = (n / 6) * Math.PI * 2, len = FLYWHEEL.inner - FLYWHEEL.hub + 0.004, mid = (FLYWHEEL.inner + FLYWHEEL.hub) / 2;
+        return (
+          <mesh key={n} position={[Math.cos(a) * mid, Math.sin(a) * mid, 0]} rotation={[0, 0, a - Math.PI / 2]} scale={[1, 1, 0.55]} material={VEHICLE_MATS.cast}>
+            <cylinderGeometry args={[0.0042, 0.0065, len, 8]} />
+          </mesh>
+        );
+      })}
+      <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.cast}><cylinderGeometry args={[FLYWHEEL.hub, FLYWHEEL.hub, FLYWHEEL.face * 1.6, 16]} /></mesh>
+      <mesh position={[0, 0, FLYWHEEL.face * 0.8 + 0.001]} material={VEHICLE_MATS.turned}><ringGeometry args={[0.006, FLYWHEEL.hub, 16]} /></mesh>
+      {/* The shaft's end and its key */}
+      <mesh position={[0, 0, FLYWHEEL.face * 0.8 + 0.004]} rotation={[Math.PI / 2, 0, 0]} material={ELECTRO.chrome}><cylinderGeometry args={[0.006, 0.006, 0.008, 10]} /></mesh>
+      <mesh position={[0, 0.0085, FLYWHEEL.face * 0.8 + 0.002]} material={VEHICLE_MATS.brass}><boxGeometry args={[0.004, 0.005, 0.006]} /></mesh>
     </>
   ),
   // The cab: a brass deck ring, a valve's nixie tube, and a glass bell over them, tall enough to
@@ -1322,7 +1384,6 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
       <mesh position={[0, 0.005, 0]} scale={[1, 1.35, 1]} material={ELECTRO.glass}><sphereGeometry args={[0.074, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
     </>
   ),
-  port: <QuantumPort position={[0, 0, 0]} r={0.028} />,
   // Drone bay: a riveted landing deck on four posts over the boiler, a glowing landing ring,
   // hazard-striped edges and charging contacts (its pilot lamp is the vehicle's own)
   bay: (
@@ -1388,7 +1449,7 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
   arm: (
     <>
       <mesh position={[0.03, 0, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.1, 0.06, 0.12]} /></mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.04, 0.04, 0.16, 12]} /></mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.hinge}><cylinderGeometry args={[0.04, 0.04, 0.16, 12]} /></mesh>
       <mesh position={[0.065, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={ELECTRO.copper}><cylinderGeometry args={[0.07, 0.07, 0.03, 12]} /></mesh>
       <GlowRing radius={0.072} tube={0.007} position={[0.065, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
     </>
@@ -1471,7 +1532,7 @@ function TrussFrame({ hw }: { hw: number }) {
  * frame is a copper truss and a heavy-duty one solid with a riveted I-beam under it and bigger
  * rear tyres, the large bin is a
  * bigger tub built up into a hopper, the heavy drill a bigger bit with a second coil, the heavy
- * engine a fatter, longer boiler with twin stacks and a flywheel, and a drone bay
+ * engine a fatter, longer boiler with twin stacks and a flywheel on the frame, and a drone bay
  * is a landing deck on posts over the boiler (the stacks move back to clear it).
  */
 function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
@@ -1500,9 +1561,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const g = vehicle.geom, d = vehicle.design, hw = g.hw, fx = g.foreX, designKey = JSON.stringify(d);
   const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
   // The fittings are set out from the front (see vehicleGeom): the boiler, its stacks clear of a
-  // bay, the cab and the port. The painted body runs from there back to the hull's tail, or on the
+  // bay, and the cab. The painted body runs from there back to the hull's tail, or on the
   // long chassis to just short of the bucket riding on its frame.
-  const stacks = g.stacks, boiler = BOILERS[heavyEngine ? 'heavy' : 'light'], portX = -0.12 + fx;
+  const stacks = g.stacks, boiler = BOILERS[heavyEngine ? 'heavy' : 'light'];
   const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14), bodyFront = hw - 0.1;
   useFrame(({ clock }, dt) => {
     if (vehicle.removed) return;
@@ -1598,7 +1659,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         {/* The whole model, as a turn moves it (see turnPoses) */}
         <group ref={body}>
           {/* Hull: riveted frame and a painted body lined in brass, a rusty boiler on saddles with a
-              brass steam dome and a crowned stack, finials on the back corners, and a glass cab
+              brass steam dome, a crowned stack and its quantum core behind a flanged window, finials on the back corners, and a glass cab
               dome over a valve. Faint field coils round the boiler; now and then a spark runs
               along the lining or round a coil. What depends on the design is baked into a few
               meshes; the fittings every design shares are drawn for all vehicles at once (see
@@ -1619,10 +1680,19 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
                 </>
               ) : <TrussFrame hw={hw} />}
               <mesh position={[(bodyBack + bodyFront) / 2, 0.06, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[bodyFront - bodyBack, 0.12, 0.3]} /></mesh>
-              {/* Brass lining, broken round the quantum port */}
-              {[0.1, 0.02].flatMap((y) => [[bodyBack + 0.03, portX - 0.06], [portX + 0.03, hw - 0.13]].map(([x0, x1]) => (
-                <mesh key={`${y}${x0}`} position={[(x0 + x1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[x1 - x0, 0.006, 0.004]} /></mesh>
-              )))}
+              {/* Brass lining */}
+              {[0.1, 0.02].map((y) => (
+                <mesh key={y} position={[(bodyBack + hw - 0.1) / 2, y, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[hw - 0.13 - bodyBack - 0.03, 0.006, 0.004]} /></mesh>
+              ))}
+              {/* The flywheel's bearing: an iron pedestal bolted to the frame's side, a brass cap over
+                  the shaft running out through it */}
+              {heavyEngine && (
+                <>
+                  <mesh position={[g.flywheelX, -0.03, 0.174]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.036, 0.05, 0.008]} /></mesh>
+                  <mesh position={[g.flywheelX, -0.03, 0.18]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.011, 0.011, 0.006, 12]} /></mesh>
+                  {[-1, 1].map((sx) => <mesh key={sx} position={[g.flywheelX + sx * 0.013, -0.03 + 0.018 * sx, 0.179]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.0035, 6, 4]} /></mesh>)}
+                </>
+              )}
               {[bodyBack + 0.01, hw - 0.11].flatMap((x) => [0.1, 0.02].map((y) => (
                 <mesh key={`${x}${y}`} position={[x, y, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
               )))}
@@ -1636,15 +1706,13 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
                 arcPath([-0.07 + fx, 0.19, 0], boiler.r * boiler.scale + 0.008, -Math.PI / 2, Math.PI / 2, 'yz', 12),
               ]} />
             </Baked>
-            <Instance part="port" position={[portX, 0.06, 0.153]} />
-            {/* The port's flange lamp (the instanced port's own lamp is the template's, unseen) */}
-            <PoolLight position={[portX, 0.06, 0.273]} color="#ffc070" distance={0.9} decay={1.6} intensity={0.2} />
+            {/* The core's glow out of its window in the boiler (the instanced window has no lamp) */}
+            <PoolLight position={[g.coreX, 0.19, boiler.r * boiler.scale + 0.1]} color="#b48aff" distance={0.9} decay={1.6} intensity={0.3} />
             {/* The boiler, fatter and longer for the heavy engine */}
             <Instance part={heavyEngine ? 'boilerHeavy' : 'boiler'} position={[g.boilerX, 0.19, 0]} scale={boiler.scale} />
-            {!d.droneBay && <Instance part="finial" position={[0.02 + fx, heavyEngine ? 0.3 : 0.288, 0]} scale={0.04} />}
             {stacks.map((x) => <Instance key={x} part="stack" position={[x, 0, 0]} />)}
-            {/* The heavy engine's flywheel on the near side, turning with the wheels */}
-            {heavyEngine && <group ref={fly} position={[0.1 + fx, 0.19, 0.165]}><Instance part="flywheel" /></group>}
+            {/* The heavy engine's flywheel on the frame's near side, between the wheels, turning with them */}
+            {heavyEngine && <group ref={fly} position={[g.flywheelX, -0.03, 0.193]}><Instance part="flywheel" /></group>}
             {/* Finials on the back corners, where there's no bucket riding over them */}
             {!g.binOnDeck && [-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), 0.12, sz * 0.125]} scale={0.05} />)}
             <Instance part="cab" position={[0.235 + fx, 0.125, 0]} />

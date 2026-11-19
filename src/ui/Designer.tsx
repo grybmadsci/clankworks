@@ -208,7 +208,6 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
           );
         })}
         <polyline points={pts([[bodyBack, 0], [bodyBack, 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
-        <circle className="thin" cx={-0.12 + fx} cy={-0.06} r={0.028} />
         <path className="thin" d={`M${0.155 + fx} -0.13 A0.065 0.065 0 0 1 ${0.285 + fx} -0.13`} />
       </g>
       {/* B: the frame: the light-duty truss, or the heavy-duty beam with its I-beam under it */}
@@ -227,11 +226,20 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         <rect x={-0.04 + fx - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
         {[-0.15, 0.15].map((x) => <line key={x} className="thin" x1={-0.04 + fx + x * (bw / 0.15)} y1={-0.19 - br} x2={-0.04 + fx + x * (bw / 0.15)} y2={-0.19 + br} />)}
         <path d={`M${0.02 + fx - 0.035} ${-0.19 - br} A0.035 0.035 0 0 1 ${0.02 + fx + 0.035} ${-0.19 - br}`} />
+        {/* The quantum core's window in the boiler's side, and its flange */}
+        <circle className="thin" cx={g.coreX} cy={-0.19} r={0.03 * (br / 0.07)} />
+        <circle className="thin dashed" cx={g.coreX} cy={-0.19} r={0.041 * (br / 0.07)} />
         {stacks.map((x) => <polyline key={x} points={pts([[x - 0.028, 0.25], [x - 0.024, 0.365], [x - 0.042, 0.405], [x + 0.042, 0.405], [x + 0.024, 0.365], [x + 0.028, 0.25]])} />)}
         {heavyEngine && (
           <g>
-            <circle cx={0.1 + fx} cy={-0.19} r={0.05} />
-            {[0, 1, 2].map((n) => <line key={n} className="thin" x1={0.1 + fx + 0.05 * Math.cos((n * Math.PI) / 3)} y1={-0.19 - 0.05 * Math.sin((n * Math.PI) / 3)} x2={0.1 + fx - 0.05 * Math.cos((n * Math.PI) / 3)} y2={-0.19 + 0.05 * Math.sin((n * Math.PI) / 3)} />)}
+            {/* The flywheel on the frame: rim, six spokes and hub */}
+            <circle cx={g.flywheelX} cy={0.03} r={0.055} />
+            <circle className="thin" cx={g.flywheelX} cy={0.03} r={0.044} />
+            <circle className="thin" cx={g.flywheelX} cy={0.03} r={0.013} />
+            {Array.from({ length: 6 }, (_, n) => {
+              const a = (n / 6) * Math.PI * 2;
+              return <line key={n} className="thin" x1={g.flywheelX + 0.013 * Math.cos(a)} y1={0.03 - 0.013 * Math.sin(a)} x2={g.flywheelX + 0.044 * Math.cos(a)} y2={0.03 - 0.044 * Math.sin(a)} />;
+            })}
           </g>
         )}
       </g>
