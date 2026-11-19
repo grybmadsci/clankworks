@@ -197,12 +197,14 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       <g key={`w${d.length}`} className={cls('length')}>
         {g.wheelXs.map((wx, n) => {
           const k = radii[n] / g.wheelR, wy = axleY(g, radii[n]), gr = 0.168 * k;
+          // The long chassis's mudguards are shorter, so its double rear axle's pair clear each other.
+          const ga = g.wheelXs.length > 2 ? Math.PI * 0.23 : 0.5;
           return (
             <g key={wx}>
               <circle cx={wx} cy={-wy} r={radii[n]} />
               <circle cx={wx} cy={-wy} r={0.075 * k} />
               <circle className="thin dashed" cx={wx} cy={-wy} r={0.057 * k} />
-              <path className="thin" d={`M${wx - gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)} A${gr} ${gr} 0 0 1 ${wx + gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)}`} />
+              <path className="thin" d={`M${wx - gr * Math.cos(ga)} ${-wy - gr * Math.sin(ga)} A${gr} ${gr} 0 0 1 ${wx + gr * Math.cos(ga)} ${-wy - gr * Math.sin(ga)}`} />
               <line className="center" x1={wx} y1={-wy - gr} x2={wx} y2={-wy + gr} />
             </g>
           );

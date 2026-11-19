@@ -1097,12 +1097,12 @@ const TRICONE = (() => {
   // The light drill's single head: one long cone the bit turns whole, studded the same way.
   const head = studdedCone(
     [[0.001, 0], [0.088, 0], [0.098, 0.016], [0.094, 0.05], [0.078, 0.11], [0.052, 0.17], [0.024, 0.22], [0.001, 0.236]],
-    [[0.016, 20, 0.0065], [0.045, 18, 0.008], [0.08, 16, 0.008], [0.115, 13, 0.0078], [0.15, 10, 0.0074], [0.185, 7, 0.007], [0.215, 4, 0.0062]],
+    [[0.016, 12, 0.0075], [0.06, 10, 0.0085], [0.11, 8, 0.0085], [0.16, 6, 0.008], [0.205, 3, 0.007]],
   );
   const std = (color: string, metalness: number, roughness: number) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
   return {
     cone, inserts, head, journal: 0.6, rpm: 50,
-    mats: { body: std('#4f5358', 0.85, 0.42), cone: std('#686c71', 0.8, 0.38), carbide: std('#c4c8cc', 0.6, 0.25), dark: std('#26282b', 0.7, 0.5) },
+    mats: { body: std('#45484c', 0.6, 0.7), cone: std('#55585c', 0.55, 0.72), carbide: std('#8e9296', 0.35, 0.6), dark: std('#26282b', 0.5, 0.75) },
   };
 })();
 
@@ -1337,18 +1337,44 @@ function bucketKit(large: boolean) {
 
 /**
  * The flywheel's sizes: the rim's outer and inner radius and face width, the hub's radius. The rim
- * is an annulus extruded across its face, with a small bevel on its edges.
+ * is an annulus extruded across its face, with a small bevel on its edges. How it turns (rad/s):
+ * `perSpeed` per m/s the vehicle moves, up to `top`, gaining at most `spinUp` a second and losing
+ * `runDown` a second as it coasts.
  */
 const FLYWHEEL = (() => {
   const r = 0.075, inner = 0.06, face = 0.016, hub = 0.016;
   const shape = new THREE.Shape().absarc(0, 0, r, 0, Math.PI * 2, false);
   shape.holes.push(new THREE.Path().absarc(0, 0, inner, 0, Math.PI * 2, true));
   const rim = new THREE.ExtrudeGeometry(shape, { depth: face, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0012, bevelSegments: 1, curveSegments: 40 });
-  return { r, inner, face, hub, rim };
+  return { r, inner, face, hub, rim, perSpeed: 14, top: 9, spinUp: 6, runDown: 1.2 };
 })();
 
 /** The top of the painted body, a thin deck over the frame that the fittings stand on. */
 const BODY_TOP = 0.04;
+
+/**
+ * A mudguard over a wheel, edged in brass, each side carrying the fixed inner ring a hubless wheel
+ * turns on. `span` is how far the guard reaches down each side from the top, as a share of a half
+ * turn: on the long chassis's double rear axle full-length guards over the heavy-duty frame's
+ * bigger tyres would run into each other.
+ */
+const GUARD = { span: 0.35, shortSpan: 0.27 };
+function guardKit(span: number) {
+  return (
+    <>
+      {[-0.2, 0.2].map((z) => (
+        <group key={z} position={[0, 0, z]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * (1 - span), Math.PI * 2 * span]} /></mesh>
+          <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * (0.5 - span)]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 2 * span]} /></mesh>
+          <mesh material={ELECTRO.chrome}><torusGeometry args={[0.057, 0.008, 6, 24]} /></mesh>
+          <mesh position={[0, 0, Math.sign(z) * 0.008]} material={ELECTRO.arc}><torusGeometry args={[0.057, 0.003, 4, 24]} /></mesh>
+          {/* The ring's hanger reaches in from the hull side, through the open centre */}
+          <mesh position={[0, 0.05, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
+        </group>
+      ))}
+    </>
+  );
+}
 
 /**
  * A little radar dish on a mast, sweeping round about once every three seconds and nodding as it
@@ -1459,22 +1485,9 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
       <RadarDish position={[0, 0.176, 0.01]} />
     </>
   ),
-  // A mudguard over a wheel, edged in brass, each side carrying the fixed inner ring a hubless
-  // wheel turns on
-  guard: (
-    <>
-      {[-0.2, 0.2].map((z) => (
-        <group key={z} position={[0, 0, z]}>
-          <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * 0.65, Math.PI * 0.7]} /></mesh>
-          <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * 0.15]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 0.7]} /></mesh>
-          <mesh material={ELECTRO.chrome}><torusGeometry args={[0.057, 0.008, 6, 24]} /></mesh>
-          <mesh position={[0, 0, Math.sign(z) * 0.008]} material={ELECTRO.arc}><torusGeometry args={[0.057, 0.003, 4, 24]} /></mesh>
-          {/* The ring's hanger reaches in from the hull side, through the open centre */}
-          <mesh position={[0, 0.05, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
-        </group>
-      ))}
-    </>
-  ),
+  // Mudguards (see guardKit); the long chassis's are shorter, so its double rear axle's pair clear each other
+  guard: guardKit(GUARD.span),
+  guardShort: guardKit(GUARD.shortSpan),
   // A hubless wheel: a tyre round an open rim, turning on the mudguard's fixed inner ring; the
   // tread shows it roll
   wheel: (
@@ -1629,7 +1642,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const hull = useRef<THREE.Group>(null!);
   const jack = useRef<THREE.Group>(null!);
   const screw = useRef<THREE.Mesh>(null!);
-  const state = useMemo(() => ({ spin: 0, puff: 0 }), []);
+  const state = useMemo(() => ({ spin: 0, puff: 0, fly: 0, flySpeed: 0 }), []);
   const g = vehicle.geom, d = vehicle.design, hw = g.hw, fx = g.foreX, designKey = JSON.stringify(d);
   const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
   // The fittings are set out from the front (see vehicleGeom): the boiler, and its stacks clear of
@@ -1710,8 +1723,15 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       gr.position.set(set ? mirror * set[n] : vehicle.axles[n], axleY(g, radii[n]), 0);
       gr.scale.set(k, k, 1);
     });
-    // The heavy engine's flywheel turns with the wheels.
-    if (fly.current) fly.current.rotation.z = vehicle.wheels[0].rotation() * 0.5;
+    // The heavy engine's flywheel spins up as the vehicle moves, to a top speed, and runs down
+    // slowly once it stops. It always turns clockwise as seen, forward or reverse, so its turn is
+    // set against the hull's mirroring.
+    if (fly.current) {
+      const target = Math.min(FLYWHEEL.top, Math.abs(vehicle.body.linvel().x) * FLYWHEEL.perSpeed);
+      state.flySpeed = target > state.flySpeed ? Math.min(target, state.flySpeed + FLYWHEEL.spinUp * dt) : Math.max(target, state.flySpeed - FLYWHEEL.runDown * dt);
+      state.fly -= state.flySpeed * dt;
+      fly.current.rotation.z = state.fly * hullSide;
+    }
     // The bay's pilot lamp: green with its drone aboard, amber while it's out, dim with none.
     if (bayLamp.current) {
       const crew = game.bayDrone(vehicle), blink = Math.sin(clock.elapsedTime * 3) > 0 ? 1 : 0.4;
@@ -1794,7 +1814,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
           </group>
           {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}
           {g.wheelXs.map((wx, n) => (
-            <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}><Instance part="guard" /></group>
+            <group key={n} ref={(el) => { guards.current[n] = el; }} position={[wx, g.wheelY, 0]}><Instance part={g.wheelXs.length > 2 ? 'guardShort' : 'guard'} /></group>
           ))}
           {/* Dump bucket at the back, filling with what the drill cuts */}
           <group ref={bucket}>
