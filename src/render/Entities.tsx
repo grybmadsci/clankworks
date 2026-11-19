@@ -1058,16 +1058,12 @@ function fillGeometry(step: number) {
 }
 
 /**
- * Digby's tricone bit, as the real thing: a threaded pin and shoulder, a forged body with three
- * legs, and on each leg's journal a cone pointing in and forward toward the bit's middle — turned
- * like a real one, convex with a rounded heel — studded with rows of tungsten-carbide buttons and
- * a gauge row round its heel. Jet nozzles sit between the legs. `journal` is the cones' angle in
- * from the bit's axis; `rpm` how fast the bit turns while drilling.
+ * A drill cone along y, heel (y = 0) to nose, turned to `profile` (radius, height), studded with
+ * tungsten-carbide buttons in `rows` (height, count, size), each row staggered from the last. All
+ * its buttons are one geometry: a draw call per cone rather than per button.
  */
-const TRICONE = (() => {
-  // The cone's profile, heel (y = 0) to nose: (radius, height).
-  const profile: [number, number][] = [[0.001, 0], [0.056, 0], [0.066, 0.012], [0.063, 0.03], [0.05, 0.052], [0.032, 0.07], [0.013, 0.082], [0.001, 0.086]];
-  const cone = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 20);
+function studdedCone(profile: [number, number][], rows: [number, number, number][]) {
+  const cone = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 24);
   cone.computeVertexNormals();
   const radiusAt = (h: number) => {
     for (let k = 1; k < profile.length; k++) {
@@ -1076,16 +1072,36 @@ const TRICONE = (() => {
     }
     return 0;
   };
-  // Rows of buttons (height, count, size), the gauge row round the heel first; rows staggered.
-  // All of a cone's buttons in one geometry: a draw call per cone rather than per button.
-  const inserts = mergeGeometries(([[0.012, 14, 0.0055], [0.03, 12, 0.0075], [0.05, 9, 0.0075], [0.068, 6, 0.0065]] as const).flatMap(([h, count, size], row) =>
+  const inserts = mergeGeometries(rows.flatMap(([h, count, size], row) =>
     Array.from({ length: count }, (_, k) => {
       const a = ((k + (row % 2) * 0.5) / count) * Math.PI * 2, r = radiusAt(h);
       return new THREE.SphereGeometry(size, 8, 6).translate(Math.cos(a) * r, h, Math.sin(a) * r);
     })))!;
+  return { cone, inserts };
+}
+
+/**
+ * Digby's tricone bit (the heavy drill's), as the real thing: a threaded pin and shoulder, a forged body with three
+ * legs, and on each leg's journal a cone pointing in and forward toward the bit's middle — turned
+ * like a real one, convex with a rounded heel — studded with rows of tungsten-carbide buttons and
+ * a gauge row round its heel. Jet nozzles sit between the legs. `journal` is the cones' angle in
+ * from the bit's axis; `rpm` how fast the bit turns while drilling.
+ */
+const TRICONE = (() => {
+  // The cone's profile, heel (y = 0) to nose: (radius, height), and its rows of buttons (height,
+  // count, size), the gauge row round the heel first.
+  const { cone, inserts } = studdedCone(
+    [[0.001, 0], [0.056, 0], [0.066, 0.012], [0.063, 0.03], [0.05, 0.052], [0.032, 0.07], [0.013, 0.082], [0.001, 0.086]],
+    [[0.012, 14, 0.0055], [0.03, 12, 0.0075], [0.05, 9, 0.0075], [0.068, 6, 0.0065]],
+  );
+  // The light drill's single head: one long cone the bit turns whole, studded the same way.
+  const head = studdedCone(
+    [[0.001, 0], [0.088, 0], [0.098, 0.016], [0.094, 0.05], [0.078, 0.11], [0.052, 0.17], [0.024, 0.22], [0.001, 0.236]],
+    [[0.016, 20, 0.0065], [0.045, 18, 0.008], [0.08, 16, 0.008], [0.115, 13, 0.0078], [0.15, 10, 0.0074], [0.185, 7, 0.007], [0.215, 4, 0.0062]],
+  );
   const std = (color: string, metalness: number, roughness: number) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
   return {
-    cone, inserts, journal: 0.6, rpm: 50,
+    cone, inserts, head, journal: 0.6, rpm: 50,
     mats: { body: std('#4f5358', 0.85, 0.42), cone: std('#686c71', 0.8, 0.38), carbide: std('#c4c8cc', 0.6, 0.25), dark: std('#26282b', 0.7, 0.5) },
   };
 })();
@@ -1334,6 +1350,35 @@ const FLYWHEEL = (() => {
 /** The top of the painted body, a thin deck over the frame that the fittings stand on. */
 const BODY_TOP = 0.04;
 
+/**
+ * A little radar dish on a mast, sweeping round about once every three seconds and nodding as it
+ * goes. Live (see batching.tsx): it turns in the kit's template, and every vehicle's follows it.
+ */
+function RadarDish({ position }: { position: [number, number, number] }) {
+  const turn = useRef<THREE.Group>(null!);
+  const tilt = useRef<THREE.Group>(null!);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    turn.current.rotation.y = t * 2.1;
+    tilt.current.rotation.z = 0.45 + Math.sin(t * 0.9) * 0.15;
+  });
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.006, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.016, 0.02, 0.012, 12]} /></mesh>
+      <group ref={turn} userData={{ live: true }}>
+        <mesh position={[0, 0.025, 0]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[0.005, 0.006, 0.03, 8]} /></mesh>
+        <group ref={tilt} position={[0, 0.04, 0]}>
+          {/* The dish, opening sideways, its feed horn on struts at the focus */}
+          <mesh rotation={[0, 0, -Math.PI / 2]} position={[-0.006, 0, 0]} material={VEHICLE_MATS.turned}><sphereGeometry args={[0.04, 16, 6, 0, Math.PI * 2, 0, 0.75]} /></mesh>
+          <mesh rotation={[0, 0, -Math.PI / 2]} position={[-0.006, 0, 0]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.0273, 0.002, 4, 20]} /></mesh>
+          <mesh position={[0.024, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[0.0015, 0.0015, 0.04, 4]} /></mesh>
+          <mesh position={[0.045, 0, 0]} material={VEHICLE_MATS.copper}><sphereGeometry args={[0.005, 8, 6]} /></mesh>
+        </group>
+      </group>
+    </group>
+  );
+}
+
 /** How high the flywheel's shaft is: over the frame, its rim clear of the mudguards. */
 const FLY_Y = 0.04;
 
@@ -1380,30 +1425,38 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
       <mesh position={[0, 0.0085, FLYWHEEL.face * 0.8 + 0.002]} material={VEHICLE_MATS.brass}><boxGeometry args={[0.004, 0.005, 0.006]} /></mesh>
     </>
   ),
-  // Drone bay: a riveted landing deck on four posts over the boiler, a glowing landing ring,
-  // hazard-striped edges and charging contacts (its pilot lamp is the vehicle's own)
-  bay: (
+  // The deck stand every design carries: a riveted deck on four posts over the boiler, its edges
+  // hazard-striped
+  bayStand: (
     <>
       <mesh material={VEHICLE_MATS.frame}><boxGeometry args={[0.3, 0.014, 0.28]} /></mesh>
       <mesh position={[0, -0.012, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.26, 0.012, 0.24]} /></mesh>
       {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
         <mesh key={`${sx}${sz}`} position={[sx * 0.125, (BODY_TOP - BAY_Y) / 2, sz * 0.125]} material={VEHICLE_MATS.copper}><cylinderGeometry args={[0.008, 0.008, BAY_Y - BODY_TOP, 6]} /></mesh>
       )))}
-      <GlowRing radius={0.085} tube={0.006} position={[0, 0.009, 0]} />
       {Array.from({ length: 6 }, (_, n) => (
         <mesh key={`s${n}`} position={[-0.125 + n * 0.05, 0.002, 0.145]} material={n % 2 ? DEPOT_MATS.black : DEPOT_MATS.stripe}><boxGeometry args={[0.05, 0.016, 0.01]} /></mesh>
       ))}
+    </>
+  ),
+  // A drone bay on the stand: the glowing landing ring and charging contacts (its pilot lamp is
+  // the vehicle's own)
+  bay: (
+    <>
+      <GlowRing radius={0.085} tube={0.006} position={[0, 0.009, 0]} />
       {[-0.05, 0.05].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.012, 0.014, 0.01, 8]} /></mesh>)}
     </>
   ),
   // The circuit panel behind the boiler, in the base's style (see BrainPanel): a dense board in a
-  // riveted brass frame, its core chip pulsing violet and lamps blinking, on an iron cabinet
+  // riveted brass frame, its core chip pulsing violet and lamps blinking, on an iron cabinet with a
+  // little radar dish sweeping round on top
   panel: (
     <>
       <mesh position={[0, 0.085, 0.01]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.12, 0.17, 0.16]} /></mesh>
       <mesh position={[0, 0.173, 0.01]} material={VEHICLE_MATS.brass}><boxGeometry args={[0.13, 0.006, 0.17]} /></mesh>
       {/* Set high on it, clear of a heavy-duty frame's bigger rear mudguard */}
       <group position={[0, 0.1, 0.094]} scale={0.55}><BrainPanel position={[0, 0, 0]} w={0.2} h={0.2} seed={9} density={3} /></group>
+      <RadarDish position={[0, 0.176, 0.01]} />
     </>
   ),
   // A mudguard over a wheel, edged in brass, each side carrying the fixed inner ring a hubless
@@ -1414,10 +1467,10 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
         <group key={z} position={[0, 0, z]}>
           <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.paint}><cylinderGeometry args={[0.168, 0.168, 0.08, 20, 1, true, Math.PI * 0.65, Math.PI * 0.7]} /></mesh>
           <mesh position={[0, 0, Math.sign(z) * 0.04]} rotation={[0, 0, Math.PI * 0.15]} material={VEHICLE_MATS.brass}><torusGeometry args={[0.168, 0.006, 5, 20, Math.PI * 0.7]} /></mesh>
-          <mesh material={ELECTRO.chrome}><torusGeometry args={[0.07, 0.009, 6, 24]} /></mesh>
-          <mesh position={[0, 0, Math.sign(z) * 0.009]} material={ELECTRO.arc}><torusGeometry args={[0.07, 0.003, 4, 24]} /></mesh>
+          <mesh material={ELECTRO.chrome}><torusGeometry args={[0.057, 0.008, 6, 24]} /></mesh>
+          <mesh position={[0, 0, Math.sign(z) * 0.008]} material={ELECTRO.arc}><torusGeometry args={[0.057, 0.003, 4, 24]} /></mesh>
           {/* The ring's hanger reaches in from the hull side, through the open centre */}
-          <mesh position={[0, 0.062, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
+          <mesh position={[0, 0.05, -Math.sign(z) * 0.03]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.018, 0.06]} /></mesh>
         </group>
       ))}
     </>
@@ -1428,11 +1481,11 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
     <>
       {[0.2, -0.2].map((z) => (
         <group key={z} position={[0, 0, z]}>
-          <mesh material={VEHICLE_MATS.tyre}><torusGeometry args={[0.114, 0.026, 8, 28]} /></mesh>
-          <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.093, 0.007, 5, 28]} /></mesh>
+          <mesh material={VEHICLE_MATS.tyre}><torusGeometry args={[0.105, 0.035, 10, 28]} /></mesh>
+          <mesh material={VEHICLE_MATS.brass}><torusGeometry args={[0.075, 0.007, 5, 28]} /></mesh>
           {Array.from({ length: 14 }, (_, k) => {
             const a = (k / 14) * Math.PI * 2;
-            return <mesh key={k} position={[Math.cos(a) * 0.131, Math.sin(a) * 0.131, 0]} rotation={[0, 0, a]} material={VEHICLE_MATS.tyre}><boxGeometry args={[0.016, 0.016, 0.05]} /></mesh>;
+            return <mesh key={k} position={[Math.cos(a) * 0.131, Math.sin(a) * 0.131, 0]} rotation={[0, 0, a]} material={VEHICLE_MATS.tyre}><boxGeometry args={[0.016, 0.016, 0.062]} /></mesh>;
           })}
         </group>
       ))}
@@ -1488,6 +1541,19 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
           </group>
         </group>
       ))}
+    </>
+  ),
+  // The light drill's bit: the same shank and shoulder, and on it a single long studded cone
+  head: (
+    <>
+      <mesh position={[-0.01, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.045, 0.05, 0.06, 16]} /></mesh>
+      {[-0.034, -0.022, -0.01, 0.002].map((x) => <mesh key={x} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={TRICONE.mats.body}><torusGeometry args={[0.048, 0.004, 4, 20]} /></mesh>)}
+      <mesh position={[0.03, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.dark}><cylinderGeometry args={[0.075, 0.075, 0.02, 20]} /></mesh>
+      <mesh position={[0.06, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={TRICONE.mats.body}><cylinderGeometry args={[0.09, 0.08, 0.04, 20]} /></mesh>
+      <group position={[0.08, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
+        <mesh geometry={TRICONE.head.cone} material={TRICONE.mats.cone} />
+        <mesh geometry={TRICONE.head.inserts} material={TRICONE.mats.carbide} />
+      </group>
     </>
   ),
   // A cone, pointing in and forward, studded with carbide buttons
@@ -1722,6 +1788,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             {!g.binOnDeck && [-1, 1].map((sz) => <Instance key={sz} part="finial" position={[-(hw - 0.16), BODY_TOP, sz * 0.125]} scale={0.05} />)}
             {/* The circuit panel, behind the boiler */}
             <Instance part="panel" position={[g.panelX, BODY_TOP, 0]} />
+            {/* The deck stand, a landing ring on it with a drone bay */}
+            <Instance part="bayStand" position={[g.bayX, g.bayY, 0]} />
             {d.droneBay && <Instance part="bay" position={[g.bayX, g.bayY, 0]} />}
           </group>
           {/* Mudguards over the wheels; they follow their axles (the long chassis's middle one moves) */}
@@ -1737,7 +1805,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             </group>
           </group>
           {/* The drill: a boom out to the pivot, with the lamp on its side; at the pivot the arm tilts
-              the bit (see armAngle), and the bit turns, each cone rolling on its journal */}
+              the bit (see armAngle), and the bit turns: the light drill's single cone whole, the
+              heavy one's tricone with each cone rolling on its journal */}
           <group ref={drill}>
             <Instance part="boom" />
             <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
@@ -1746,8 +1815,9 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
               <Instance part="arm" />
               {d.drill === 'heavy' && <Instance part="armCoil" />}
               <group ref={bit} position={[0.08, 0, 0]}>
-                <Instance part="bit" />
-                {[0, 1, 2].map((n) => (
+                {d.drill === 'light' && <Instance part="head" />}
+                {d.drill === 'heavy' && <Instance part="bit" />}
+                {d.drill === 'heavy' && [0, 1, 2].map((n) => (
                   <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
                     <group position={[0.245, 0.092, 0]} rotation={[0, 0, -(Math.PI / 2 + TRICONE.journal)]}>
                       <group ref={(g) => { if (g) cones.current[n] = g; }}><Instance part="cone" /></group>

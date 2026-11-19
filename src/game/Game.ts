@@ -49,12 +49,13 @@ const KEEPS_MATERIAL = new Set<number>([Mat.Copper, Mat.Junk, Mat.Iron, Mat.Tita
 /**
  * The bore the drill cuts: a band whose floor runs from just under the front wheel along the
  * drill's aim for `reach`, built from circles of `r` stacked up from that floor line. The band is
- * `height` tall aimed level or down, rising to `upHeight` aimed fully up: enough headroom over a
- * level floor for an outpost. Round the drill bit itself it also cuts clearance, so the bit never
+ * the drill's `bore` tall aimed level or down (vehicleStats): the heavy drill's has headroom over a
+ * level floor for an outpost, the light one's (three cells) just clears the vehicle and a docked
+ * drone. Aimed fully up it is `up` taller. Round the drill bit itself it also cuts clearance, so the bit never
  * sits in rock whatever the floor line does: `bit` is the cone's radius at its base (it tapers to
  * a point at the tip) and `margin` the clearance beyond it.
  */
-const BORE = { reach: 0.65, height: 1.2, upHeight: 1.75, r: 0.2, bit: 0.16, margin: 0.08 };
+const BORE = { reach: 0.65, up: 0.55, r: 0.2, bit: 0.16, margin: 0.08 };
 /** How far the drill aims above or below level (radians), and how far the arm swings on the hull. */
 const DRILL_AIM = 0.45, ARM_SWING = 1.0;
 /** How far past its safe span (as a fraction) a ceiling a vehicle digs gets braced (see braceBore). */
@@ -1859,7 +1860,7 @@ export class Game {
     // Only cells wholly above the floor line: ones it passes through are shaved below instead. Cut
     // whole, a cell whose centre is just over the line leaves a step the wheels can catch on.
     const above = (k: number) => cellCenter((k / W) | 0) > at(cellCenter(k % W)) + CELL / 2 && room();
-    const height = BORE.height + (BORE.upHeight - BORE.height) * Math.max(0, v.drillAngle / DRILL_AIM);
+    const height = v.stats.bore + BORE.up * Math.max(0, v.drillAngle / DRILL_AIM);
     // From just behind the front wheel, but never back past where the line starts: behind that
     // (when it starts at a face ahead) it runs on into the floor the vehicle is standing on.
     const from = Math.max(0, s0 - 0.1);

@@ -200,8 +200,8 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
           return (
             <g key={wx}>
               <circle cx={wx} cy={-wy} r={radii[n]} />
-              <circle cx={wx} cy={-wy} r={0.093 * k} />
-              <circle className="thin dashed" cx={wx} cy={-wy} r={0.07 * k} />
+              <circle cx={wx} cy={-wy} r={0.075 * k} />
+              <circle className="thin dashed" cx={wx} cy={-wy} r={0.057 * k} />
               <path className="thin" d={`M${wx - gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)} A${gr} ${gr} 0 0 1 ${wx + gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)}`} />
               <line className="center" x1={wx} y1={-wy - gr} x2={wx} y2={-wy + gr} />
             </g>
@@ -251,8 +251,22 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         <circle cx={g.pivotX} cy={-g.pivotY} r={0.04} />
         <rect x={g.pivotX + 0.04 * bit} y={-g.pivotY - 0.07 * bit} width={0.04 * bit} height={0.14 * bit} />
         {d.drill === 'heavy' && <rect className="thin" x={g.pivotX + 0.005} y={-g.pivotY - 0.062 * bit} width={0.03} height={0.124 * bit} />}
-        <polyline points={pts([[g.pivotX + 0.08 * bit, g.pivotY + 0.1 * bit], [g.pivotX + 0.2 * bit, g.pivotY + 0.105 * bit], [tip, g.pivotY], [g.pivotX + 0.2 * bit, g.pivotY - 0.105 * bit], [g.pivotX + 0.08 * bit, g.pivotY - 0.1 * bit]])} />
-        {[0.13, 0.19, 0.25].map((x) => <line key={x} className="thin" x1={g.pivotX + x * bit} y1={-g.pivotY - 0.09 * bit} x2={g.pivotX + (x + 0.04) * bit} y2={-g.pivotY + 0.09 * bit} />)}
+        {d.drill === 'heavy' ? (
+          <>
+            {/* The tricone: its body and legs, the cones within */}
+            <polyline points={pts([[g.pivotX + 0.08 * bit, g.pivotY + 0.1 * bit], [g.pivotX + 0.2 * bit, g.pivotY + 0.105 * bit], [tip, g.pivotY], [g.pivotX + 0.2 * bit, g.pivotY - 0.105 * bit], [g.pivotX + 0.08 * bit, g.pivotY - 0.1 * bit]])} />
+            {[0.13, 0.19, 0.25].map((x) => <line key={x} className="thin" x1={g.pivotX + x * bit} y1={-g.pivotY - 0.09 * bit} x2={g.pivotX + (x + 0.04) * bit} y2={-g.pivotY + 0.09 * bit} />)}
+          </>
+        ) : (
+          <>
+            {/* The single studded cone, and its rows of buttons */}
+            <polyline points={pts([[g.pivotX + 0.16, g.pivotY + 0.088], [g.pivotX + 0.176, g.pivotY + 0.098], [g.pivotX + 0.25, g.pivotY + 0.078], [g.pivotX + 0.38, g.pivotY + 0.024], [g.pivotX + 0.396, g.pivotY], [g.pivotX + 0.38, g.pivotY - 0.024], [g.pivotX + 0.25, g.pivotY - 0.078], [g.pivotX + 0.176, g.pivotY - 0.098], [g.pivotX + 0.16, g.pivotY - 0.088]])} />
+            {[0.205, 0.24, 0.275, 0.31, 0.345].map((x) => {
+              const r = 0.098 - (x - 0.176) * 0.39;
+              return <line key={x} className="thin dashed" x1={g.pivotX + x} y1={-g.pivotY - r} x2={g.pivotX + x} y2={-g.pivotY + r} />;
+            })}
+          </>
+        )}
         <line className="center" x1={g.pivotX - 0.05} y1={-g.pivotY} x2={tip + 0.06} y2={-g.pivotY} />
       </g>
       {/* C: the bin, its near side cut away (hatched where the load would show) */}
@@ -261,11 +275,15 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         <polygon className="fill" points={pts([tub[0], tub[1], [tub[1][0], tub[1][1] + 0.12 * grow], [tub[0][0] + (tub[3][0] - tub[0][0]) * 0.6, tub[1][1] + 0.12 * grow]])} />
         <circle className="thin" cx={bx - 0.1 * grow} cy={-(by - 0.005)} r={0.014} />
       </g>
-      {/* F: the drone bay, with a phantom drone over it */}
+      {/* The deck stand every design carries over the boiler */}
+      <g className="part">
+        <rect x={g.bayX - 0.15} y={-g.bayY - 0.007} width={0.3} height={0.014} />
+        {[-0.125, 0.125].map((x) => <line key={x} x1={g.bayX + x} y1={-0.04} x2={g.bayX + x} y2={-g.bayY + 0.007} />)}
+      </g>
+      {/* F: the drone bay: a landing ring on the stand, with a phantom drone over it */}
       {d.droneBay && (
         <g key="bay" className={cls('droneBay')}>
-          <rect x={g.bayX - 0.15} y={-g.bayY - 0.007} width={0.3} height={0.014} />
-          {[-0.125, 0.125].map((x) => <line key={x} x1={g.bayX + x} y1={-0.04} x2={g.bayX + x} y2={-g.bayY + 0.007} />)}
+          <line x1={g.bayX - 0.09} y1={-g.bayY - 0.012} x2={g.bayX + 0.09} y2={-g.bayY - 0.012} />
           <g className="phantom">
             <ellipse cx={g.bayX} cy={-g.bayY - 0.1} rx={0.09} ry={0.05} />
             {[-1, 1].map((s) => <line key={s} x1={g.bayX + s * 0.04} y1={-g.bayY - 0.13} x2={g.bayX + s * 0.13} y2={-g.bayY - 0.16} />)}

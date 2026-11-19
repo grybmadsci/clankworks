@@ -142,6 +142,8 @@ export interface VehiclePart {
   /** Drills: speed against the light drill, and how hardness slows it (cut time goes as hardness^hardExp). */
   rate?: number;
   hardExp?: number;
+  /** Drills: how tall a bore it cuts aimed level or down (see BORE in Game.ts). */
+  bore?: number;
   /** Bins: what it holds against the small bin. */
   holds?: number;
 }
@@ -161,8 +163,8 @@ export const VEHICLE_PARTS = {
     large: { name: 'Large bin', blurb: 'A deep hopper holding 75% more. Full, it is a lot of rock to haul uphill.', cost: { plates: 3 }, mass: 0.6, deck: 2, holds: 1.75 },
   },
   drill: {
-    light: { name: 'Light drill', blurb: 'A tricone bit on a single boom.', cost: { plates: 2 }, mass: 0.4, rate: 1, hardExp: 1 },
-    heavy: { name: 'Heavy drill', blurb: 'A bigger tricone with twin field coils: cuts 75% faster, and hard rock slows it less.', cost: { plates: 2, ironBars: 3 }, mass: 0.8, rate: 1.75, hardExp: 0.75 },
+    light: { name: 'Light drill', blurb: 'A single studded cone on a boom. Its bore is just tall enough for the vehicle.', cost: { plates: 2 }, mass: 0.4, rate: 1, hardExp: 1, bore: 0.9 },
+    heavy: { name: 'Heavy drill', blurb: 'A bigger tricone with twin field coils: cuts 75% faster, hard rock slows it less, and its bore is tall enough for an outpost.', cost: { plates: 2, ironBars: 3 }, mass: 0.8, rate: 1.75, hardExp: 0.75, bore: 1.2 },
   },
   engine: {
     light: { name: 'Light engine', blurb: 'A single boiler. Enough torque to climb a cut ramp with a modest load.', cost: { plates: 2 }, mass: 0.5, torque: 1 },
@@ -299,6 +301,8 @@ export interface VehicleStats {
   holds: number;
   drillRate: number;
   hardExp: number;
+  /** How tall a bore the drill cuts, aimed level or down. */
+  bore: number;
   /** Steepest climb (degrees) empty and with a full bin: the engine's pull, or where the wheels lose grip. */
   climb: { empty: number; full: number };
   wheels: number;
@@ -325,7 +329,7 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
   if (d.length === 'short' && d.bin === 'large') errors.push('Too short: the large bin needs the long wheelbase, which carries it over its rear axles.');
   if (deck.used > deck.max) errors.push(`No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`);
   return {
-    cost, mass, payload, deck, torque, holds, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!,
+    cost, mass, payload, deck, torque, holds, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!, bore: parts.drill.bore!,
     climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell) }, wheels: g.wheelXs.length, errors,
   };
 }

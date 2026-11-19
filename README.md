@@ -160,7 +160,8 @@ don't count when placing it or choosing its ramps.
 
 **Vehicles.** The **vehicle depot** (6 scrap + 4 plates, deployed from the base's right side; see
 above) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a
-tricone drill turning at about 50 rpm on a boom) at a time. Clicking the depot (or `V`) opens its
+studded drill bit turning at about 50 rpm on a boom, a circuit panel with a little radar dish
+sweeping on top, and a deck stand over the boiler) at a time. Clicking the depot (or `V`) opens its
 **design panel**: a blueprint of the vehicle on a drafting sheet, redrawn as you pick its parts
 from the list beside it (hovering a part lights it up on the drawing), with its figures along the
 bottom, a title block where you can name it, and the Build lever. The parts (`VEHICLE_PARTS` in
@@ -171,9 +172,9 @@ bottom, a title block where you can name it, and the Build lever. The parts (`VE
 | Chassis | Short (two axles, 3 plates, 2 deck slots, the bin hung off its back) or long (three axles, a double one at the rear with the bin riding on the frame over it, 5 plates, 3 deck slots; it pulls about 15% less up a climb). Both are the same from the drill back along the boiler: the boiler and stacks are set out from the front |
 | Frame | Light duty (rated for 2 t of fittings, a welded copper truss) or heavy duty (+2 iron bars, rated for 3.5 t, solid with a riveted I-beam under it, on bigger rear tyres) |
 | Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, long chassis only, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
-| Drill | Light (2 plates) or heavy (+3 iron bars: cuts 75% faster, and hardness slows it less) |
+| Drill | Light (2 plates: a single studded cone, its bore three cells tall, just clearing the vehicle and a docked drone) or heavy (+3 iron bars: a tricone that cuts 75% faster, hardness slows it less, and its bore is tall enough for an outpost) |
 | Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, a fatter, longer boiler with twin stacks and a flywheel) |
-| Drone bay | None, or a landing deck on the roof for one drone (3 plates, 1 deck slot) |
+| Drone bay | None, or a landing ring and charging contacts on the deck stand for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
 vehicle for 8 plates. A design whose fittings outweigh its frame's rating, whose bin and bay
@@ -202,8 +203,9 @@ to fetch the bucket, and right-click gets out; the camera follows it. Driving th
 reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turning in the air, and
 anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
 up with it). The physics holds the hull and wheels still meanwhile. The drill cuts
-a bore about 1.2m tall into any rock except bedrock (slowly for the hard stuff), into a 40-cell
-bucket (more with research); aimed fully up the bore is 1.75m tall, enough to clear headroom for an outpost, and it
+a bore into any rock except bedrock (slowly for the hard stuff), into a 40-cell bucket (more with
+research): about 0.9m tall with the light drill, just clearing the vehicle, and 1.2m with the heavy
+one, enough headroom for an outpost; aimed fully up it is 0.55m taller, and it
 always clears the bit itself so the drill never sits in rock. The driving panel lists what's in
 the bucket and what it will unload as, and the bucket itself is drawn with its near side cut away
 so you can watch it fill. The bore's floor follows the aim along a line laid down when drilling starts (from the
