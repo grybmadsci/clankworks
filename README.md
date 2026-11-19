@@ -108,8 +108,9 @@ needs no steeper slope than about 30° (at least 75cm out where there's room, at
 cutting into rock or a building on the way; failing that, at the least steep point under 48°.
 Where there's no such ground (a sheer drop or wall, no headroom), the end is fenced off. Ramps
 and fences are real colliders, so vehicles drive up onto the platform and can't fall off it. It
-needs a ramp on at least one end. The ramps reach only as deep as the vehicles' lane, so one can
-run in front of a building.
+needs a ramp on at least one end. Each ramp is a pair of flat ribbed tracks, one under each line
+of wheels, carried on open trusses; they reach only as deep as the vehicles' lane, so one can run
+in front of a building.
 
 **Lights and loading.** three.js writes each point light's code into every lit material's
 shader, so the number of lights sets how big, and how slow to compile, every shader is, and

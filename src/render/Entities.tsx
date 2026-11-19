@@ -855,16 +855,58 @@ const DEPOT_MATS = {
  */
 const DEPOT_FRONT = -0.08, DEPOT_BACK = Z_STRUT + 0.26, DEPOT_DEPTH = DEPOT_FRONT - DEPOT_BACK, DEPOT_MID = (DEPOT_FRONT + DEPOT_BACK) / 2;
 /**
- * How far back the ramps reach: only as deep as the lane a vehicle drives along needs, so a ramp
- * can run in front of a building (the base's own depot ramps down in front of the boiler).
+ * The depot's ramps are a pair of flat tracks, one under each line of wheels (Z_LANE ± 0.2), so
+ * they reach only as deep as the lane needs and a ramp can run in front of a building (the base's
+ * own depot ramps down in front of the boiler). Each track is a ribbed plate carried on two Warren
+ * trusses whose webs face the camera, tied across below. Geometry for the right-hand ramp from the platform's edge (x = 0, deck height `top`) out to
+ * (`run`, `y`), down to a bottom chord at `low`; merged per material, as a ramp is many little bars.
  */
-const RAMP_BACK = -0.9;
-/** A quad in side view (x, y pairs), extruded from `back` to the platform's front. */
-function depotSlab(pts: number[], back = DEPOT_BACK) {
-  const shape = new THREE.Shape(Array.from({ length: pts.length / 2 }, (_, n) => new THREE.Vector2(pts[n * 2], pts[n * 2 + 1])));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: DEPOT_FRONT - back, bevelEnabled: false });
-  g.translate(0, 0, back);
-  return g;
+const RAMP = { tracks: [Z_LANE + 0.2, Z_LANE - 0.2], width: 0.17, plate: 0.018, bar: 0.016, panel: 0.13 };
+function rampTruss(run: number, top: number, y: number, low: number) {
+  const plate: THREE.BufferGeometry[] = [], web: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
+  const slope = (y - top) / run, deckAt = (x: number) => top + slope * x, ang = Math.atan(slope);
+  // A bar from (x0, y0) to (x1, y1) at depth z, `t` thick, or a box `d` deep when given.
+  const bar = (out: THREE.BufferGeometry[], x0: number, y0: number, x1: number, y1: number, z: number, t: number, d = t) => {
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    if (l < 0.01) return;
+    const g = new THREE.BoxGeometry(l, t, d);
+    g.rotateZ(Math.atan2(y1 - y0, x1 - x0));
+    g.translate((x0 + x1) / 2, (y0 + y1) / 2, z);
+    out.push(g);
+  };
+  const { width, plate: pt, bar: b, panel } = RAMP, n = Math.max(2, Math.round(run / panel)), pw = run / n;
+  // Lift the plate's centre off the slope by half its thickness, so its top is the slope the collider follows.
+  const lift = (pt / 2) / Math.cos(ang);
+  for (const z of RAMP.tracks) {
+    bar(plate, 0, top - lift, run, y - lift, z, pt, width);
+    // Tread ribs across the plate, and brass edges along it.
+    for (let x = 0.05; x < run - 0.03; x += 0.07) bar(plate, x - 0.008 * Math.cos(ang), deckAt(x - 0.008 * Math.cos(ang)) + 0.004, x + 0.008 * Math.cos(ang), deckAt(x + 0.008 * Math.cos(ang)) + 0.004, z, 0.006, width - 0.02);
+    for (const sz of [-1, 1]) bar(trim, 0, top - pt / 2, run, y - pt / 2, z + sz * (width / 2 + 0.003), pt + 0.004, 0.006);
+    for (const sz of [-1, 1]) {
+      const tz = z + sz * (width / 2 - b);
+      const under = (x: number) => deckAt(x) - pt - b / 2;
+      // Top chord under the plate's edge, bottom chord along the ground, verticals at the nodes
+      // and diagonals alternating across each panel where the truss is deep enough to hold them.
+      bar(web, 0, under(0), run, under(run), tz, b);
+      bar(web, 0, low, run, low, tz, b);
+      for (let k = 0; k <= n; k++) {
+        const x = Math.min(run - b / 2, Math.max(b / 2, k * pw));
+        if (under(x) - low > b * 2) bar(web, x, low, x, under(x), tz, b * 0.8);
+      }
+      for (let k = 0; k < n; k++) {
+        const x0 = k * pw, x1 = x0 + pw, [xa, xb] = k % 2 ? [x0, x1] : [x1, x0];
+        if (Math.min(under(x0), under(x1)) - low > b * 2) bar(web, xa, low, xb, under(xb), tz, b * 0.7);
+      }
+    }
+    // Cross ties between a track's two trusses at alternate nodes, along the bottom.
+    for (let k = 0; k <= n; k += 2) {
+      const tie = new THREE.BoxGeometry(b, b, width - 2 * b);
+      tie.translate(Math.min(run - b / 2, Math.max(b / 2, k * pw)), low, z);
+      web.push(tie);
+    }
+  }
+  const merge = (gs: THREE.BufferGeometry[]) => { const g = mergeGeometries(gs); gs.forEach((x) => x.dispose()); return g; };
+  return { plate: merge(plate), web: merge(web), trim: merge(trim) };
 }
 
 /** A depot's ground, relative to its platform's base: the foundation's foot and each end's ramp (null: a fence). */
@@ -874,12 +916,10 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
   const m = (own: THREE.Material) => material ?? own;
   const w = DEPOT.width, h = DEPOT.height, back = DEPOT_BACK + 0.03, top = DEPOT.deck;
   const { foot, sides } = ground;
-  // A ramp wedge per open side from the platform's edge (x = 0, mirrored for the left) to the
-  // ground, sunk a little into it.
-  const slabs = useMemo(() => ({
-    ramps: sides.map((r) => r && depotSlab([0, top, r.run, r.y, r.run, Math.min(r.y, foot) - 0.1, 0, Math.min(r.y, foot) - 0.1], RAMP_BACK)),
-  }), [top, foot, JSON.stringify(sides)]);
-  useEffect(() => () => { slabs.ramps.forEach((r) => r?.dispose()); }, [slabs]);
+  // A pair of trussed tracks per open side from the platform's edge (x = 0, mirrored for the
+  // left) to the ground, the bottom chords sunk a little into it.
+  const ramps = useMemo(() => sides.map((r) => r && rampTruss(r.run, top, r.y, Math.min(r.y, foot) - 0.01)), [top, foot, JSON.stringify(sides)]);
+  useEffect(() => () => { ramps.forEach((r) => { r?.plate.dispose(); r?.web.dispose(); r?.trim.dispose(); }); }, [ramps]);
   return (
     <>
       {/* The raised floor the vehicle parks on: a deck hung off the wall on gussets like the other
@@ -891,15 +931,14 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
         <mesh key={`l${sx}:${z}`} position={[sx * (w / 2 - 0.06), (top - 0.04 + foot - 0.1) / 2, z]} material={m(DEPOT_MATS.iron)}><boxGeometry args={[0.05, top - 0.04 - foot + 0.1, 0.05]} /></mesh>
       )))}
       {[-1, 1].map((sx, n) => {
-        const r = sides[n], ramp = slabs.ramps[n];
+        const ramp = ramps[n];
         return (
           <group key={sx} position={[sx * (w / 2), 0, 0]} scale={[sx, 1, 1]}>
-            {ramp && r ? (
+            {ramp ? (
               <>
-                <mesh geometry={ramp} material={m(DEPOT_MATS.frame)} />
-                <mesh position={[r.run / 2, (top + r.y) / 2 + 0.004, DEPOT_FRONT + 0.004]} rotation={[0, 0, Math.atan2(r.y - top, r.run)]} material={m(DEPOT_MATS.brass)}>
-                  <boxGeometry args={[Math.hypot(r.run, r.y - top), 0.008, 0.008]} />
-                </mesh>
+                <mesh geometry={ramp.plate} material={m(DEPOT_MATS.iron)} />
+                <mesh geometry={ramp.web} material={m(DEPOT_MATS.frame)} />
+                <mesh geometry={ramp.trim} material={m(DEPOT_MATS.brass)} />
               </>
             ) : <DepotFence material={material} />}
           </group>
