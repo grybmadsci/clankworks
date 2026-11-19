@@ -143,7 +143,7 @@ try {
   await sim(() => { const g = window.__game, d = g.depots[0]; g.tool = 'select'; g.useTool(d.x + 0.5, d.y + 0.6, false); });
   await page.waitForSelector('.designer', { timeout: 5000 });
   for (const part of ['Long wheelbase', 'Heavy duty', 'Large bin', 'Heavy drill', 'Drone bay']) await page.locator('.parts button', { hasText: part }).first().click();
-  const drawn = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, note: document.querySelector('.designer-act p')?.textContent, axles: document.querySelectorAll('.blueprint circle[r="0.14"]').length, rear: document.querySelectorAll('.blueprint circle[r="0.16"]').length }));
+  const drawn = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, note: document.querySelector('.designer-act p')?.textContent, axles: document.querySelectorAll('.blueprint circle[r="0.14"]').length, rear: document.querySelectorAll('.blueprint circle[r="0.17"]').length }));
   await page.screenshot({ path: 'smoke-designer-built.png' });
   await page.locator('.title-block input').fill('Big Bertha');
   // The smelter is still at work, so measure what Build takes right around the click.
@@ -256,7 +256,7 @@ try {
     && Math.abs(a2.wheel - a2.mid) < 0.02 && Math.abs(a1.rot - a0.rot) < 0.05 && Math.abs(a2.rot - a0.rot) < 0.05,
     `turning round, the long chassis's middle axle crosses over so the double axle stays at the rear (${a0.mid} → ${a1.mid} → ${a2.mid}, its wheel at ${a2.wheel})`);
   // It's heavy duty: bigger tyres on the rear pair, the end ones swapping sizes as it turns.
-  check(a0.rs.join() === (a0.facing === 1 ? '0.16,0.16,0.14' : '0.14,0.16,0.16') && a2.rs.join() === [...a0.rs].reverse().join(),
+  check(a0.rs.join() === (a0.facing === 1 ? '0.17,0.17,0.14' : '0.14,0.17,0.17') && a2.rs.join() === [...a0.rs].reverse().join(),
     `a heavy-duty frame's rear tyres are bigger, and swap ends as it turns round (${a0.rs} → ${a2.rs})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 

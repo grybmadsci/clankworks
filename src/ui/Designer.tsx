@@ -154,7 +154,7 @@ function Truss({ hw }: { hw: number }) {
  * its part, so a changed part is redrawn (its lines ink in again).
  */
 function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null }) {
-  const g = vehicleGeom(d), hw = g.hw, fx = g.foreX, radii = wheelRadii(g, 1);
+  const g = vehicleGeom(d), hw = g.hw, radii = wheelRadii(g, 1);
   const heavyEngine = d.engine === 'heavy';
   const grow = d.bin === 'large' ? 1.3 : 1;
   // The bin hangs off the back of the short chassis, and rides on the long one's frame.
@@ -165,7 +165,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
   const tip = g.pivotX + g.drillLen * bit * 0.86;
   const stacks = g.stacks;
   const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
-  const bw = 0.15 * (heavyEngine ? 1.1 : 1), br = 0.07 * (heavyEngine ? 1.2 : 1);
+  const bw = heavyEngine ? 0.216 : 0.175, br = 0.07 * (heavyEngine ? 1.2 : 1);
   const cls = (slot: Slot | Slot[]) => ((Array.isArray(slot) ? slot : [slot]).includes(hover!) ? 'part hot' : 'part');
   const pts = (p: number[][]) => p.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(' ');
   // Callout balloons: a letter in a circle, with a leader line to the part.
@@ -208,7 +208,6 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
           );
         })}
         <polyline points={pts([[bodyBack, 0], [bodyBack, 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
-        <path className="thin" d={`M${0.155 + fx} -0.13 A0.065 0.065 0 0 1 ${0.285 + fx} -0.13`} />
       </g>
       {/* B: the frame: the light-duty truss, or the heavy-duty beam with its I-beam under it */}
       <g key={`f${d.length}${d.frame}`} className={cls('frame')}>
@@ -223,9 +222,8 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       </g>
       {/* E: boiler, stacks and the heavy engine's flywheel */}
       <g key={`e${d.engine}${d.droneBay}`} className={cls('engine')}>
-        <rect x={-0.04 + fx - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
-        {[-0.15, 0.15].map((x) => <line key={x} className="thin" x1={-0.04 + fx + x * (bw / 0.15)} y1={-0.19 - br} x2={-0.04 + fx + x * (bw / 0.15)} y2={-0.19 + br} />)}
-        <path d={`M${0.02 + fx - 0.035} ${-0.19 - br} A0.035 0.035 0 0 1 ${0.02 + fx + 0.035} ${-0.19 - br}`} />
+        <rect x={g.boilerX - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
+        {[-1, 1].map((s) => <line key={s} className="thin" x1={g.boilerX + s * (bw - 0.012)} y1={-0.19 - br} x2={g.boilerX + s * (bw - 0.012)} y2={-0.19 + br} />)}
         {/* The quantum core's window in the boiler's side, and its flange */}
         <circle className="thin" cx={g.coreX} cy={-0.19} r={0.03 * (br / 0.07)} />
         <circle className="thin dashed" cx={g.coreX} cy={-0.19} r={0.041 * (br / 0.07)} />
@@ -233,12 +231,12 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         {heavyEngine && (
           <g>
             {/* The flywheel on the frame: rim, six spokes and hub */}
-            <circle cx={g.flywheelX} cy={0.03} r={0.055} />
-            <circle className="thin" cx={g.flywheelX} cy={0.03} r={0.044} />
-            <circle className="thin" cx={g.flywheelX} cy={0.03} r={0.013} />
+            <circle cx={g.flywheelX} cy={-0.04} r={0.075} />
+            <circle className="thin" cx={g.flywheelX} cy={-0.04} r={0.06} />
+            <circle className="thin" cx={g.flywheelX} cy={-0.04} r={0.016} />
             {Array.from({ length: 6 }, (_, n) => {
               const a = (n / 6) * Math.PI * 2;
-              return <line key={n} className="thin" x1={g.flywheelX + 0.013 * Math.cos(a)} y1={0.03 - 0.013 * Math.sin(a)} x2={g.flywheelX + 0.044 * Math.cos(a)} y2={0.03 - 0.044 * Math.sin(a)} />;
+              return <line key={n} className="thin" x1={g.flywheelX + 0.016 * Math.cos(a)} y1={-0.04 - 0.016 * Math.sin(a)} x2={g.flywheelX + 0.06 * Math.cos(a)} y2={-0.04 - 0.06 * Math.sin(a)} />;
             })}
           </g>
         )}
