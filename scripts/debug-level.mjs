@@ -34,22 +34,27 @@ try {
   await page.waitForURL(/level=debug/);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
   await waitSim(() => !!window.__game?.debug, null, { timeout: 60000 });
+  // World units per cell (see MODEL_SCALE in config.ts), for the checks run here as well as in the sim.
+  globalThis.__CELL = await sim(() => __CELL);
   const start = await sim(() => {
-    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
     // Open cells straight up from the floor, across the cavern.
     const heights = [];
-    for (let i = i0 - 23; i <= i0 + 22; i++) { let n = 0; while (n < 20 && t.density[(j0 + n) * 512 + i] <= 0.5) n++; heights.push(n); }
+    // Cell counts round the base are sized to the models (see MODEL_SCALE in config.ts).
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    for (let i = i0 - S(23); i <= i0 + S(22); i++) { let n = 0; while (n < 20 && t.density[(j0 + n) * 512 + i] <= 0.5) n++; heights.push(n); }
     // Width of the open floor, and of the room half-way up its rounded ends.
     const width = (j) => { let a = i0, b = i0; while (t.density[j * 512 + a - 1] <= 0.5) a--; while (t.density[j * 512 + b + 1] <= 0.5) b++; return b - a + 1; };
-    return { floorW: width(j0), topW: width(j0 + 11), phase: g.intro.phase, res: { ...g.resources }, smelters: g.smelters.length, depots: g.depots.length, struts: g.struts.length, minH: Math.min(...heights) };
+    return { floorW: width(j0), topW: width(j0 + S(11)), phase: g.intro.phase, res: { ...g.resources }, smelters: g.smelters.length, depots: g.depots.length, struts: g.struts.length, minH: Math.min(...heights) };
   });
   console.log('start', JSON.stringify(start));
   check(start.phase === 'done' && Object.values(start.res).every((n) => n >= 98), `the debug level starts deployed with 100 of every resource (the furnace may already be at work: ${JSON.stringify(start.res)})`);
   check(start.smelters === 1 && start.depots === 1, 'the furnace and vehicle depot are deployed from the base');
-  check(start.floorW >= 64 && start.floorW <= 74 && start.minH >= 12, `the start cavern is about 17m wide (${start.floorW * 0.25}m) and 3m tall across its middle 12m`);
-  check(start.topW < start.floorW - 8, `its ends round over into the roof (${start.topW * 0.25}m wide at the top)`);
+  const S = (n) => Math.round((n * 0.25) / __CELL);
+  check(start.floorW >= S(64) && start.floorW <= S(74) && start.minH >= S(12), `the start cavern is about 17m wide (${(start.floorW * __CELL).toFixed(1)}m in world units, ${start.floorW} cells) and 3m tall across its middle 12m`);
+  check(start.topW < start.floorW - S(8), `its ends round over into the roof (${(start.topW * __CELL).toFixed(1)}m wide at the top)`);
   await fastForward(8);
-  const settled = await sim(() => ({ detail: JSON.stringify({ u: window.__game.unstable, s: window.__game.struts.map((s) => [s.i - Math.floor(window.__game.layout.depot.x / 0.25), s.j0, s.j1, s.broken, s.atRisk]) }), unstable: window.__game.unstable.length, broken: window.__game.struts.filter((s) => s.broken || s.atRisk).length, struts: window.__game.struts.length }));
+  const settled = await sim(() => ({ detail: JSON.stringify({ u: window.__game.unstable, s: window.__game.struts.map((s) => [s.i - Math.floor(window.__game.layout.depot.x / __CELL), s.j0, s.j1, s.broken, s.atRisk]) }), unstable: window.__game.unstable.length, broken: window.__game.struts.filter((s) => s.broken || s.atRisk).length, struts: window.__game.struts.length }));
   console.log('settled', settled.detail);
   check(settled.unstable === 0 && settled.broken === 0 && settled.struts >= 5, `its struts brace the roof: nothing unstable (${settled.struts} struts)`);
   await page.screenshot({ path: 'smoke-debug-level.png' });
@@ -105,15 +110,16 @@ try {
   // Vehicle research: bigger buckets, and the strut-laying arm bracing a tunnel dug into soft dirt
   // (which only spans about 2m) at the cavern's right end.
   const research = await sim(() => {
-    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
     const sizes = [g.bucketSize];
     // The strut-laying arm also needs Pressed struts, from the engineering branch.
     for (const id of ['girder1', 'pressed']) g.research(id);
     for (const id of ['bucket1', 'bucket2', 'autostrut']) { g.research(id); sizes.push(g.bucketSize); }
-    for (let j = j0 - 1; j <= j0 + 20; j++) for (let i = i0 + 33; i <= i0 + 65; i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
-    t.markDirty(i0 + 32, j0 - 2, i0 + 66, j0 + 21);
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    for (let j = j0 - 1; j <= j0 + S(20); j++) for (let i = i0 + S(33); i <= i0 + S(65); i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
+    t.markDirty(i0 + S(33) - 1, j0 - 2, i0 + S(65) + 1, j0 + S(20) + 1);
     g.resources.scrap = 100;
-    return { sizes, struts: g.struts.length, wall: (i0 + 33) * 0.25 - d.x, done: ['bucket1', 'bucket2', 'autostrut'].every((id) => g.researched.has(id)) };
+    return { sizes, struts: g.struts.length, wall: (i0 + S(33)) * __CELL - d.x, done: ['bucket1', 'bucket2', 'autostrut'].every((id) => g.researched.has(id)) };
   });
   await page.keyboard.press(' ');
   await page.keyboard.down('d');
@@ -122,7 +128,7 @@ try {
     await fastForward(1);
     braced = await sim((n0) => {
       const g = window.__game, d = g.layout.depot, s = g.struts.slice(n0);
-      return s.length ? { struts: s.map((x) => [+((x.i + 0.5) * 0.25 - d.x).toFixed(2), +((x.j1 - x.j0 + 1) * 0.25).toFixed(2)]), x: g.vehicles[0].body.translation().x - d.x } : null;
+      return s.length ? { struts: s.map((x) => [+((x.i + 0.5) * __CELL - d.x).toFixed(2), +((x.j1 - x.j0 + 1) * __CELL).toFixed(2)]), x: g.vehicles[0].body.translation().x - d.x } : null;
     }, research.struts);
   }
   await page.keyboard.up('d');
@@ -166,17 +172,18 @@ try {
   // bin a light engine stalls at its foot, a heavy engine climbs it until its drill meets the dirt
   // wall the strut-laying test built at the cavern's end (about 2.6m up it).
   const ramp = await sim(() => {
-    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / 0.25), j0 = Math.round(d.y / 0.25);
-    const foot = i0 + 20, slope = Math.tan((26 * Math.PI) / 180);
-    for (let i = foot - 1; i <= i0 + 35; i++) {
-      const line = j0 * 0.25 + Math.max(0, (i + 0.5 - foot) * 0.25) * slope;
-      for (let j = j0; j <= j0 + 14; j++) {
-        const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * 0.25) / 0.25));
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    const foot = i0 + S(20), slope = Math.tan((26 * Math.PI) / 180);
+    for (let i = foot - 1; i <= i0 + S(35); i++) {
+      const line = j0 * __CELL + Math.max(0, (i + 0.5 - foot) * __CELL) * slope;
+      for (let j = j0; j <= j0 + S(14); j++) {
+        const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * __CELL) / __CELL));
         if (dens > t.density[k]) { t.density[k] = dens; t.material[k] = 1; }
       }
     }
-    t.markDirty(foot - 1, j0 - 1, i0 + 36, j0 + 15);
-    return { footX: foot * 0.25, y0: j0 * 0.25 };
+    t.markDirty(foot - 1, j0 - 1, i0 + S(35) + 1, j0 + S(14) + 1);
+    return { footX: foot * __CELL, y0: j0 * __CELL };
   });
   const climb = (ramp) => sim(async (ramp) => {
     const g = window.__game, v = g.vehicles[0];

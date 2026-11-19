@@ -172,7 +172,7 @@ bottom, a title block where you can name it, and the Build lever. The parts (`VE
 | Chassis | Short (two axles, 3 plates, 2 deck slots, the bin hung off its back) or long (three axles, a double one at the rear with the bin riding on the frame over it, 5 plates, 3 deck slots; it pulls about 15% less up a climb). Both are the same from the drill back along the boiler: the boiler and stacks are set out from the front |
 | Frame | Light duty (rated for 2 t of fittings, a welded copper truss) or heavy duty (+2 iron bars, rated for 3.5 t, solid with a riveted I-beam under it, on bigger rear tyres) |
 | Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, long chassis only, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
-| Drill | Light (2 plates: a single studded cone, its bore three cells tall, just clearing the vehicle and a docked drone) or heavy (+3 iron bars: a tricone that cuts 75% faster, hardness slows it less, and its bore is tall enough for an outpost) |
+| Drill | Light (2 plates: a single studded cone, its bore just clearing the vehicle and a docked drone) or heavy (+3 iron bars: a tricone that cuts 75% faster, hardness slows it less, and its bore is tall enough for an outpost) |
 | Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, a fatter, longer boiler with twin stacks and a flywheel) |
 | Drone bay | None, or a landing ring and charging contacts on the deck stand for one drone (3 plates, 1 deck slot) |
 
@@ -204,8 +204,8 @@ reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turn
 anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
 up with it). The physics holds the hull and wheels still meanwhile. The drill cuts
 a bore into any rock except bedrock (slowly for the hard stuff), into a 40-cell bucket (more with
-research): about 0.9m tall with the light drill, just clearing the vehicle, and 1.2m with the heavy
-one, enough headroom for an outpost; aimed fully up it is 0.55m taller, and it
+research): about 1.1m tall with the light drill, just clearing the vehicle, and 1.45m with the heavy
+one, enough headroom for an outpost; aimed fully up it is 0.65m taller, and it
 always clears the bit itself so the drill never sits in rock. The driving panel lists what's in
 the bucket and what it will unload as, and the bucket itself is drawn with its near side cut away
 so you can watch it fill. The bore's floor follows the aim along a line laid down when drilling starts (from the
@@ -337,8 +337,19 @@ through `src/params.ts`.
 
 The simulation is split between a CPU-authoritative 2D voxel grid and GPU-resident fields.
 
+**Scale (`src/config.ts`).** A cell is a quarter metre of terrain as drawn, and the models (the
+base, buildings, drones, struts and vehicles) are `MODEL_SCALE` (1.2) times the size they were
+first built against it. World units are the models' units, so `CELL` is 0.25 / 1.2 world units:
+the models, their physics and everything tuned to them keep their numbers, and stand 1.2 times
+as tall against the rock. The camera sits that much closer and the terrain's shaders read its
+position scaled back up (`TERRAIN_UV`), so the rock looks as it did. What's sized to the models
+but counted in cells is scaled with `modelCells`: the layout round the base and the showroom's
+bays, and the rock's spans (`maxSpan`), which the struts and the base's cavern were laid out
+against. Readouts in metres measure the terrain (`metres`: a cell is 0.25m), as do the dig brush
+and a base's dig range.
+
 **Chunks (`src/game/chunks.ts`, `src/sim/worldgen.ts`).** The 512×768-cell world is split into
-32×32-cell chunks (8m square). `WorldGen` plans every cave, vein, aquifer, gas pocket and magma
+32×32-cell chunks (8m of terrain square). `WorldGen` plans every cave, vein, aquifer, gas pocket and magma
 chamber from the seed up front, then generates any chunk on demand by applying the features that
 overlap it, so chunks come out identical whatever order they are built in. `ChunkStreamer` keeps
 resident the chunks the game needs: everything within dig range of the base, around each drone

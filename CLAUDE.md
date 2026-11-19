@@ -25,10 +25,18 @@ architecture; read its sections only when a task needs them. This file is the ma
   `face.tsx` (the base's face: a kaomoji acting out each mood on a widescreen scope), `stockpile.tsx` (the pallet
   racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
   `input.ts`, `mount.tsx` (WallMount).
-- `src/config.ts`: world size, `CELL` 0.25m, `DEPTH` 2m, z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
+- `src/config.ts`: world size, `CELL` (0.25m of terrain, 0.25 / `MODEL_SCALE` world units), `DEPTH` 2,
+  z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
   Struts stand at `Z_STRUT` (−1.44) in Entities.tsx.
 
 ## Rules that aren't obvious from one file
+- **World units are the models' units, not metres of terrain.** The models are `MODEL_SCALE` (1.2)
+  times the size they were built against the cells, so `CELL` is 0.25 / 1.2. Write models,
+  physics and placements in world units as usual. Write terrain things in cells: anything
+  sized to the models but counted in cells goes through `modelCells` (layout round the base,
+  showroom bays, `maxSpan`); terrain sizes kept in world units are divided by `MODEL_SCALE`
+  (dig brush, `DIG_RADIUS`); terrain shader patterns read `positionWorld * TERRAIN_UV`. Metres
+  shown to the player go through `metres()`. Never write 0.25 for a cell.
 - **Worker code has no DOM.** No `window`, `document`, `localStorage`, AudioContext or
   `location` in anything under game/sim/gpu/render/worker. URL flags come from `src/params.ts`;
   sounds go through `setSoundRemote` in `game/audio.ts`. The HUD sees only `HudState`; HUD
@@ -90,10 +98,12 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (19 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (21 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
-  `window.__view`, `window.__quality`). Only HUD/DOM checks use `page.evaluate`. Smoke's
+  `window.__view`, `window.__quality`, and `__CELL`, which the scripts also copy to Node's global).
+  Only HUD/DOM checks use `page.evaluate`. Cell offsets laid out round the base or a vehicle scale
+  with the models (`S(n)` in the scripts). Smoke's
   `fastForward` pauses the live frame loop so steps are exact.
 - Timing-sensitive smoke checks that occasionally flake: the vehicle climbing its drilled ramp.
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots

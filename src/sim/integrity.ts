@@ -1,4 +1,4 @@
-import { CELLS, H, MATERIALS, Mat, W, cellIndex } from '../config';
+import { CELLS, H, MATERIALS, Mat, W, cellIndex, modelCells } from '../config';
 import { Rect, Terrain } from './terrain';
 
 /** Islands bigger than this are treated as wedged in place rather than simulated. */
@@ -94,7 +94,8 @@ export interface Ceiling { cols: number[]; rowOf: Map<number, number>; span: num
  * Returns every ceiling that reaches into the region.
  */
 export function ceilings(t: Terrain, region: Rect): Ceiling[] {
-  const reach = 30;
+  // Further than any material spans (see maxSpan), so a ceiling at its limit is found whole.
+  const reach = modelCells(30);
   const i0 = Math.max(0, region.i0 - reach), i1 = Math.min(W - 1, region.i1 + reach);
   const j0 = Math.max(1, region.j0 - 4), j1 = Math.min(H - 1, region.j1 + 8);
   const isCeiling = (i: number, j: number) => {

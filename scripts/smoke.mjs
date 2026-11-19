@@ -44,11 +44,13 @@ const shot = async (name) => { await page.waitForTimeout(600); await page.screen
 try {
   await gotoApp(page, baseUrl ?? 'http://localhost:5288/');
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  // World units per cell (see MODEL_SCALE in config.ts), for the checks run here as well as in the sim.
+  globalThis.__CELL = await sim(() => __CELL);
   // Opening: the base drills down from the surface and deploys. Watch it land, then carry on.
   const intro = await sim(async () => {
     const g = window.__game, d = g.layout.depot;
     const start = g.intro.offset;
-    const shaftCell = () => g.terrain.density[Math.floor((d.y + start / 2) / 0.25) * 512 + Math.floor(d.x / 0.25)];
+    const shaftCell = () => g.terrain.density[Math.floor((d.y + start / 2) / __CELL) * 512 + Math.floor(d.x / __CELL)];
     const before = shaftCell();
     for (let n = 0; n < 30 * 24 && g.intro.phase !== 'done'; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); }
     return { start, before, after: shaftCell(), phase: g.intro.phase };
@@ -95,7 +97,7 @@ try {
   const magma = await sim(async () => {
     const g = window.__game;
     const e = g.layout.emitters.find((m) => m.type === 3);
-    window.__view.goto(e.x * 0.25, e.y * 0.25);
+    window.__view.goto(e.x * __CELL, e.y * __CELL);
     for (let n = 0; n < 150; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
     await g.gpu.readback();
     const t = g.gpu.tempSnapshot, ci = Math.floor(e.x), cj = Math.floor(e.y);
@@ -196,11 +198,11 @@ try {
   await doStep(() => sim(() => {
     const g = window.__game, t = g.terrain, d = g.layout.depot;
     // Order a dig on the nearest copper ore in range, and pretend the drone has brought ore home.
-    for (let r = 4; r < 44; r++) for (let j = Math.floor(d.y / 0.25) - r; j <= Math.floor(d.y / 0.25) + r; j++) for (const i of [Math.floor(d.x / 0.25) - r, Math.floor(d.x / 0.25) + r]) {
+    for (let r = 4; r < 44; r++) for (let j = Math.floor(d.y / __CELL) - r; j <= Math.floor(d.y / __CELL) + r; j++) for (const i of [Math.floor(d.x / __CELL) - r, Math.floor(d.x / __CELL) + r]) {
       const k = j * 512 + i;
-      if (t.material[k] === 3 && t.density[k] > 0.5 && g.inDigRange((i + 0.5) * 0.25, (j + 0.5) * 0.25)) {
-        g.designate((i + 0.5) * 0.25, (j + 0.5) * 0.25, 0.2, true);
-        window.__copperOrder = { x: (i + 0.5) * 0.25, y: (j + 0.5) * 0.25 };
+      if (t.material[k] === 3 && t.density[k] > 0.5 && g.inDigRange((i + 0.5) * __CELL, (j + 0.5) * __CELL)) {
+        g.designate((i + 0.5) * __CELL, (j + 0.5) * __CELL, 0.2, true);
+        window.__copperOrder = { x: (i + 0.5) * __CELL, y: (j + 0.5) * __CELL };
         r = 99; break;
       }
     }
@@ -242,7 +244,7 @@ try {
     const around = g.route(s.x - 0.7, s.y + 0.3, s.x + 0.9, s.y + 1.3, 0.3);
     // Wall the smelter in with "building" cells up to the ceiling: now there is no way around.
     const saved = [];
-    for (let j = Math.floor(s.y / 0.25); j < Math.floor(s.y / 0.25) + 14; j++) for (let i = Math.floor((s.x - 0.45) / 0.25); i <= Math.floor((s.x + 0.45) / 0.25); i++) { saved.push([j * 512 + i, t.occupied[j * 512 + i]]); t.occupied[j * 512 + i] = 1; }
+    for (let j = Math.floor(s.y / __CELL); j < Math.floor(s.y / __CELL) + 14; j++) for (let i = Math.floor((s.x - 0.45) / __CELL); i <= Math.floor((s.x + 0.45) / __CELL); i++) { saved.push([j * 512 + i, t.occupied[j * 512 + i]]); t.occupied[j * 512 + i] = 1; }
     const past = g.route(s.x - 0.7, s.y + 0.3, s.x + 0.9, s.y + 1.3, 0.3);
     for (const [k2, v] of saved) t.occupied[k2] = v;
     return { wings, around: around ? { len: around.length, through: occupiedAlong(around) } : null, past: past ? { len: past.length, through: occupiedAlong(past) } : null };
@@ -278,7 +280,7 @@ try {
     window.stripDensity = (g) => {
       const d = g.layout.depot;
       let s = 0;
-      for (let y = d.y - 0.4; y < d.y + 1.8; y += 0.25) for (let x = d.x + 4.2; x < d.x + 8.6; x += 0.25) s += g.terrain.density[Math.floor(y / 0.25) * 512 + Math.floor(x / 0.25)];
+      for (let y = d.y - 0.4; y < d.y + 1.8; y += __CELL) for (let x = d.x + 4.2; x < d.x + 8.6; x += __CELL) s += g.terrain.density[Math.floor(y / __CELL) * 512 + Math.floor(x / __CELL)];
       return s;
     };
   });
@@ -289,8 +291,8 @@ try {
     // Snapshot the rock around the strip that is NOT ordered dug: lasers must leave it alone.
     const t = g.terrain;
     window.__untouched = [];
-    for (let y = d.y - 0.6; y < d.y + 2.0; y += 0.25) for (let x = d.x + 4.0; x < d.x + 8.8; x += 0.25) {
-      const k = Math.floor(y / 0.25) * 512 + Math.floor(x / 0.25);
+    for (let y = d.y - 0.6; y < d.y + 2.0; y += __CELL) for (let x = d.x + 4.0; x < d.x + 8.8; x += __CELL) {
+      const k = Math.floor(y / __CELL) * 512 + Math.floor(x / __CELL);
       if (t.density[k] > 0.5 && !(t.digMark[k] & 1)) window.__untouched.push([k, t.density[k]]);
     }
     return { density: stripDensity(g), resources: { ...g.resources } };
@@ -306,7 +308,7 @@ try {
     const out = { strip: 0, stripReach: 0, sealed: 0, sealedReach: 0 };
     for (let k = 0; k < m.length; k++) {
       if (!(m[k] & 1)) continue;
-      const x = (k % 512 + 0.5) * 0.25, key = x > d.x ? 'strip' : 'sealed';
+      const x = (k % 512 + 0.5) * __CELL, key = x > d.x ? 'strip' : 'sealed';
       out[key]++;
       if (m[k] & 2) out[key + 'Reach']++;
     }
@@ -359,7 +361,7 @@ try {
   // of soft dirt beside the base and cut two holes side by side, leaving an over-long ceiling.
   await sim(() => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, x = d.x + 9.5, y = d.y - 4;
-    const ci = Math.floor(x / 0.25), cj = Math.floor(y / 0.25);
+    const ci = Math.floor(x / __CELL), cj = Math.floor(y / __CELL);
     for (let j = cj - 8; j <= cj + 12; j++) for (let i = ci - 14; i <= ci + 14; i++) { t.density[j * 512 + i] = 1; t.material[j * 512 + i] = 1; }
     t.markDirty(ci - 15, cj - 9, ci + 15, cj + 13, false);
     t.carve(x - 1, y, 1.4, 3);
@@ -402,12 +404,17 @@ try {
   // roof spans too far, then brace the middle as soon as it starts cracking.
   const braced = await sim(async () => {
     const g = window.__game, d = g.layout.depot;
-    const cx = d.x + 4.5, cy = d.y - 2.2;
-    for (let x = -1.6; x <= 1.6; x += 0.2) for (let y = 0; y <= 0.8; y += 0.2) g.terrain.carve(cx + x, cy + y, 0.3, 4);
+    // In terrain metres (T world units each: see MODEL_SCALE in config.ts), as the rock's spans are.
+    const T = __CELL / 0.25, cx = d.x + 4.5 * T, cy = d.y - 2.2 * T, t = g.terrain;
+    // Soft dirt all round it, whatever the world put there.
+    const ci = Math.floor(cx / __CELL), cj = Math.floor(cy / __CELL);
+    for (let j = cj - 3; j <= cj + 7; j++) for (let i = ci - 12; i <= ci + 12; i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
+    t.markDirty(ci - 13, cj - 4, ci + 13, cj + 8);
+    for (let x = -1.6; x <= 1.6; x += 0.2) for (let y = 0; y <= 0.8; y += 0.2) g.terrain.carve(cx + x * T, cy + y * T, 0.3 * T, 4);
     for (let n = 0; n < 30 && !g.pendingCollapses.length; n++) g.update(1 / 30);
     const warned = g.pendingCollapses.length;
     g.resources.scrap += 2;
-    g.placeStrut(cx, cy + 0.3);
+    g.placeStrut(cx, cy + 0.3 * T);
     for (let n = 0; n < 30 * 8; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30)); }
     return { warned, pending: g.pendingCollapses.length, debris: g.debris.length, log: g.log.slice(-12).map((l) => l.text) };
   });
@@ -416,16 +423,17 @@ try {
     'a strut placed during the warning stopped the cave-in');
 
   // A ceiling just under its safe span gets an early structural warning. Build a dirt block below
-  // the base, clear of the cavern's struts, and hollow out a room 8 cells wide under it (dirt holds 9).
+  // the base, clear of the cavern's struts, and hollow out a room just narrower than dirt's span under it.
   const strain = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 128 * 4;
-    const ci = Math.floor((d.x + 5.5) / 0.25), cj = Math.floor((d.y - 3) / 0.25);
-    for (let j = cj - 2; j <= cj + 5; j++) for (let i = ci - 8; i <= ci + 8; i++) {
-      const open = j >= cj && j <= cj + 1 && i >= ci - 4 && i <= ci + 3;
+    const T = __CELL / 0.25, S = (n) => Math.round(n / T);
+    const ci = Math.floor((d.x + 5.5 * T) / __CELL), cj = Math.floor((d.y - 3 * T) / __CELL);
+    for (let j = cj - 2; j <= cj + 5; j++) for (let i = ci - S(8); i <= ci + S(8); i++) {
+      const open = j >= cj && j <= cj + 1 && i >= ci - S(4) && i <= ci + S(3);
       t.density[j * W + i] = open ? 0 : 1;
       t.material[j * W + i] = open ? 0 : 1;
     }
-    t.markDirty(ci - 9, cj - 3, ci + 9, cj + 6);
+    t.markDirty(ci - S(8) - 1, cj - 3, ci + S(8) + 1, cj + 6);
     for (let n = 0; n < 60; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30)); }
     const stress = (t.digMark[(cj + 2) * W + ci] >> 3) & 31;
     return { unstable: g.unstable.map((u) => Math.round(u.ratio * 100)), stress, pending: g.pendingCollapses.length, warned: g.log.some((l) => /structural warning/i.test(l.text)) };
@@ -440,7 +448,7 @@ try {
   // Fog of war: the base is explored, deep rock is not.
   const fog = await sim(() => {
     const g = window.__game, d = g.layout.depot, m = g.terrain.digMark, W = 512;
-    const at = (x, y) => m[Math.floor(y / 0.25) * W + Math.floor(x / 0.25)] & 4;
+    const at = (x, y) => m[Math.floor(y / __CELL) * W + Math.floor(x / __CELL)] & 4;
     return { base: !!at(d.x, d.y + 0.5), deep: !!at(d.x, d.y - 30) };
   });
   check(fog.base && !fog.deep, 'fog of war: the base is explored and deep rock is not');
@@ -452,7 +460,7 @@ try {
     const x = d.x - 40, y = d.y - 60;
     window.__view.goto(x, y);
     for (let n = 0; n < 60; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
-    const id = Math.floor(y / 8) * 16 + Math.floor(x / 8);
+    const id = Math.floor(y / (32 * __CELL)) * 16 + Math.floor(x / (32 * __CELL));
     const loadedFar = g.chunks.isLoaded(id);
     g.terrain.carve(x, y, 0.8, 3);
     const sum = () => { let s = 0; const i0 = (id % 16) * 32, j0 = Math.floor(id / 16) * 32; for (let j = j0; j < j0 + 32; j++) for (let i = i0; i < i0 + 32; i++) s += g.terrain.density[j * 512 + i]; return s; };
@@ -477,13 +485,13 @@ try {
   const telescope = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 512;
     const run = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); } };
-    const ci = Math.floor((d.x + 6) / 0.25), cj = Math.floor((d.y + 2) / 0.25);
+    const ci = Math.floor((d.x + 6) / __CELL), cj = Math.floor((d.y + 2) / __CELL);
     const set = (i, j, open) => { t.density[j * W + i] = open ? 0 : 1; t.material[j * W + i] = open ? 0 : 1; t.digMark[j * W + i] &= 4; };
     for (let j = cj - 30; j <= cj + 12; j++) for (let i = ci - 6; i <= ci + 6; i++) set(i, j, j >= cj && j < cj + 8 && Math.abs(i - ci) <= 4);
     t.markDirty(ci - 7, cj - 31, ci + 7, cj + 13, false);
     g.resources.scrap += 2;
     const n0 = g.struts.length;
-    g.placeStrut((ci + 0.5) * 0.25, (cj + 3) * 0.25);
+    g.placeStrut((ci + 0.5) * __CELL, (cj + 3) * __CELL);
     const s = g.struts[n0];
     const placed = s ? s.j1 - s.j0 + 1 : 0;
     // Dig 1m out from under the bottom plate: the strut stretches down to the new floor.
@@ -492,7 +500,7 @@ try {
     await run(0.5);
     const stretched = s.j1 - s.j0 + 1, brokenAfterStretch = s.broken;
     // Order a dig another 2m down: that would take it past 4m, so it warns and asks first.
-    const order = () => { for (let y = (cj - 5) * 0.25; y > (cj - 12) * 0.25; y -= 0.2) g.designate((ci + 0.5) * 0.25, y, 0.3, true); };
+    const order = () => { for (let y = (cj - 5) * __CELL; y > (cj - 12) * __CELL; y -= 0.2) g.designate((ci + 0.5) * __CELL, y, 0.3, true); };
     // (The log keeps the last 40 entries, so compare entry ids rather than its length.)
     const lastId = g.log.at(-1)?.id ?? 0;
     g.tool = 'dig';
@@ -515,7 +523,7 @@ try {
   telescope.held = await sim(() => {
     const g = window.__game, d = g.layout.depot, { ci, cj } = window.__t;
     window.__view.goto(d.x, d.y + 1);
-    return !g.exposedTargets({ x: (ci + 0.5) * 0.25, y: (cj - 5) * 0.25 }, g.bots[0]).some((k) => Math.abs((k % 512) - ci) <= 6);
+    return !g.exposedTargets({ x: (ci + 0.5) * __CELL, y: (cj - 5) * __CELL }, g.bots[0]).some((k) => Math.abs((k % 512) - ci) <= 6);
   });
   // Cancel: the orders around the strut go and it is safe again.
   await page.evaluate(() => document.querySelector('.confirm button:last-child').click());
@@ -535,7 +543,7 @@ try {
   }));
   await page.waitForTimeout(300);
   telescope.tag = await page.evaluate(() => !!document.querySelector('.bubble.strut.broken'));
-  await sim(() => { const { ci, cj } = window.__t; window.__game.designate((ci + 0.5) * 0.25, (cj - 8) * 0.25, 3, false); delete window.__t; });
+  await sim(() => { const { ci, cj } = window.__t; window.__game.designate((ci + 0.5) * __CELL, (cj - 8) * __CELL, 3, false); delete window.__t; });
   console.log('telescope', JSON.stringify(telescope));
   check(telescope.placed === 8 && telescope.stretched === 12 && !telescope.brokenAfterStretch, `a strut stretches when the floor under it is dug out (${telescope.placed} → ${telescope.stretched} cells)`);
   check(telescope.warned && telescope.atRisk && telescope.asked && telescope.held, 'a dig order that would undermine a strut is held and asks for confirmation');
@@ -548,7 +556,7 @@ try {
     const g = window.__game, s = g.struts.find((o) => !o.broken);
     const n = g.struts.length, scrap = g.resources.scrap;
     g.tool = 'scrap';
-    g.useTool((s.i + 0.5) * 0.25, (s.j0 + s.j1 + 1) * 0.125, false);
+    g.useTool((s.i + 0.5) * __CELL, (s.j0 + s.j1 + 1) * __CELL / 2, false);
     g.tool = 'dig';
     return { removed: n - g.struts.length, refund: g.resources.scrap - scrap, bits: g.terrain.strut[((s.j0 + s.j1) >> 1) * 512 + s.i] };
   });
@@ -561,7 +569,7 @@ try {
     g.resources.scrap += 2;
     const site = g.strutSite(d.x, d.y + 6);
     g.placeStrut(d.x, d.y + 6);
-    return { error: site.error ?? '', span: (site.j1 - site.j0 + 1) * 0.25, placed: g.struts.length - before };
+    return { error: site.error ?? '', span: (site.j1 - site.j0 + 1) * __CELL, placed: g.struts.length - before };
   });
   check(/too tall/i.test(tall.error) && tall.placed === 0, `struts refuse gaps over their height limit (${tall.span}m gap: "${tall.error}")`);
 
@@ -580,7 +588,8 @@ try {
   await page.keyboard.press('i');
   const tool0 = await sim(() => window.__game.tool);
   const hoverBase = await hover(base.x, base.y + 0.45, -0.775);
-  const hoverRock = await hover(base.x, base.y - 1.2, 0);
+  // Just under the floor, clear of the toolbar along the bottom of the screen.
+  const hoverRock = await hover(base.x, base.y - 0.7, 0);
   const icons = await page.evaluate(() => [...document.querySelectorAll('.tools button, .layers > button')].every((b) => b.querySelector('svg')));
   console.log('hover', JSON.stringify({ tool0, hoverBase, hoverRock }));
   check(plain === '' && tool0 === 'info' && /Base/.test(hoverBase) && /drones docked/.test(hoverBase) && /dig|Cannot be dug/i.test(hoverRock), 'the plain cursor is plain; the Info tool describes what it hovers (the base, the rock)');
@@ -621,10 +630,10 @@ try {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const marks = () => new Set([...g.marked]);
     // A two-cell bump on the cavern floor: Level clicked on it takes it down to the floor beside it.
-    const x = d.x + 3.5, bi = Math.floor(x / 0.25), bump = [];
-    let fj = Math.round(d.y / 0.25) - 4;
+    const x = d.x + 3.5, bi = Math.floor(x / __CELL), bump = [];
+    let fj = Math.round(d.y / __CELL) - 4;
     while (!t.isOpen(bi, fj) || !t.isOpen(bi - 1, fj)) fj++;
-    const floorRow = g.levelRow(x, fj * 0.25 + 0.3), y = fj * 0.25 + 0.3;
+    const floorRow = g.levelRow(x, fj * __CELL + 0.3), y = fj * __CELL + 0.3;
     for (let i = bi - 1; i <= bi; i++) for (let j = fj; j < fj + 2; j++) { if (t.stamp(i, j, 1)) bump.push(j * 512 + i); }
     t.markDirty(bi - 1, fj, bi, fj + 1);
     const before = marks();
@@ -634,10 +643,10 @@ try {
     const locked = g.levelLock;
     g.toolUp(x + 0.3);
     const added = [...marks()].filter((k) => !before.has(k));
-    for (const k of added) g.designate(((k % 512) + 0.5) * 0.25, (Math.floor(k / 512) + 0.5) * 0.25, 0.1, false);
+    for (const k of added) g.designate(((k % 512) + 0.5) * __CELL, (Math.floor(k / 512) + 0.5) * __CELL, 0.1, false);
     g.tool = 'select';
     t.clearCells(bump);
-    return { bump: bump.length, row, floorRow, locked, lockAfter: g.levelLock, added: added.length, below: added.filter((k) => Math.floor(k / 512) < row).length, open: t.isOpen(Math.floor(x / 0.25), row) };
+    return { bump: bump.length, row, floorRow, locked, lockAfter: g.levelLock, added: added.length, below: added.filter((k) => Math.floor(k / 512) < row).length, open: t.isOpen(Math.floor(x / __CELL), row) };
   });
   check(level.row === level.floorRow && level.locked === level.row && level.lockAfter === null && level.added >= level.bump && level.bump > 0 && level.below === 0,
     `Level digs no lower than the lowest ground in its brush (row ${level.row}, floor ${level.floorRow}; ${level.below} of ${level.added} orders below it)`);
@@ -704,7 +713,7 @@ try {
     const ox = d.x + 22, oy = d.y;
     window.__view.goto(ox, oy + 1);
     for (let n = 0; n < 40; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
-    const ci = Math.floor(ox / 0.25), cj = Math.floor(oy / 0.25);
+    const ci = Math.floor(ox / __CELL), cj = Math.floor(oy / __CELL);
     for (let j = cj - 3; j <= cj + 10; j++) for (let i = ci - 8; i <= ci + 8; i++) { const k = j * 512 + i; const open = j >= cj && j < cj + 8; t.density[k] = open ? 0 : 1; t.material[k] = open ? 0 : 2; }
     t.markDirty(ci - 9, cj - 4, ci + 9, cj + 11, false);
     const cap0 = g.droneCapacity;
@@ -729,42 +738,44 @@ try {
     const ox = d.x + 4, oy = d.y - 4;
     window.__view.goto(ox, oy + 1);
     for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
-    const ci = Math.floor(ox / 0.25), cj = Math.floor(oy / 0.25), c = (i) => (i + 0.5) * 0.25;
-    for (let j = cj - 4; j <= cj + 10; j++) for (let i = ci - 14; i <= ci + 34; i++) {
+    const ci = Math.floor(ox / __CELL), cj = Math.floor(oy / __CELL), c = (i) => (i + 0.5) * __CELL;
+    // Cell counts sized to the vehicle and depot (see MODEL_SCALE in config.ts).
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    for (let j = cj - S(4); j <= cj + S(10); j++) for (let i = ci - S(14); i <= ci + S(34); i++) {
       const k = j * 512 + i;
-      const open = (j >= cj && j < cj + 8 && i >= ci - 12 && i <= ci + 12) || (j >= cj - 3 && j < cj && i >= ci - 6 && i <= ci - 3);
-      const copper = j >= cj && j < cj + 5 && i >= ci + 8 && i <= ci + 12;
+      const open = (j >= cj && j < cj + S(8) && i >= ci - S(12) && i <= ci + S(12)) || (j >= cj - S(3) && j < cj && i >= ci + S(-6) && i <= ci + S(-3));
+      const copper = j >= cj && j < cj + S(5) && i >= ci + S(8) && i <= ci + S(12);
       t.density[k] = open && !copper ? 0 : 1; t.material[k] = copper ? 3 : open ? 0 : 2;
       t.strut[k] = 0; t.occupied[k] = 0;
     }
     // Earlier tests' struts may stand here; the room replaces them.
-    g.struts = g.struts.filter((s) => s.i < ci - 14 || s.i > ci + 34 || s.j1 < cj - 4 || s.j0 > cj + 10);
+    g.struts = g.struts.filter((s) => s.i < ci - S(14) || s.i > ci + S(34) || s.j1 < cj - S(4) || s.j0 > cj + S(10));
     // A pocket out of every base's range, to try a depot in.
     const pj = cj - 40;
     for (let j = pj - 1; j <= pj + 6; j++) for (let i = ci - 5; i <= ci + 5; i++) { const k = j * 512 + i, open = j >= pj && j < pj + 6 && Math.abs(i - ci) < 5; t.density[k] = open ? 0 : 1; t.material[k] = open ? 0 : 2; }
-    t.markDirty(ci - 15, pj - 2, ci + 35, cj + 11, false);
+    t.markDirty(ci - S(14) - 1, pj - 2, ci + S(34) + 1, cj + S(10) + 1, false);
     g.reveal(ox, oy + 1, 6);
     g.update(1 / 30);
     g.entityVersion++;
     g.resources.plates += 30; g.resources.scrap += 10;
-    const pitOpen = !!g.route(c(ci), c(cj + 2), c(ci - 4), c(cj - 2.5), 0.3);
+    const pitOpen = !!g.route(c(ci), c(cj + 2), c(ci + S(-4)), c(cj - S(3) + 0.5), 0.3);
     const air = g.girderSite(c(ci), c(cj + 4), c(ci + 3)).error ?? 'ok';
-    const long = g.girderSite(c(ci - 12), c(cj + 4), c(ci + 12));
+    const long = g.girderSite(c(ci - S(12)), c(cj + 4), c(ci + S(12)));
     const plates0 = g.resources.plates;
-    g.placeGirder(c(ci - 6), c(cj - 1), c(ci + 2));
+    g.placeGirder(c(ci + S(-6)), c(cj - 1), c(ci + 2));
     const gd = g.girders.at(-1);
-    const girder = { span: [gd.i0 - ci, gd.i1 - ci, gd.j - cj], paid: plates0 - g.resources.plates, floor: t.isFloor(ci - 5, cj - 1), pitShut: !g.route(c(ci), c(cj + 2), c(ci - 4), c(cj - 2.5), 0.3) };
+    const girder = { span: [gd.i0 - ci, gd.i1 - ci, gd.j - cj], paid: plates0 - g.resources.plates, floor: t.isFloor(ci + S(-6) + 1, cj - 1), pitShut: !g.route(c(ci), c(cj + 2), c(ci + S(-4)), c(cj - S(3) + 0.5), 0.3), pit: [S(-6), S(-3)] };
     g.resources.plates += 8; g.research('girder1');
     const noRange = g.depotSite(c(ci), c(pj + 1)).error ?? 'ok';
-    g.placeDepot(c(ci - 6), c(cj + 1));
-    const second = g.depotSite(c(ci + 4), c(cj + 1)).error ?? 'ok';
+    g.placeDepot(c(ci + S(-6)), c(cj + 1));
+    const second = g.depotSite(c(ci + S(4)), c(cj + 1)).error ?? 'ok';
     g.buildVehicle(); g.buildVehicle();
     for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 15)); }
     const v = g.vehicles[0];
-    return { ci, cj, pitOpen, air, longLen: (long.i1 - long.i0 + 1) * 0.25, girder, max: g.girderMax, noRange, second, depots: g.depots.length, vehicles: g.vehicles.length, driving: g.driving === v, y0: v.body.translation().y, floor: cj * 0.25 };
+    return { ci, cj, pitOpen, air, longLen: (long.i1 - long.i0 + 1) * 0.25, girder, max: g.girderMax, noRange, second, depots: g.depots.length, vehicles: g.vehicles.length, driving: g.driving === v, y0: v.body.translation().y, floor: cj * __CELL };
   });
   console.log('room', JSON.stringify(room));
-  check(/each end/i.test(room.air) && room.longLen === 4 && room.girder.span.join() === '-6,-3,-1' && room.girder.paid === 1 && room.girder.floor,
+  check(/each end/i.test(room.air) && room.longLen === 4 && room.girder.span.join() === `${room.girder.pit.join()},-1` && room.girder.paid === 1 && room.girder.floor,
     `girders need both ends held, stop at 4m and at rock (dragged ${room.longLen}m), cost a plate a metre and make a floor`);
   check(room.pitOpen && room.girder.pitShut, 'drones can\'t fly through a girder');
   check(room.max === 6, 'research lengthens girders');
@@ -794,14 +805,16 @@ try {
   for (let n = 0; n < 16; n++) { await drive(['d'], 0.25); await fastForward(0.35); }
   const ramp = await vstate();
   await shot('9-ramp');
-  // Keep going up it: the slope holds at the aim rather than steepening.
-  await drive(['d'], 3);
+  // Keep going up it: the slope holds at the aim rather than steepening. The drill cuts at so many
+  // cells a second, so it crawls up at that pace; the models are bigger than the cells (see
+  // MODEL_SCALE in config.ts), so give it that much longer to climb as far against them.
+  await drive(['d'], 3 * (0.25 / __CELL));
   const climbed = await vstate();
   console.log('ramp', JSON.stringify({ aim, face, ramp, climbed }));
   check(drillOn, 'Space switches the drill on and it stays on');
   check(Math.abs(aim - 0.45) < 0.01, `the drill aims at most ${aim.toFixed(2)} rad up`);
   check(ramp.y - face.y > 0.05 && ramp.x > face.x && ramp.a > 0.3 && ramp.a < 0.6, `aimed up, creeping forward cuts a ramp it starts up (tilted ${ramp.a.toFixed(2)})`);
-  check(climbed.y - face.y > 0.4 && climbed.a > 0.3 && climbed.a < 0.6, `driving on, it climbs the ramp at a steady slope (${(climbed.y - face.y).toFixed(2)}m up, tilted ${climbed.a.toFixed(2)})`);
+  check(climbed.y - face.y > 0.3 && climbed.a > 0.3 && climbed.a < 0.6, `driving on, it climbs the ramp at a steady slope (${(climbed.y - face.y).toFixed(2)}m up, tilted ${climbed.a.toFixed(2)})`);
   await drive(['s'], 0.375);
   // Drilling level off the top of the ramp: sample the tilt throughout, so a vehicle still easing
   // off the slope isn't mistaken for one rearing over.
@@ -818,7 +831,7 @@ try {
   await fastForward(4);
   const home = await vstate();
   console.log('drive', JSON.stringify({ across, drilled, home }));
-  check(across.x > (room.ci - 3 + 1) * 0.25 + 0.4 && Math.abs(across.y - room.floor - 0.26) < 0.1, 'the vehicle drives across the girder over the pit');
+  check(across.x > (room.ci + room.girder.pit[1] + 1) * __CELL + 0.4 && Math.abs(across.y - room.floor - 0.26) < 0.1, 'the vehicle drives across the girder over the pit');
   check((drilled.bucket[3] ?? 0) > 2 && maxTilt < 0.7, `the drill cuts copper into the bucket (${(drilled.bucket[3] ?? 0).toFixed(1)} cells) without the vehicle rearing over (tilted at most ${maxTilt.toFixed(2)})`);
   await page.keyboard.press(' ');
   const toggled = await sim(() => window.__game.drive.drill);
@@ -827,14 +840,17 @@ try {
   check(Object.keys(home.bucket).length === 0 && home.ore - drilled.ore > 2, `parking at the depot empties the bucket into the stockpile (+${(home.ore - drilled.ore).toFixed(1)} ore)`);
   const pickup = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, v = g.vehicles[0];
-    const ci = Math.floor((d.x + 4) / 0.25), cj = Math.floor((d.y - 4) / 0.25);
+    const ci = Math.floor((d.x + 4) / __CELL), cj = Math.floor((d.y - 4) / __CELL);
     // A shaft up from the room until it opens into the base cavern, wide enough that the base's
     // one drone doesn't get wedged in it.
-    let j = cj + 8;
-    for (; j < cj + 60 && [-2, -1, 0, 1, 2].some((di) => t.density[j * 512 + ci + di] > 0.5); j++) for (let i = ci - 2; i <= ci + 2; i++) { const k = j * 512 + i; t.density[k] = 0; t.material[k] = 0; }
-    t.markDirty(ci - 3, cj + 7, ci + 3, j + 1);
+    const S = (n) => Math.round((n * 0.25) / __CELL), di0 = -S(2.5), di1 = S(5) + di0 - 1;
+    // Cut all the way up to the cavern's floor, through whatever earlier tests left on the way.
+    const top = Math.floor(d.y / __CELL);
+    let j = cj + S(8);
+    for (; j < top; j++) for (let i = ci + di0; i <= ci + di1; i++) { const k = j * 512 + i; t.density[k] = 0; t.material[k] = 0; t.strut[k] = 0; }
+    t.markDirty(ci + di0 - 1, cj + S(8) - 1, ci + di1 + 1, j + 1);
     for (let n = 0; n < 10; n++) g.update(1 / 30);
-    return { shaft: [cj + 8, j], shaftX: (ci + 0.5) * 0.25, depotRow: Math.floor(d.y / 0.25), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * 0.25, (j + 1) * 0.25, 0.3) };
+    return { shaft: [cj + S(8), j], shaftX: (ci + 0.5) * __CELL, depotRow: Math.floor(d.y / __CELL), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * __CELL, (j + 1) * __CELL, 0.3) };
   });
   // Away from the depot (or parking there would unload it), with the bucket under the shaft:
   // driven there rather than for a set time.
@@ -869,7 +885,7 @@ try {
     g.tool = 'scrap'; g.scrapAt(p.x, p.y);
     const scrapped = { refund: g.resources.plates - plates, vehicles: g.vehicles.length, driving: g.driving, spilled: solid() - s1 };
     const gd = g.girders.at(-1), pl = g.resources.plates;
-    g.scrapAt((gd.i0 + 0.5) * 0.25, (gd.j + 0.5) * 0.25);
+    g.scrapAt((gd.i0 + 0.5) * __CELL, (gd.j + 0.5) * __CELL);
     const girderBack = { left: g.girders.length, refund: g.resources.plates - pl };
     g.tool = 'select';
     window.__view.goto(g.layout.depot.x, g.layout.depot.y + 1);

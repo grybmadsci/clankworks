@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
   CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
-  Mat, REACH_BIT, type Resource, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, toCell,
+  Mat, REACH_BIT, type Resource, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
 } from '../config';
 import { GpuSim, ParticleKind } from '../gpu/GpuSim';
 import { chunkPolylines } from '../sim/contours';
@@ -50,8 +50,7 @@ const KEEPS_MATERIAL = new Set<number>([Mat.Copper, Mat.Junk, Mat.Iron, Mat.Tita
  * The bore the drill cuts: a band whose floor runs from just under the front wheel along the
  * drill's aim for `reach`, built from circles of `r` stacked up from that floor line. The band is
  * the drill's `bore` tall aimed level or down (vehicleStats): the heavy drill's has headroom over a
- * level floor for an outpost, the light one's (three cells) just clears the vehicle and a docked
- * drone. Aimed fully up it is `up` taller. Round the drill bit itself it also cuts clearance, so the bit never
+ * level floor for an outpost, the light one's just clears the vehicle and a docked drone. Aimed fully up it is `up` taller. Round the drill bit itself it also cuts clearance, so the bit never
  * sits in rock whatever the floor line does: `bit` is the cone's radius at its base (it tapers to
  * a point at the tip) and `margin` the clearance beyond it.
  */
@@ -1104,7 +1103,7 @@ export class Game {
     while (j > 0 && t.isClear(i, j - 1)) j--;
     const site = { x: cellCenter(i), y: j * CELL };
     const nearest = Math.min(...this.bases.map((b) => dist(b, site)));
-    if (nearest < OUTPOST.minDistance) return { ...site, error: `Too close to another base (${nearest.toFixed(0)}m): outposts need ${OUTPOST.minDistance}m of space.` };
+    if (nearest < OUTPOST.minDistance) return { ...site, error: `Too close to another base (${metres(nearest).toFixed(0)}m): outposts need ${metres(OUTPOST.minDistance).toFixed(0)}m of space.` };
     const half = Math.round(OUTPOST.width / CELL / 2);
     for (let di = -half; di < half; di++) {
       if (!t.isFloor(i + di, j - 1) || !t.isOpen(i + di, j)) return { ...site, error: 'Outposts need flat ground: the floor under it must be level.' };
@@ -1127,7 +1126,7 @@ export class Game {
     this.reveal(site.x, site.y + 1, 7);
     this.reachAt = 0;
     this.entityVersion++;
-    this.info(`Outpost online: two more landing pads, and ${DIG_RADIUS}m of dig range around it.`);
+    this.info(`Outpost online: two more landing pads, and ${metres(DIG_RADIUS).toFixed(0)}m of dig range around it.`);
     chirp(1, 4);
   }
 
@@ -1179,12 +1178,12 @@ export class Game {
         for (const st of this.struts) if (st.atRisk) ids.add(st.id);
         this.strutConfirm = { strutIds: [...ids], x: 0, y: 0 };
         this.anchorStrutConfirm();
-        this.warn(`This dig would undermine a strut: it can only stretch to ${MAX_STRUT_CELLS * CELL}m, then it stops holding up the ceiling.`, 'strut');
+        this.warn(`This dig would undermine a strut: it can only stretch to ${metres(MAX_STRUT_CELLS * CELL).toFixed(0)}m, then it stops holding up the ceiling.`, 'strut');
       }
     }
     if (outOfRange && !changed && this.time >= this.rangeWarnAt) {
       this.rangeWarnAt = this.time + 3;
-      this.warn(`Out of drone range. Dig orders must be within ${DIG_RADIUS}m of a base.`, 'hints');
+      this.warn(`Out of drone range. Dig orders must be within ${metres(DIG_RADIUS).toFixed(0)}m of a base.`, 'hints');
     }
   }
 
@@ -1204,7 +1203,7 @@ export class Game {
     while (j0 > 0 && t.isClear(i, j0 - 1) && j - j0 < search) j0--;
     while (j1 < H - 1 && t.isClear(i, j1 + 1) && j1 - j < search) j1++;
     const site = { i, j0, j1 };
-    if (j1 - j0 + 1 > MAX_STRUT_CELLS) return { ...site, error: `Too tall: a strut spans at most ${MAX_STRUT_CELLS * CELL}m.` };
+    if (j1 - j0 + 1 > MAX_STRUT_CELLS) return { ...site, error: `Too tall: a strut spans at most ${metres(MAX_STRUT_CELLS * CELL).toFixed(0)}m.` };
     if (!t.isSolid(i, j0 - 1) || !t.isSolid(i, j1 + 1) || j1 >= H - SKY_ROWS - 1) {
       return { ...site, error: 'A strut needs both a floor and a ceiling to brace between.' };
     }
@@ -1262,7 +1261,7 @@ export class Game {
     // A strut may have saved cracking rock; re-evaluate straight away.
     this.pendingCheckAt = 0;
     this.entityVersion++;
-    this.info(`Steel strut installed (${((j1 - j0 + 1) * CELL).toFixed(1)}m).`);
+    this.info(`Steel strut installed (${metres((j1 - j0 + 1) * CELL).toFixed(1)}m).`);
   }
 
   /**
@@ -1289,7 +1288,7 @@ export class Game {
   get girderMax() { return GIRDER.maxLength[this.researched.has('girder2') ? 2 : this.researched.has('girder1') ? 1 : 0]; }
 
   /** Plates a girder of n cells costs. */
-  girderCost(cells: number) { return Math.max(1, Math.ceil(cells * CELL * GIRDER.platesPerMetre)); }
+  girderCost(cells: number) { return Math.max(1, Math.ceil(metres(cells * CELL) * GIRDER.platesPerMetre)); }
 
   /**
    * Whether a girder end at cell (i, j) is held: rock, a strut or another girder beyond it
@@ -1310,14 +1309,14 @@ export class Game {
     const j = toCell(y0), start = toCell(x0), want = toCell(x1), dir = want >= start ? 1 : -1;
     const blocked = (i: number) => !t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1 || t.strut[cellIndex(i, j)] === 1;
     if (!t.inBounds(start, j) || blocked(start)) return { i0: start, i1: start, j, cost: 1, error: 'Girders must be placed in open space.' };
-    const max = Math.round(this.girderMax / CELL);
+    const max = Math.round(this.girderMax / metres(CELL));
     let end = start;
     while (end !== want && Math.abs(end + dir - start) < max && t.inBounds(end + dir, j) && !blocked(end + dir)) end += dir;
     const i0 = Math.min(start, end), i1 = Math.max(start, end), cells = i1 - i0 + 1;
     const site = { i0, i1, j, cost: this.girderCost(cells) };
     if (cells < 2) return { ...site, error: 'Drag sideways to set the girder\'s length.' };
     if (!this.girderAnchored(i0, j, -1) || !this.girderAnchored(i1, j, 1)) return { ...site, error: 'Each end of a girder must rest on rock or butt against a wall (or a strut or girder).' };
-    if (!this.canAfford({ plates: site.cost })) return { ...site, error: `A ${(cells * CELL).toFixed(2).replace(/\.?0+$/, '')}m girder needs ${site.cost} copper plates.` };
+    if (!this.canAfford({ plates: site.cost })) return { ...site, error: `A ${metres(cells * CELL).toFixed(2).replace(/\.?0+$/, '')}m girder needs ${site.cost} copper plates.` };
     return site;
   }
 
@@ -1335,7 +1334,7 @@ export class Game {
     this.girders.push({ id: nextId++, i0, i1, j, cost: site.cost, collider });
     this.reachAt = 0;
     this.entityVersion++;
-    this.info(`Girder installed (${w.toFixed(2).replace(/\.?0+$/, '')}m).`);
+    this.info(`Girder installed (${metres(w).toFixed(2).replace(/\.?0+$/, '')}m).`);
   }
 
   /** The girder under a world position (±1 cell), if any. */
@@ -1418,21 +1417,21 @@ export class Game {
     const shed = { x: i * CELL, y: j * CELL, foot: j * CELL, sides };
     // Whether it may go here at all comes first: no use fitting it where it can't be built.
     const base = this.baseFor(shed.x, shed.y);
-    if (!base) return { ...shed, error: `Vehicle depots must be built within a base's dig range (${DIG_RADIUS}m).` };
+    if (!base) return { ...shed, error: `Vehicle depots must be built within a base's dig range (${metres(DIG_RADIUS).toFixed(0)}m).` };
     if (this.depots.some((d) => d.baseId === base.id)) return { ...shed, baseId: base.id, error: 'This base already has a vehicle depot: one per base.' };
     // The ground under each of the shed's columns, which may step up or down a little.
     let top = -Infinity, low = Infinity;
     for (let di = -half; di < half; di++) {
       const g = this.groundNear(i + di, j, reach);
-      if (g === null) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
+      if (g === null) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${metres(DEPOT.reach).toFixed(2)}m.` };
       top = Math.max(top, g); low = Math.min(low, g);
     }
-    if (top - low > reach) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${DEPOT.reach}m.` };
+    if (top - low > reach) return { ...shed, baseId: base.id, error: `The ground under a vehicle depot can only vary by ${metres(DEPOT.reach).toFixed(2)}m.` };
     const site = { ...shed, y: top * CELL, foot: low * CELL, baseId: base.id };
     // Struts don't count: the depot stands in front of them (see DepotBody), so it can share
     // their columns, and they never change where its ramps go.
     const room = this.room(i, top, -half, half - 1, 5, false);
-    if (room === 'room') return { ...site, error: `Not enough room for a vehicle depot (needs ${DEPOT.width}m × 1.25m).` };
+    if (room === 'room') return { ...site, error: `Not enough room for a vehicle depot (needs ${metres(DEPOT.width).toFixed(1)}m × ${metres(1.25).toFixed(1)}m).` };
     if (room === 'built') return { ...site, error: 'Something is already built there.' };
     // Each end: follow the ground out column by column (it may step up or down, as long as it
     // stays within climb of the platform), then pick where the ramp meets it. Any end will do
@@ -1469,7 +1468,7 @@ export class Game {
       }
       if (best) sides[n] = { run: best.run, y: best.y };
     });
-    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${DEPOT.climb}m up or down at one end at least, to ramp down (or up) to.` };
+    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${metres(DEPOT.climb).toFixed(1)}m up or down at one end at least, to ramp down (or up) to.` };
     if (!this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
     return site;
   }
@@ -1720,7 +1719,7 @@ export class Game {
     if (v.pickup) { v.pickup = false; return this.info(`Pickup for ${v.name} called off.`); }
     if (bucketTotal(v) < 0.5) return this.warn('The bucket is empty.', 'hints');
     const p = v.body.translation();
-    if (!this.inDigRange(p.x, p.y)) return this.warn(`${v.name} is out of drone range: pickups only reach ${DIG_RADIUS}m from a base.`, 'hints');
+    if (!this.inDigRange(p.x, p.y)) return this.warn(`${v.name} is out of drone range: pickups only reach ${metres(DIG_RADIUS).toFixed(0)}m from a base.`, 'hints');
     v.pickup = true;
     this.info(`${v.name} requested a pickup. Drones will come and empty its bucket.`);
   }
@@ -2909,7 +2908,7 @@ export class Game {
     }
     if (y < this.deepestY - 4) {
       this.deepestY = y;
-      this.info(`New excavation depth: ${((this.layout.surfaceRow * CELL - y)).toFixed(0)}m below the surface.`, 'hints');
+      this.info(`New excavation depth: ${metres(this.layout.surfaceRow * CELL - y).toFixed(0)}m below the surface.`, 'hints');
       this.emote(bot, 'quarryMustGrow', 30);
     }
     bot.drillFx -= dt;

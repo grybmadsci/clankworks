@@ -1,6 +1,7 @@
 // The game worker: runs the simulation and draws it on the page's canvas (an OffscreenCanvas),
 // so building shaders, meshing terrain and stepping physics never hold up the page. The page
 // keeps the HUD, input and sound, talking to this over messages (see protocol.ts).
+import { CELL } from '../config';
 import { createRoot, extend, useFrame, type ReconcilerRoot } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
 import { Game, type Level } from '../game/Game';
@@ -43,7 +44,7 @@ async function init(m: Extract<ToWorker, { type: 'init' }>) {
   const level: Level = (['debug', 'vehicles', 'turns', 'faces'] as const).find((l) => l === param('level')) ?? 'normal';
   const g = game = await Game.create(undefined, level);
   // For the tests and debugging tools (see scripts/browser.mjs's inSim).
-  Object.assign(self, { __game: g, __quality: quality });
+  Object.assign(self, { __game: g, __quality: quality, __CELL: CELL });
   post({ type: 'stage', stage: 'gpu' });
 
   input.size = { width: m.width, height: m.height };

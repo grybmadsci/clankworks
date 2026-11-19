@@ -1,10 +1,11 @@
 // What the HUD shares with the game: tools, costs, alert kinds, the tutorial and the material key.
 // Kept apart from Game.ts (only types come from there) so the page's main thread can use them
 // without loading the simulation, which runs in a worker (see src/worker).
+import { MODEL_SCALE } from '../config';
 import type { Game } from './Game';
 
-/** Brush radii (m) of the Dig and Level tools, and of Cancel. */
-export const BRUSH = { dig: 0.7, cancel: 0.9 };
+/** Brush radii (world units) of the Dig and Level tools, and of Cancel: 0.7m and 0.9m of terrain. */
+export const BRUSH = { dig: 0.7 / MODEL_SCALE, cancel: 0.9 / MODEL_SCALE };
 
 export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap';
 export type Overlay = 0 | 1 | 2 | 3 | 4;

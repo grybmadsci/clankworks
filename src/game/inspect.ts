@@ -1,4 +1,4 @@
-import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex } from '../config';
+import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex, metres } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
 import { DEPOT, OUTPOST, RECIPES, VEHICLE, designSummary } from './tech';
@@ -100,14 +100,14 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
     return {
       kind: 'base',
       title: 'Base (boiler house)',
-      lines: [`${dockedAt('main')} of ${game.padsAt(main)} drones docked on its landing pad`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${DIG_RADIUS}m`],
+      lines: [`${dockedAt('main')} of ${game.padsAt(main)} drones docked on its landing pad`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${metres(DIG_RADIUS).toFixed(0)}m`],
     };
   }
   for (const b of game.bases) {
     if (b.kind !== 'outpost') continue;
     const po = at(Z_ACTORS);
     if (Math.abs(po.x - b.x) > OUTPOST.width / 2 || po.y < b.y || po.y > b.y + OUTPOST.height + 0.4) continue;
-    return { kind: 'outpost', title: 'Outpost', lines: [`${dockedAt(b.id)} of ${OUTPOST.pads} pads in use`, `Dig range ${DIG_RADIUS}m around it`, `${Math.round(Math.hypot(b.x - d.x, b.y - d.y))}m from the main base`] };
+    return { kind: 'outpost', title: 'Outpost', lines: [`${dockedAt(b.id)} of ${OUTPOST.pads} pads in use`, `Dig range ${metres(DIG_RADIUS).toFixed(0)}m around it`, `${Math.round(metres(Math.hypot(b.x - d.x, b.y - d.y)))}m from the main base`] };
   }
   for (const dp of game.depots) {
     if (Math.abs(pa.x - dp.x) > DEPOT.width / 2 || pa.y < dp.y || pa.y > dp.y + DEPOT.height + 0.2) continue;
@@ -136,7 +136,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       kind: 'strut',
       title: 'Steel strut',
       lines: [
-        `${((s.j1 - s.j0 + 1) * CELL).toFixed(1)}m of 4m maximum`,
+        `${metres((s.j1 - s.j0 + 1) * CELL).toFixed(1)}m of 4m maximum`,
         s.broken ? 'Not supporting: dug out past its reach' : s.atRisk ? 'At risk: pending digs would undermine it' : 'Supporting the ceiling',
       ],
     };
@@ -145,7 +145,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
   const pg = at(0);
   const g = game.girderAt(pg.x, pg.y);
   if (g && Math.floor(pg.y / CELL) === g.j) {
-    return { kind: 'girder', title: 'Steel girder', lines: [`${((g.i1 - g.i0 + 1) * CELL).toFixed(2).replace(/\.?0+$/, '')}m long`, 'A floor to build and drive on; drones fly around it'] };
+    return { kind: 'girder', title: 'Steel girder', lines: [`${metres((g.i1 - g.i0 + 1) * CELL).toFixed(2).replace(/\.?0+$/, '')}m long`, 'A floor to build and drive on; drones fly around it'] };
   }
 
   // The rock (or open cave) on the cutaway face.
@@ -175,7 +175,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
     lines.push(`${def.hardness <= 1 ? 'Quick' : def.hardness <= 3 ? 'Slow' : 'Very slow'} to dig${gives.length ? `, yields ${gives.join(', ')}` : ''}`);
     if (m === Mat.Titanium && !game.canCutTitanium) lines.push('Needs Arc lasers (research) to cut');
   }
-  lines.push(`Holds a ${(def.maxSpan * CELL).toFixed(1)}m span · ${temp}`);
+  lines.push(`Holds a ${metres(def.maxSpan * CELL).toFixed(1)}m span · ${temp}`);
   if (marks & DIG_BIT) lines.push(marks & REACH_BIT ? 'Dig order: drones can reach it' : 'Dig order: no access yet');
   const stress = ((marks >> STRESS_SHIFT) & STRESS_MAX) / STRESS_MAX;
   if (stress > 0.05) lines.push(`Stress ${pct(stress * 100)}${stress >= 0.8 ? ' — near its limit' : ''}`);

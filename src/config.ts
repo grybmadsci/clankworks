@@ -4,8 +4,23 @@
 export const W = 512;
 export const H = 768;
 export const CELLS = W * H;
+/**
+ * How much bigger every model (and everything sized to one: its physics, the base's layout, the
+ * rock's spans) is than it was first built against the terrain. World units are the models'
+ * units: a cell is 0.25m of terrain as drawn, but 0.25 / MODEL_SCALE world units, so the models
+ * stand MODEL_SCALE times as tall against the rock. The camera sits that much closer, and the
+ * terrain's shading reads its position scaled back up (see `TERRAIN_UV`), so the terrain looks the
+ * same as before; readouts in metres measure the terrain (see `metres`).
+ */
+export const MODEL_SCALE = 1.2;
 /** World units per cell. */
-export const CELL = 0.25;
+export const CELL = 0.25 / MODEL_SCALE;
+/** World units to the terrain's metres (a cell is a quarter metre), for readouts. */
+export const metres = (worldUnits: number) => worldUnits * MODEL_SCALE;
+/** Cell counts sized to the models (around the base, a vehicle's bay): MODEL_SCALE as many. */
+export const modelCells = (cells: number) => Math.round(cells * MODEL_SCALE);
+/** Terrain shaders' noise reads world positions times this, so its features keep their size in cells. */
+export const TERRAIN_UV = MODEL_SCALE;
 /** Depth of the playable diorama slice (world units, along -Z). */
 export const DEPTH = 2;
 /**
@@ -74,7 +89,8 @@ export interface MaterialDef {
   name: string;
   /** Seconds of drilling per unit of density at the standard drill rate. */
   hardness: number;
-  /** Max horizontal span (cells) a ceiling of this material can hold without support. */
+  /** Max horizontal span (cells) a ceiling of this material can hold without support: scaled with
+   * the models (see MODEL_SCALE), as the struts and the base's cavern are. */
   maxSpan: number;
   /** Resource yield per unit of density removed. */
   yields: Partial<Record<Resource, number>>;
@@ -82,15 +98,15 @@ export interface MaterialDef {
 
 export const MATERIALS: MaterialDef[] = [
   { name: 'air', hardness: 0, maxSpan: 999, yields: {} },
-  { name: 'soft dirt', hardness: 0.6, maxSpan: 9, yields: { scrap: 0.02 } },
-  { name: 'granite', hardness: 4.4, maxSpan: 26, yields: { scrap: 0.08 } },
-  { name: 'copper ore', hardness: 3.0, maxSpan: 16, yields: { ore: 1 } },
-  { name: 'ice', hardness: 1.0, maxSpan: 12, yields: {} },
+  { name: 'soft dirt', hardness: 0.6, maxSpan: modelCells(9), yields: { scrap: 0.02 } },
+  { name: 'granite', hardness: 4.4, maxSpan: modelCells(26), yields: { scrap: 0.08 } },
+  { name: 'copper ore', hardness: 3.0, maxSpan: modelCells(16), yields: { ore: 1 } },
+  { name: 'ice', hardness: 1.0, maxSpan: modelCells(12), yields: {} },
   { name: 'bedrock', hardness: Infinity, maxSpan: 999, yields: {} },
-  { name: 'rubble', hardness: 0.4, maxSpan: 4, yields: { scrap: 0.05 } },
-  { name: 'fossilized junk', hardness: 0.9, maxSpan: 10, yields: { scrap: 1 } },
-  { name: 'iron ore', hardness: 4.0, maxSpan: 20, yields: { ironOre: 1 } },
-  { name: 'titanium ore', hardness: 7.0, maxSpan: 30, yields: { tiOre: 1 } },
+  { name: 'rubble', hardness: 0.4, maxSpan: modelCells(4), yields: { scrap: 0.05 } },
+  { name: 'fossilized junk', hardness: 0.9, maxSpan: modelCells(10), yields: { scrap: 1 } },
+  { name: 'iron ore', hardness: 4.0, maxSpan: modelCells(20), yields: { ironOre: 1 } },
+  { name: 'titanium ore', hardness: 7.0, maxSpan: modelCells(30), yields: { tiOre: 1 } },
 ];
 
 /** Emitter types understood by the GPU fluid/thermal kernels. */

@@ -5,7 +5,7 @@ import * as TSL from 'three/tsl';
 import { float, mix, pass, screenUV, vec4 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
-import { CELL, DEPTH, H, SKY_ROWS, W } from '../config';
+import { CELL, DEPTH, H, MODEL_SCALE, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
 import { BRUSH, type Game } from '../game/Game';
 import { Entities, Preload, GirderBody, OutpostBody, StrutBody, Z_ACTORS } from './Entities';
@@ -16,6 +16,9 @@ import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
+/** Camera distances: the default, while following the base in, and the zoom's limits. They're in
+ * world units, so set by the terrain's scale (see MODEL_SCALE): the cells look the size they did. */
+const CAM = { start: 16 / MODEL_SCALE, follow: 11 / MODEL_SCALE, near: 6 / MODEL_SCALE, far: 42 / MODEL_SCALE };
 
 /** The camera and what the pointer is over, for the tools and the HUD state (see worker/state). */
 export const view = {
@@ -80,7 +83,7 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
  */
 function CameraRig({ game }: { game: Game }) {
   const { camera } = useThree();
-  const state = useRef({ x: game.layout.depot.x, y: game.layout.depot.y + 1, dist: 16, following: true, ndc: null as THREE.Vector2 | null, recast: null as null | (() => void), keys: new Set<string>(), painting: false, panning: null as null | { x: number; y: number }, rightClick: null as null | { x: number; y: number } });
+  const state = useRef({ x: game.layout.depot.x, y: game.layout.depot.y + 1, dist: CAM.start, following: true, ndc: null as THREE.Vector2 | null, recast: null as null | (() => void), keys: new Set<string>(), painting: false, panning: null as null | { x: number; y: number }, rightClick: null as null | { x: number; y: number } });
 
   useEffect(() => {
     view.camera = camera as THREE.PerspectiveCamera;
@@ -144,7 +147,7 @@ function CameraRig({ game }: { game: Game }) {
           return;
         }
         case 'wheel':
-          s.dist = Math.min(42, Math.max(6, s.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+          s.dist = Math.min(CAM.far, Math.max(CAM.near, s.dist * (1 + Math.sign(e.deltaY) * 0.1)));
           return;
         case 'keydown': case 'keyup': {
           if (e.kind === 'keydown') s.keys.add(e.key.toLowerCase()); else s.keys.delete(e.key.toLowerCase());
@@ -164,7 +167,7 @@ function CameraRig({ game }: { game: Game }) {
       const d = game.layout.depot;
       s.x = d.x;
       s.y = d.y + game.intro.offset + 0.9;
-      s.dist += (11 - s.dist) * Math.min(1, dt * 2);
+      s.dist += (CAM.follow - s.dist) * Math.min(1, dt * 2);
       s.keys.clear();
       s.following = game.intro.phase !== 'done';
     }
@@ -268,7 +271,7 @@ function Cursor({ game, preview }: { game: Game; preview: boolean }) {
     brush.tint.value.copy(tint.value);
     (ring.material as THREE.MeshBasicMaterial).color.set(bad ? '#ff5544' : '#ffd23f');
     ring.position.set(c.x, c.y, 0.08);
-    ring.scale.setScalar(0.25);
+    ring.scale.setScalar(CELL);
     if (!isBrush) return;
     // Game.designate takes the cells whose centres are within the brush radius; with the rock's
     // surface drawn between cell centres, what's left is a hole about half a cell wider.
@@ -342,9 +345,9 @@ function GirderHologram({ game }: { game: Game }) {
     const c = view.cursor, drag = game.girderDrag;
     let next = null;
     if (game.tool === 'girder' && (drag || c)) {
-      const g = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : game.girderSite(c!.x, c!.y, c!.x + 0.25);
-      const length = (g.i1 - g.i0 + 1) * 0.25;
-      next = { x: g.i0 * 0.25 + length / 2, y: (g.j + 0.5) * 0.25, length, key: `${g.i0}:${g.i1}:${g.j}` };
+      const g = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : game.girderSite(c!.x, c!.y, c!.x + CELL);
+      const length = (g.i1 - g.i0 + 1) * CELL;
+      next = { x: g.i0 * CELL + length / 2, y: (g.j + 0.5) * CELL, length, key: `${g.i0}:${g.i1}:${g.j}` };
       // Before the drag starts, only being in rock (or a building) counts as an error.
       const bad = drag ? !!g.error : /open space/.test(g.error ?? '');
       tint.value.set(bad ? '#ff4a3a' : '#5fe3ff');
@@ -379,8 +382,8 @@ function ScrapHighlight({ game }: { game: Game }) {
   if (!target) return null;
   if (target.kind === 'vehicle') return <mesh ref={box} material={material} renderOrder={15}><boxGeometry args={[1.25, 0.5, 0.55]} /></mesh>;
   if (target.kind === 'girder') {
-    const length = (target.j1 - target.i + 1) * 0.25;
-    return <group key={target.key} position={[target.i * 0.25 + length / 2, (target.j0 + 0.5) * 0.25, 0]} renderOrder={15}><GirderBody length={length} material={material} /></group>;
+    const length = (target.j1 - target.i + 1) * CELL;
+    return <group key={target.key} position={[target.i * CELL + length / 2, (target.j0 + 0.5) * CELL, 0]} renderOrder={15}><GirderBody length={length} material={material} /></group>;
   }
   return <group key={target.key} renderOrder={15}><StrutBody strut={target} material={material} /></group>;
 }

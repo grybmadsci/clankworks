@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, REACH_BIT, SKY_ROWS, STRESS_MAX, STRESS_SHIFT, W } from '../config';
+import { CELL, COLLAPSE_DELAY, TERRAIN_UV, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, REACH_BIT, SKY_ROWS, STRESS_MAX, STRESS_SHIFT, W } from '../config';
 import { enabled } from '../debug';
 import { GpuSim } from '../gpu/GpuSim';
 import { noise2 } from '../gpu/kernels';
@@ -89,7 +89,7 @@ function bumpNormal(height: Node) {
  */
 function explored(gpu: GpuSim, p: Node) {
   const marks = gpu.digMark.ro();
-  const drift = vec2(noise(p.xy.mul(0.9).add(time.mul(0.05))), noise(p.xy.mul(0.9).add(vec2(7.1, time.mul(0.04))))).mul(0.6);
+  const drift = vec2(noise(p.xy.mul(0.9 * TERRAIN_UV).add(time.mul(0.05))), noise(p.xy.mul(0.9 * TERRAIN_UV).add(vec2(7.1, time.mul(0.04))))).mul(0.6 / TERRAIN_UV);
   const q = p.xy.add(drift);
   const fx = q.x.div(CELL).sub(0.5), fy = q.y.div(CELL).sub(0.5);
   const i = clamp(floor(fx), 0, W - 2), j = clamp(floor(fy), 0, H - 2);
@@ -124,28 +124,29 @@ export function terrainMaterial(gpu: GpuSim) {
   const vpr = crackProgress(gpu.digMark.ro().element(cellAt(slot.xyz)));
   m.positionNode = slot.xyz.add(vec3(sin(time.mul(61).add(slot.x.mul(13))), sin(time.mul(47).add(slot.y.mul(17))), 0).mul(vpr.mul(vpr).mul(0.02)));
 
-  const p = positionWorld;
+  // `p` finds cells; `q`, the position in the terrain's own scale, drives its patterns (see TERRAIN_UV).
+  const p = positionWorld, q = p.mul(TERRAIN_UV);
   const isWall = code.greaterThanEqual(16);
   const own = select(isWall, code.sub(16), code);
   // Look the material up through a noisy offset so boundaries between rock types meander
   // instead of following the cell grid. Offsets that land in open air keep the cell's own material.
   const k = cellAt(p);
-  const kw = cellAt(p.xy.add(warpOffset(p).mul(CELL * 1.4)));
+  const kw = cellAt(p.xy.add(warpOffset(q).mul(CELL * 1.4)));
   const warped = gpu.mat.ro().element(kw);
   const mid = select(warped.equal(0), uint(own), warped);
   const mark = gpu.digMark.ro().element(select(warped.equal(0), k, kw));
-  const surf = rock(p, mid);
+  const surf = rock(q, mid);
   let col: Node = surf.xyz;
 
   // Cutaway face shows faint sediment bedding; walls recede into shadow.
-  const bedding = sin(p.y.mul(2.3).add(noise(p.xy.mul(0.4)).mul(3))).mul(0.5).add(0.5);
+  const bedding = sin(q.y.mul(2.3).add(noise(q.xy.mul(0.4)).mul(3))).mul(0.5).add(0.5);
   col = select(isWall, col.mul(mix(1, 0.5, clamp(p.z.negate().div(DEPTH), 0, 1))), col.mul(mix(0.93, 1.05, bedding)));
   // Deeper is darker.
   col = col.mul(mix(0.55, 1, smoothstep(0, surfaceY, p.y)));
 
   // Dig orders: fine diagonal hatching, amber where drones can get at it, red where they can't
   // yet. fwidth keeps the lines anti-aliased and fades them to a flat tint when zoomed out.
-  const u = p.x.add(p.y).mul(11);
+  const u = q.x.add(q.y).mul(11);
   const hatch = smoothstep(float(0.35).sub(fwidth(u)), fwidth(u).add(0.35), abs(u.fract().sub(0.5)));
   const reachable = mark.bitAnd(uint(REACH_BIT)).greaterThan(uint(0));
   const orderTint = select(reachable, vec3(1.0, 0.72, 0.1), vec3(0.95, 0.12, 0.08));
@@ -156,7 +157,7 @@ export function terrainMaterial(gpu: GpuSim) {
   // (the cutaway and the cave walls through the depth), or on the orders Cancel would erase.
   const inBrush = length(p.xy.sub(brush.center)).lessThanEqual(brush.radius).and(p.y.greaterThanEqual(brush.floor));
   const target = select(brush.mode.equal(2), ordered, isWall.or(gpu.mat.ro().element(k).notEqual(uint(5))));
-  const bu = p.x.sub(p.y).add(p.z).mul(9).add(time.mul(0.8));
+  const bu = q.x.sub(q.y).add(q.z).mul(9).add(time.mul(0.8));
   const bhatch = smoothstep(float(0.4).sub(fwidth(bu)), fwidth(bu).add(0.4), abs(bu.fract().sub(0.5)));
   const brushed = select(brush.mode.greaterThan(0).and(inBrush).and(target), bhatch.mul(0.55).add(0.06), float(0));
   col = mix(col, brush.tint, brushed.mul(0.5));
@@ -166,14 +167,15 @@ export function terrainMaterial(gpu: GpuSim) {
   const pr = crackProgress(mark);
   const cracking = select(mark.shiftRight(uint(CRACK_SHIFT)).greaterThan(uint(0)), float(1), float(0));
   const crack = quality.low
-    ? select(pr.greaterThan(0), float(1).sub(smoothstep(0, mix(0.04, 0.12, pr), abs(noise(p.xy.mul(3))))), float(0))
-    : crackMask({ p, progress: max(pr, 0.001).mul(cracking) });
+    ? select(pr.greaterThan(0), float(1).sub(smoothstep(0, mix(0.04, 0.12, pr), abs(noise(q.xy.mul(3))))), float(0))
+    : crackMask({ p: q, progress: max(pr, 0.001).mul(cracking) });
   col = mix(col, col.mul(1.6).add(0.04), cracking.mul(pr.mul(0.25).add(0.15)));
   col = col.mul(crack.mul(-0.85).add(1));
   // Cracking rock always shows through the fog.
   const vis = max(explored(gpu, p), cracking);
   m.colorNode = mix(FOG, col, vis);
-  if (!quality.low) m.normalNode = bumpNormal(surf.w.sub(crack.mul(0.012)));
+  // Bump heights are in the terrain's scale too, so its relief is as steep as before.
+  if (!quality.low) m.normalNode = bumpNormal(surf.w.sub(crack.mul(0.012)).div(TERRAIN_UV));
   // Ice and copper flecks catch the light a little.
   m.roughnessNode = select(mid.equal(4), float(0.35), select(mid.equal(3), float(0.6), float(0.92)));
 
@@ -182,7 +184,7 @@ export function terrainMaterial(gpu: GpuSim) {
   m.emissiveNode = vec3(1.0, 0.3, 0.06).mul(smoothstep(160, 900, T).mul(2.2))
     .add(vec3(1.0, 0.32, 0.05).mul(crack.mul(pulse).mul(0.9)))
     .add(vec3(0.35, 0.04, 0).mul(pulse.mul(0.5)))
-    .mul(vis).add(fogHaze(p, vis))
+    .mul(vis).add(fogHaze(q, vis))
     // Lit by the brush itself, so it reads in the dark (on walls only where they've been seen).
     .add(brush.tint.mul(brushed.mul(0.3)).mul(select(isWall, vis, float(1))));
   return m;
@@ -201,8 +203,8 @@ function fluidAt(gpu: GpuSim, p: Node) {
 /** One translucent slice of the fluid volume; several are stacked through the diorama depth. */
 export function fluidMaterial(gpu: GpuSim, layer: number) {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  const p = positionWorld;
-  const wobble = vec2(noise(p.xy.mul(2).add(time.mul(0.4)).add(layer * 7)), 0).mul(0.06);
+  const p = positionWorld, q = p.mul(TERRAIN_UV);
+  const wobble = vec2(noise(q.xy.mul(2).add(time.mul(0.4)).add(layer * 7)), 0).mul(0.06 / TERRAIN_UV);
   const f = fluidAt(gpu, p.xy.add(wobble));
   const above = fluidAt(gpu, p.xy.add(vec2(0, CELL * 0.8)));
 
@@ -210,7 +212,7 @@ export function fluidMaterial(gpu: GpuSim, layer: number) {
   const am = smoothstep(0.03, 0.3, f.y).mul(0.95);
   const at = smoothstep(0.02, 0.9, f.w).mul(0.3);
   const surface = smoothstep(0.25, 0.0, above.x).mul(aw).mul(1.6);
-  const lava = noise(vec2(p.x.mul(3).add(time.mul(0.2)), p.y.mul(3).sub(time.mul(0.3))));
+  const lava = noise(vec2(q.x.mul(3).add(time.mul(0.2)), q.y.mul(3).sub(time.mul(0.3))));
   const water = vec3(0.12, 0.42, 0.85).add(surface);
   const magma = mix(vec3(2.5, 0.6, 0.08), vec3(5, 2.2, 0.4), lava.mul(0.5).add(0.5));
   const toxic = vec3(0.45, 0.85, 0.2);
@@ -244,7 +246,7 @@ export function overlayMaterial(gpu: GpuSim) {
   integrity = select(cracking, mix(vec3(1.0, 0.1, 0.4), vec3(1.0, 1.0, 1.0), flash.mul(0.5)), integrity);
   const integrityAlpha = select(solid, select(cracking, float(0.8), stress.mul(0.5).add(0.2)), float(0));
   // Materials: looked up through the same warp as the terrain so the colours match its boundaries.
-  const warped = gpu.mat.ro().element(cellAt(p.xy.add(warpOffset(p).mul(CELL * 1.4))));
+  const warped = gpu.mat.ro().element(cellAt(p.xy.add(warpOffset(p.mul(TERRAIN_UV)).mul(CELL * 1.4))));
   const mat = select(warped.equal(uint(0)), gpu.mat.ro().element(k), warped);
   const shown = materialMask.shiftRight(mat).bitAnd(uint(1)).equal(uint(1));
   const materialColor = uniformArray(PASTELS, 'color').element(int(mat));
@@ -259,15 +261,15 @@ export function overlayMaterial(gpu: GpuSim) {
 
 export function backWallMaterial(gpu: GpuSim) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-  const p = positionWorld;
-  const surf = rock(p, uint(1));
+  const p = positionWorld, q = p.mul(TERRAIN_UV);
+  const surf = rock(q, uint(1));
   const wall = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y)));
-  const skyMix = smoothstep(surfaceY + 0.2, surfaceY + 0.8, p.y.add(noise(vec2(p.x.mul(0.5), 0)).mul(0.4)));
+  const skyMix = smoothstep(surfaceY + 0.2, surfaceY + 0.8, p.y.add(noise(vec2(q.x.mul(0.5), 0)).mul(0.4 / TERRAIN_UV)));
   const vis = explored(gpu, p);
   m.colorNode = mix(FOG, mix(wall, vec3(0), skyMix), vis);
   m.emissiveNode = mix(vec3(0), mix(vec3(0.75, 0.55, 0.4), vec3(0.3, 0.45, 0.75), smoothstep(surfaceY, surfaceY + 3, p.y)), skyMix)
-    .mul(vis).add(fogHaze(p, vis));
-  if (!quality.low) m.normalNode = bumpNormal(surf.w);
+    .mul(vis).add(fogHaze(q, vis));
+  if (!quality.low) m.normalNode = bumpNormal(surf.w.div(TERRAIN_UV));
   return m;
 }
 

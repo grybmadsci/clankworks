@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MATERIALS, type Resource } from '../config';
+import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
@@ -124,7 +124,7 @@ export function Hud() {
 
       {game.intro.phase !== 'done' ? (
         <div className="intro">
-          <div>{game.intro.phase === 'drill' ? `Drilling to the dig site — ${game.intro.offset.toFixed(0)}m to go` : 'Touchdown. Deploying the base…'}</div>
+          <div>{game.intro.phase === 'drill' ? `Drilling to the dig site — ${metres(game.intro.offset).toFixed(0)}m to go` : 'Touchdown. Deploying the base…'}</div>
           <button onClick={() => { unlockAudio(); sim.call('skipIntro'); force((n) => n + 1); }}><kbd>Space</kbd>Skip</button>
         </div>
       ) : (
@@ -601,7 +601,7 @@ function GirderLabel() {
       box.style.display = 'block';
       box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
       box.className = `inspector girder-label${site.error ? ' bad' : ''}`;
-      box.innerHTML = `<h4>${site.length.toFixed(2).replace(/\.?0+$/, '')}m of ${game.girderMax}m</h4>` +
+      box.innerHTML = `<h4>${metres(site.length).toFixed(2).replace(/\.?0+$/, '')}m of ${game.girderMax}m</h4>` +
         `<div><b style="color:${RESOURCE_COLOR.plates}">${iconSvg('plates', 14)}${site.cost}</b> copper plates</div>` +
         (site.error ? `<div class="err">${esc(site.error)}</div>` : '');
     };

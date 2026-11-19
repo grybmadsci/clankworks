@@ -1,4 +1,4 @@
-import { CELL, CHUNK, EXPLORED_BIT, Emit, H, Mat, SKY_ROWS, W, cellIndex } from '../config';
+import { CELL, CHUNK, EXPLORED_BIT, Emit, H, Mat, SKY_ROWS, W, cellIndex, modelCells as S } from '../config';
 import { makeNoise2, mulberry32 } from './rng';
 import { Terrain } from './terrain';
 
@@ -79,7 +79,9 @@ export class WorldGen {
     const i0 = W / 2;
     // The base drills its own shaft down to the start cavern (see Game's intro), 30m deep.
     const startJ = surfaceRow - 120;
-    const floorJ = startJ - 4;
+    // What's laid out round the base and its buildings is in cells sized to the models (`S`: see
+    // MODEL_SCALE), so they fit as they were built to; the rest of the world is the terrain's own.
+    const floorJ = startJ - S(4);
     const terrJ = startJ + 1;
     const emitters: EmitterDef[] = [];
     const ellipse = (ci: number, cj: number, rx: number, ry: number, shell?: Mat, fill?: number) =>
@@ -90,14 +92,14 @@ export class WorldGen {
     };
 
     // Starting cavern with a wide flat floor (room to build beside the base), and Carl's alcove.
-    ellipse(i0, startJ, 24, 7, Mat.Granite);
-    this.add({ kind: 'floor', i0: i0 - 21, i1: i0 + 21, j0: startJ - 9, floorJ, openI0: i0 - 20, openI1: i0 + 20 });
+    ellipse(i0, startJ, S(24), S(7), Mat.Granite);
+    this.add({ kind: 'floor', i0: i0 - S(21), i1: i0 + S(21), j0: startJ - S(9), floorJ, openI0: i0 - S(20), openI1: i0 + S(20) });
     // The debug level widens it to 17m, 3m tall over most of the floor, its ends rounded over.
-    this.roofJ = debug ? floorJ + 12 : 0;
-    if (debug) this.add({ kind: 'room', i0: i0 - 32, i1: i0 + 36, j0: floorJ, j1: floorJ + 11, round: 8, shell: 3 });
+    this.roofJ = debug ? floorJ + S(12) : 0;
+    if (debug) this.add({ kind: 'room', i0: i0 - S(32), i1: i0 + S(36), j0: floorJ, j1: floorJ + S(12) - 1, round: S(8), shell: 3 });
     // Carl's alcove opens off the cavern's left end, under its own granite roof.
-    ellipse(i0 - 27, startJ - 2, 4, 3, Mat.Granite);
-    this.add({ kind: 'ore', i0: i0 + 22, i1: i0 + 36, j0: startJ - 10, j1: startJ + 8, threshold: 0.45, mat: Mat.Copper });
+    ellipse(i0 - S(27), startJ - S(2), S(4), S(3), Mat.Granite);
+    this.add({ kind: 'ore', i0: i0 + S(22), i1: i0 + S(36), j0: startJ - S(10), j1: startJ + S(8), threshold: 0.45, mat: Mat.Copper });
     // One iron vein at the edge of the starting dig range, so the first outpost can be paid for.
     const deposits: WorldLayout['deposits'] = [];
     const vein = (mat: Mat, ci: number, cj: number, w: number, h: number, threshold: number) => {
@@ -107,19 +109,19 @@ export class WorldGen {
     vein(Mat.Iron, i0 + 34, startJ - 17, 6, 5, 0.42);
     // An oxygen-rich grotto, joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
     // under a granite roof that holds 26) that the start area raises no structural warnings.
-    ellipse(i0 - 42, terrJ, 9, 5, Mat.Granite, OXYGEN);
-    tunnel(i0 - 33, terrJ - 2, i0 - 29, startJ - 2, 1.6, OXYGEN);
-    emitters.push({ x: i0 - 42, y: terrJ, radius: 5, type: Emit.Oxygen, rate: 0.02 });
+    ellipse(i0 - S(42), terrJ, 9, 5, Mat.Granite, OXYGEN);
+    tunnel(i0 - S(33), terrJ - S(2), i0 - S(29), startJ - S(2), 1.6, OXYGEN);
+    emitters.push({ x: i0 - S(42), y: terrJ, radius: 5, type: Emit.Oxygen, rate: 0.02 });
     // Toxic pocket under the grotto and an aquifer with an ice rim to the right.
-    ellipse(i0 - 38, terrJ - 24, 8, 4, Mat.Granite, TOXIC);
-    emitters.push({ x: i0 - 38, y: terrJ - 24, radius: 3, type: Emit.Toxic, rate: 0.01 });
+    ellipse(i0 - S(38), terrJ - S(24), 8, 4, Mat.Granite, TOXIC);
+    emitters.push({ x: i0 - S(38), y: terrJ - S(24), radius: 3, type: Emit.Toxic, rate: 0.01 });
     ellipse(i0 + 36, startJ - 40, 11, 6, Mat.Ice, WATER);
     emitters.push({ x: i0 + 36, y: startJ - 40, radius: 3, type: Emit.Water, rate: 0.01 });
 
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.
     const nearStart = (ci: number, cj: number, r: number) =>
-      Math.hypot(ci - i0, cj - startJ) < r || (Math.abs(ci - i0) < 28 && cj > startJ);
+      Math.hypot(ci - i0, cj - startJ) < r || (Math.abs(ci - i0) < S(28) && cj > startJ);
     const spot = (jLo: number, jHi: number, keepOut: number) => {
       for (;;) {
         const ci = 16 + rand() * (W - 32), cj = jLo + rand() * (jHi - jLo);
@@ -163,25 +165,25 @@ export class WorldGen {
     // into it. It starts just past the start cavern, so the showroom's depot at its left end (16
     // cells, with room for both ramps) is in the base's dig range. The turn demo's bays are wider,
     // for its vehicles to drive back and forth in.
-    const gal = level === 'vehicles' ? { tiers: 4, bays: 16, bayCells: 10, depotCells: 16 } : level === 'turns' ? { tiers: 2, bays: 7, bayCells: 18, depotCells: 0 } : null;
-    const tierRows = 10, shelfRows = 2, gi0 = i0 + 24;
+    const gal = level === 'vehicles' ? { tiers: 4, bays: 16, bayCells: S(10), depotCells: S(16) } : level === 'turns' ? { tiers: 2, bays: 7, bayCells: S(18), depotCells: 0 } : null;
+    const tierRows = S(10), shelfRows = 2, gi0 = i0 + S(24);
     if (gal) {
-      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + gal.depotCells + gal.bays * gal.bayCells + 7, j0: floorJ, j1: floorJ + gal.tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
+      this.add({ kind: 'gallery', i0: gi0, i1: gi0 + gal.depotCells + gal.bays * gal.bayCells + S(7), j0: floorJ, j1: floorJ + gal.tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });
     }
 
     this.layout = {
       seed, surfaceRow, startJ, floorJ,
       gallery: gal
         ? { floors: Array.from({ length: gal.tiers }, (_, t) => (floorJ + t * (tierRows + shelfRows)) * CELL),
-          wall: gi0 * CELL, depot: (gi0 + 8) * CELL + 0.1, x0: (gi0 + gal.depotCells + 4) * CELL, bayW: gal.bayCells * CELL, bays: gal.bays }
+          wall: gi0 * CELL, depot: (gi0 + S(8)) * CELL + 0.1, x0: (gi0 + gal.depotCells + S(4)) * CELL, bayW: gal.bayCells * CELL, bays: gal.bays }
         : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).
-      carl: { x: wx(i0 - 27), y: (startJ - 5) * CELL },
-      grotto: { x: wx(i0 - 42), y: (terrJ - 5) * CELL, w: 2.8, h: 2.2 },
+      carl: { x: wx(i0 - S(27)), y: (startJ - S(5)) * CELL },
+      grotto: { x: wx(i0 - S(42)), y: (terrJ - S(5)) * CELL, w: 2.8, h: 2.2 },
       // Clear of the base's wings (see WINGS): the left one between the stockpile racks and the
       // furnace, the right ones either side of the depot's shed, one just right of the boiler.
-      strutCols: debug ? [i0 - 24, i0 - 13, i0 + 7, i0 + 18, i0 + 28] : [i0 - 13, i0 + 7, i0 + 18],
+      strutCols: (debug ? [-28, -13, 7, 18, 28] : [-13, 7, 18]).map((c) => i0 + S(c)),
       emitters,
       deposits,
       surfaceY: (surfaceRow + Math.round((this.nA(i0 * 0.05, 3.7) - 0.5) * 5) + 1) * CELL,
@@ -282,7 +284,7 @@ export class WorldGen {
         // Caves near the surface start breathable unless they hold toxic gas.
         if (open && j >= startJ - 8 && fluid[k * 4 + TOXIC] === 0) fluid[k * 4 + OXYGEN] = 1;
         temp[k] = fluid[k * 4 + MAGMA] > 0 ? 1100 : geotherm(j);
-        if (open && this.layout.strutCols.includes(i) && j >= floorJ && j < Math.max(startJ + 8, this.roofJ)) t.strut[k] = 1;
+        if (open && this.layout.strutCols.includes(i) && j >= floorJ && j < Math.max(startJ + S(8), this.roofJ)) t.strut[k] = 1;
       }
     }
   }
@@ -292,7 +294,7 @@ export class WorldGen {
     const floorBelow = (i: number, j: number) => { while (j > 0 && t.isOpen(i, j - 1)) j--; return j; };
     const { startJ } = this.layout;
     const i0 = W / 2;
-    this.layout.carl = { x: wx(i0 - 27), y: floorBelow(i0 - 27, startJ - 2) * CELL };
-    this.layout.grotto.y = floorBelow(i0 - 42, startJ + 1) * CELL;
+    this.layout.carl = { x: wx(i0 - S(27)), y: floorBelow(i0 - S(27), startJ - S(2)) * CELL };
+    this.layout.grotto.y = floorBelow(i0 - S(42), startJ + 1) * CELL;
   }
 }

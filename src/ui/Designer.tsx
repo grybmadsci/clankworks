@@ -1,6 +1,7 @@
 // The vehicle design panel, opened by clicking a depot (or Vehicle, V): a blueprint of the vehicle
 // on a drafting sheet, redrawn as the parts are picked from the list beside it, with its figures
 // along the bottom and the Build lever.
+import { metres } from '../config';
 import { useEffect, useState } from 'react';
 import { DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import type { HudState } from '../worker/protocol';
@@ -294,11 +295,11 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         </g>
       )}
       {/* Dimensions: overall length, wheelbase and height */}
-      {span(back, tip, ground - 0.18, `${(tip - back).toFixed(2)} m`)}
-      {span(g.wheelXs[0], g.wheelXs[g.wheelXs.length - 1], ground - 0.09, `wheelbase ${(g.wheelXs[g.wheelXs.length - 1] - g.wheelXs[0]).toFixed(2)} m`)}
+      {span(back, tip, ground - 0.18, `${metres(tip - back).toFixed(2)} m`)}
+      {span(g.wheelXs[0], g.wheelXs[g.wheelXs.length - 1], ground - 0.09, `wheelbase ${metres(g.wheelXs[g.wheelXs.length - 1] - g.wheelXs[0]).toFixed(2)} m`)}
       <g className="dim">
         <line x1={1.12} y1={-ground} x2={1.12} y2={-(d.droneBay ? g.bayY + 0.007 : 0.405)} markerStart="url(#bp-arrow)" markerEnd="url(#bp-arrow)" />
-        <text x={1.15} y={-(ground + (d.droneBay ? g.bayY : 0.405)) / 2} className="side">{((d.droneBay ? g.bayY + 0.007 : 0.405) - ground).toFixed(2)} m</text>
+        <text x={1.15} y={-(ground + (d.droneBay ? g.bayY : 0.405)) / 2} className="side">{metres((d.droneBay ? g.bayY + 0.007 : 0.405) - ground).toFixed(2)} m</text>
       </g>
       {callouts.map((c) => (
         <g key={c.tag} className={`callout${hover === c.slot ? ' hot' : ''}`}>

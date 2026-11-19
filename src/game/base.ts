@@ -1,9 +1,9 @@
-import { CELL } from '../config';
+import { CELL, MODEL_SCALE } from '../config';
 
 type Vec = { x: number; y: number };
 
-/** Drones only take dig orders within this distance (world units) of the base. */
-export const DIG_RADIUS = 11;
+/** Drones only take dig orders within this distance of the base: 11m of terrain (see MODEL_SCALE). */
+export const DIG_RADIUS = 11 / MODEL_SCALE;
 /** The base's footprint: its width, and the height of its landing deck (drones dock just above). */
 export const HUB = { w: 2.3, h: 1.035 };
 /**
