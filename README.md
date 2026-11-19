@@ -168,16 +168,19 @@ bottom, a title block where you can name it, and the Build lever. The parts (`VE
 
 | Slot | Choices |
 | --- | --- |
-| Chassis | Short (two axles, 3 plates, 2 deck slots) or long (three axles, a double one at the rear, 5 plates, 3 deck slots; it pulls about 15% less up a climb) |
-| Frame | Light duty (rated for 2 t of fittings) or heavy duty (+2 iron bars, rated for 3.5 t, a riveted I-beam under it) |
-| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
+| Chassis | Short (two axles, 3 plates, 2 deck slots, the bin hung off its back) or long (three axles, a double one at the rear with the bin riding on the frame over it, 5 plates, 3 deck slots; it pulls about 15% less up a climb). Both are the same from the drill back to the cab: the boiler, cab and stacks are set out from the front |
+| Frame | Light duty (rated for 2 t of fittings, a welded copper truss) or heavy duty (+2 iron bars, rated for 3.5 t, solid with a riveted I-beam under it, on bigger rear tyres) |
+| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, long chassis only, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
 | Drill | Light (2 plates) or heavy (+3 iron bars: cuts 75% faster, and hardness slows it less) |
 | Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, a fatter, longer boiler with twin stacks and a flywheel) |
 | Drone bay | None, or a landing deck on the roof for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
-vehicle for 8 plates. A design whose fittings outweigh its frame's rating, or whose bin and bay
-need more deck than its chassis has, can't be built. Torque is real: the engine caps the wheel
+vehicle for 8 plates. A design whose fittings outweigh its frame's rating, whose bin and bay
+need more deck than its chassis has, or with a large bin on the short chassis, can't be built.
+The heavy-duty frame's bigger rear tyres swap ends as it turns round (`wheelRadii` in `tech.ts`),
+each axle set so every tyre stands on the same line; a bigger wheel turns slower and its motor
+gets more torque, so it keeps pace and pushes as hard at the ground. Torque is real: the engine caps the wheel
 motors' force (the brakes aren't capped), and mass counts, the design's and the rock in its bin,
 so a big bin on a light engine can stall on the ramps it cuts once it's full. The panel shows the
 steepest climb empty and full against the 26° a fully raised drill cuts, and says when it falls
@@ -195,8 +198,8 @@ base. A bay counts as a landing pad, so a new drone may be built straight onto i
 vehicle is scrapped its drone flies home, or with no pad free is packed away for 3 plates. You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
 about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` dumps the bucket behind it, `P` calls drones
-to fetch the bucket, and right-click gets out; the camera follows it. The drill always leads: driving the
-other way (or `F`) turns it around: the short light-duty vehicle hops, turning in the air, and
+to fetch the bucket, and right-click gets out; the camera follows it. Driving the other way
+reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turning in the air, and
 anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
 up with it). The physics holds the hull and wheels still meanwhile. The drill cuts
 a bore about 1.2m tall into any rock except bedrock (slowly for the hard stuff), into a 40-cell
@@ -265,7 +268,7 @@ on the lowest tier, so new designs can be built and driven out among them.
 side by side: each of seven vehicles drives back and forth along its bay and turns its own way
 at each end, a short wheelbase on the lower tier and a long one above (`TURN_STYLES` in
 `tech.ts`, drawn by `turnPoses` in `Entities.tsx`). Four move the ends across a hull that stays
-put: *swing* (drill and bin tuck in and swing past each other), *over the top*
+put (its fittings swap ends halfway, so the boiler stays at the front): *swing* (drill and bin tuck in and swing past each other), *over the top*
 (the drill arcs over the roof, the bin over behind it), *turret* (both turn round together on a
 turntable) and *retract* (both draw into the hull and push out of the other end). Three turn
 the whole vehicle about, so the hull's fittings end up mirrored too: *jack and spin* (a jack
@@ -305,7 +308,7 @@ The toolbar has three sections:
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
-| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `F`, right-click | Drive, aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around, get out |
+| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `Q`, right-click | Drive (forward or in reverse), aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 

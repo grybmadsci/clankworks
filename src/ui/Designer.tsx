@@ -2,7 +2,7 @@
 // on a drafting sheet, redrawn as the parts are picked from the list beside it, with its figures
 // along the bottom and the Build lever.
 import { useEffect, useState } from 'react';
-import { DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, vehicleGeom, vehicleStats } from '../game/tech';
+import { DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import type { HudState } from '../worker/protocol';
 import { Chips, affords } from './resources';
 import { sim } from './sim';
@@ -134,6 +134,19 @@ function Specs({ stats }: { stats: VehicleStats }) {
   );
 }
 
+/** The light-duty frame's side truss, as the model builds it (TrussFrame in Entities.tsx). */
+function Truss({ hw }: { hw: number }) {
+  const len = 2 * hw + 0.02, n = Math.max(2, Math.round(len / 0.09)), pw = len / n, top = -0.003, bottom = 0.063;
+  const zig = Array.from({ length: n + 1 }, (_, k) => [-len / 2 + k * pw, k % 2 ? top : bottom]);
+  return (
+    <>
+      <rect x={-len / 2} y={top - 0.007} width={len} height={0.014} />
+      <rect x={-len / 2} y={bottom - 0.007} width={len} height={0.014} />
+      <polyline className="thin" points={zig.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(' ')} />
+    </>
+  );
+}
+
 /**
  * The side elevation, drawn from the same geometry the game builds (see vehicleGeom), in metres
  * with y up: hull and frame, boiler and stacks, wheels, drill, bin and bay, each a group the
@@ -141,14 +154,16 @@ function Specs({ stats }: { stats: VehicleStats }) {
  * its part, so a changed part is redrawn (its lines ink in again).
  */
 function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null }) {
-  const g = vehicleGeom(d), hw = g.hw;
+  const g = vehicleGeom(d), hw = g.hw, fx = g.foreX, radii = wheelRadii(g, 1);
   const heavyEngine = d.engine === 'heavy';
   const grow = d.bin === 'large' ? 1.3 : 1;
-  const bx = -(g.bucketX + (grow - 1) * 0.12);
-  const tub = [[-0.1, 0], [0.1, 0], [0.1, 0.2], [-0.17, 0.2]].map(([x, y]) => [bx + x * grow, 0.03 + y * grow]);
+  // The bin hangs off the back of the short chassis, and rides on the long one's frame.
+  const bx = -(g.bucketX + (g.binOnDeck ? 0 : (grow - 1) * 0.12)), by = g.bucketY + 0.01;
+  const tub = [[-0.1, 0], [0.1, 0], [0.1, 0.2], [-0.17, 0.2]].map(([x, y]) => [bx + x * grow, by + y * grow]);
+  const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14);
   const bit = d.drill === 'heavy' ? 1.18 : 1;
   const tip = g.pivotX + g.drillLen * bit * 0.86;
-  const stacks = d.droneBay ? (heavyEngine ? [-0.2, -0.28] : [-0.2]) : heavyEngine ? [-0.13, -0.21] : [-0.13];
+  const stacks = g.stacks;
   const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
   const bw = 0.15 * (heavyEngine ? 1.1 : 1), br = 0.07 * (heavyEngine ? 1.2 : 1);
   const cls = (slot: Slot | Slot[]) => ((Array.isArray(slot) ? slot : [slot]).includes(hover!) ? 'part hot' : 'part');
@@ -157,7 +172,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
   const callouts: { tag: string; slot: Slot; at: [number, number]; to: [number, number] }[] = [
     { tag: 'A', slot: 'length', at: [0.75, -0.53], to: [g.wheelXs[g.wheelXs.length - 1] + 0.1, g.wheelY - 0.1] },
     { tag: 'B', slot: 'frame', at: [-0.75, -0.53], to: [-hw + 0.03, d.frame === 'heavy' ? -0.085 : -0.05] },
-    { tag: 'C', slot: 'bin', at: [bx - 0.18, 0.5], to: [bx - 0.05, 0.2 * grow] },
+    { tag: 'C', slot: 'bin', at: [bx - 0.18, 0.55], to: [bx - 0.05, by + 0.17 * grow] },
     { tag: 'D', slot: 'drill', at: [tip + 0.02, 0.42], to: [tip - 0.12, g.pivotY + 0.03] },
     { tag: 'E', slot: 'engine', at: [-0.42, 0.62], to: [stacks[stacks.length - 1], 0.38] },
     ...(d.droneBay ? [{ tag: 'F', slot: 'droneBay' as Slot, at: [0.4, 0.66] as [number, number], to: [g.bayX + 0.12, g.bayY + 0.01] as [number, number] }] : []),
@@ -180,24 +195,28 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       <line className="ground-line" x1={-1.25} y1={-ground} x2={1.25} y2={-ground} />
       {/* A: chassis and wheels */}
       <g key={`w${d.length}`} className={cls('length')}>
-        {g.wheelXs.map((wx) => (
-          <g key={wx}>
-            <circle cx={wx} cy={-g.wheelY} r={g.wheelR} />
-            <circle cx={wx} cy={-g.wheelY} r={0.093} />
-            <circle className="thin dashed" cx={wx} cy={-g.wheelY} r={0.07} />
-            <path className="thin" d={`M${wx - 0.168 * Math.cos(0.5)} ${-g.wheelY - 0.168 * Math.sin(0.5)} A0.168 0.168 0 0 1 ${wx + 0.168 * Math.cos(0.5)} ${-g.wheelY - 0.168 * Math.sin(0.5)}`} />
-            <line className="center" x1={wx} y1={-g.wheelY - 0.17} x2={wx} y2={-g.wheelY + 0.17} />
-          </g>
-        ))}
-        <polyline points={pts([[-(hw - 0.14), 0], [-(hw - 0.14), 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
-        <circle className="thin" cx={-0.12} cy={-0.06} r={0.028} />
-        <path className="thin" d={`M0.155 -0.13 A0.065 0.065 0 0 1 0.285 -0.13`} />
+        {g.wheelXs.map((wx, n) => {
+          const k = radii[n] / g.wheelR, wy = axleY(g, radii[n]), gr = 0.168 * k;
+          return (
+            <g key={wx}>
+              <circle cx={wx} cy={-wy} r={radii[n]} />
+              <circle cx={wx} cy={-wy} r={0.093 * k} />
+              <circle className="thin dashed" cx={wx} cy={-wy} r={0.07 * k} />
+              <path className="thin" d={`M${wx - gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)} A${gr} ${gr} 0 0 1 ${wx + gr * Math.cos(0.5)} ${-wy - gr * Math.sin(0.5)}`} />
+              <line className="center" x1={wx} y1={-wy - gr} x2={wx} y2={-wy + gr} />
+            </g>
+          );
+        })}
+        <polyline points={pts([[bodyBack, 0], [bodyBack, 0.12], [hw - 0.1, 0.12], [hw - 0.1, 0]])} />
+        <circle className="thin" cx={-0.12 + fx} cy={-0.06} r={0.028} />
+        <path className="thin" d={`M${0.155 + fx} -0.13 A0.065 0.065 0 0 1 ${0.285 + fx} -0.13`} />
       </g>
-      {/* B: the frame, and the heavy-duty I-beam under it */}
+      {/* B: the frame: the light-duty truss, or the heavy-duty beam with its I-beam under it */}
       <g key={`f${d.length}${d.frame}`} className={cls('frame')}>
-        <rect x={-hw - 0.01} y={-0.01} width={2 * hw + 0.02} height={0.08} />
+        {d.frame === 'light' && <Truss hw={hw} />}
         {d.frame === 'heavy' && (
           <>
+            <rect x={-hw - 0.01} y={-0.01} width={2 * hw + 0.02} height={0.08} />
             <rect x={-hw + 0.04} y={0.07} width={2 * hw - 0.08} height={0.03} />
             {Array.from({ length: Math.round(hw * 20) }, (_, n) => <circle key={n} className="rivet" cx={-hw + 0.06 + (n * (2 * hw - 0.12)) / (Math.round(hw * 20) - 1)} cy={0.03} r={0.008} />)}
           </>
@@ -205,14 +224,14 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       </g>
       {/* E: boiler, stacks and the heavy engine's flywheel */}
       <g key={`e${d.engine}${d.droneBay}`} className={cls('engine')}>
-        <rect x={-0.04 - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
-        {[-0.15, 0.15].map((x) => <line key={x} className="thin" x1={-0.04 + x * (bw / 0.15)} y1={-0.19 - br} x2={-0.04 + x * (bw / 0.15)} y2={-0.19 + br} />)}
-        <path d={`M${0.02 - 0.035} ${-0.19 - br} A0.035 0.035 0 0 1 ${0.02 + 0.035} ${-0.19 - br}`} />
+        <rect x={-0.04 + fx - bw} y={-0.19 - br} width={2 * bw} height={2 * br} rx={0.02} />
+        {[-0.15, 0.15].map((x) => <line key={x} className="thin" x1={-0.04 + fx + x * (bw / 0.15)} y1={-0.19 - br} x2={-0.04 + fx + x * (bw / 0.15)} y2={-0.19 + br} />)}
+        <path d={`M${0.02 + fx - 0.035} ${-0.19 - br} A0.035 0.035 0 0 1 ${0.02 + fx + 0.035} ${-0.19 - br}`} />
         {stacks.map((x) => <polyline key={x} points={pts([[x - 0.028, 0.25], [x - 0.024, 0.365], [x - 0.042, 0.405], [x + 0.042, 0.405], [x + 0.024, 0.365], [x + 0.028, 0.25]])} />)}
         {heavyEngine && (
           <g>
-            <circle cx={0.1} cy={-0.19} r={0.05} />
-            {[0, 1, 2].map((n) => <line key={n} className="thin" x1={0.1 + 0.05 * Math.cos((n * Math.PI) / 3)} y1={-0.19 - 0.05 * Math.sin((n * Math.PI) / 3)} x2={0.1 - 0.05 * Math.cos((n * Math.PI) / 3)} y2={-0.19 + 0.05 * Math.sin((n * Math.PI) / 3)} />)}
+            <circle cx={0.1 + fx} cy={-0.19} r={0.05} />
+            {[0, 1, 2].map((n) => <line key={n} className="thin" x1={0.1 + fx + 0.05 * Math.cos((n * Math.PI) / 3)} y1={-0.19 - 0.05 * Math.sin((n * Math.PI) / 3)} x2={0.1 + fx - 0.05 * Math.cos((n * Math.PI) / 3)} y2={-0.19 + 0.05 * Math.sin((n * Math.PI) / 3)} />)}
           </g>
         )}
       </g>
@@ -230,7 +249,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       <g key={`c${d.bin}${d.length}`} className={cls('bin')}>
         <polygon points={pts(tub)} />
         <polygon className="fill" points={pts([tub[0], tub[1], [tub[1][0], tub[1][1] + 0.12 * grow], [tub[0][0] + (tub[3][0] - tub[0][0]) * 0.6, tub[1][1] + 0.12 * grow]])} />
-        <circle className="thin" cx={bx - 0.1 * grow} cy={-0.025} r={0.014} />
+        <circle className="thin" cx={bx - 0.1 * grow} cy={-(by - 0.005)} r={0.014} />
       </g>
       {/* F: the drone bay, with a phantom drone over it */}
       {d.droneBay && (

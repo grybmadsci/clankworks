@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -193,6 +193,8 @@ export interface Vehicle {
   loadMass: number;
   /** Where each wheel's joint is on the hull (x), as last set (see axleSide). */
   axles: number[];
+  /** Each wheel's radius, as last set (see wheelRadii: a heavy-duty frame's rear ones are bigger). */
+  wheelRs: number[];
   body: RAPIER.RigidBody;
   wheels: RAPIER.RigidBody[];
   motors: RAPIER.RevoluteImpulseJoint[];
@@ -1546,7 +1548,7 @@ export class Game {
     free.design = d;
     // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
     // clears a fence at either end.
-    const g = vehicleGeom(d), front = g.pivotX + g.drillLen, back = g.bucketX + 0.12;
+    const g = vehicleGeom(d), front = g.pivotX + g.drillLen, back = g.binOnDeck ? g.hw : g.bucketX + 0.12;
     const x = free.x + (back - front) / 2;
     const v = this.spawnVehicle({ x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
     this.designing = null;
@@ -1565,17 +1567,19 @@ export class Game {
     // VEHICLE.wheelShare), so a heavier design is harder for its engine to haul uphill.
     const mass = stats.mass * VEHICLE.massScale, hullShare = 1 - VEHICLE.wheelShare * geom.wheelXs.length;
     this.physics.createCollider(RAPIER.ColliderDesc.cuboid(geom.hw, geom.hh).setDensity((mass * hullShare) / (4 * geom.hw * geom.hh)).setFriction(0.05).setCollisionGroups(chassisGroups), body);
-    const wheelDensity = (mass * VEHICLE.wheelShare) / (Math.PI * geom.wheelR ** 2);
+    // Each wheel's mass is set rather than its density, so it keeps it as it changes size in a turn.
+    const wheelRs = wheelRadii(geom, 1);
     const wheels: RAPIER.RigidBody[] = [], motors: RAPIER.RevoluteImpulseJoint[] = [];
-    for (const wx of geom.wheelXs) {
-      const wheel = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + geom.wheelY).setCcdEnabled(true));
-      this.physics.createCollider(RAPIER.ColliderDesc.ball(geom.wheelR).setDensity(wheelDensity).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
-      const joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: geom.wheelY }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
+    geom.wheelXs.forEach((wx, n) => {
+      const ay = axleY(geom, wheelRs[n]);
+      const wheel = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + ay).setCcdEnabled(true));
+      this.physics.createCollider(RAPIER.ColliderDesc.ball(wheelRs[n]).setMass(mass * VEHICLE.wheelShare).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
+      const joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: ay }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
       wheels.push(wheel);
       motors.push(joint);
-    }
+    });
     const v: Vehicle = {
-      id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs],
+      id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
     };
     this.vehiclesBuilt++;
@@ -1691,13 +1695,14 @@ export class Game {
   dumpBucket() {
     const v = this.driving;
     if (!v) return;
-    const p = v.body.translation();
-    const n = this.spill(p.x - v.facing * 0.7, p.y, v.bucket, -v.facing);
+    // Behind it: past the short chassis's bucket, or the long one's tail.
+    const p = v.body.translation(), back = Math.max(0.7, v.geom.hw + 0.15);
+    const n = this.spill(p.x - v.facing * back, p.y, v.bucket, -v.facing);
     if (!n) return this.warn('The bucket is empty.', 'hints');
     v.bucket = {};
     v.fullWarned = false;
     v.pickup = false;
-    this.gpu?.burst(p.x - v.facing * 0.7, p.y, 30, Mat.Dirt, 1.2, 0.2);
+    this.gpu?.burst(p.x - v.facing * back, p.y, 30, Mat.Dirt, 1.2, 0.2);
   }
 
   /**
@@ -1717,7 +1722,7 @@ export class Game {
 
   /** Where drones hover to load from a vehicle: over its bucket. */
   bucketPos(v: Vehicle) {
-    return this.chassisPoint(v, -v.facing * v.geom.bucketX, 0.38);
+    return this.chassisPoint(v, -v.facing * v.geom.bucketX, v.geom.bucketY + 0.36);
   }
 
   /** A point in a vehicle's hull frame (x forward-right, y up), in world space. */
@@ -1736,7 +1741,7 @@ export class Game {
     return -v.turn.to + 2 * v.turn.to * e;
   }
 
-  /** Turn the vehicle being driven around, so the drill points the other way. */
+  /** Turn the vehicle being driven around (Q), so the drill points the other way. */
   turnVehicle() {
     if (this.driving) this.startTurn(this.driving);
   }
@@ -1754,7 +1759,8 @@ export class Game {
     if (v.turn) return idle;
     if (d.wait > 0) {
       d.wait -= dt;
-      return d.wait > 0 ? idle : { throttle: -v.facing * 0.4, tilt: 0, drill: false };
+      if (d.wait <= 0) this.startTurn(v);
+      return idle;
     }
     const x = v.body.translation().x, end = v.facing === 1 ? d.x1 : d.x0;
     if ((x - end) * v.facing >= 0) { d.wait = 0.8; return idle; }
@@ -1921,9 +1927,8 @@ export class Game {
   private updateVehicles(dt: number) {
     for (const v of [...this.vehicles]) {
       const input = v === this.driving ? this.drive : v.demo ? this.demoInput(v, dt) : { throttle: 0, tilt: 0, drill: false };
-      // The drill always leads: driving the other way turns the vehicle around first, and it holds
-      // still while it does.
-      if (input.throttle && Math.sign(input.throttle) !== v.facing) this.startTurn(v);
+      // Driving the other way reverses; only a turn (Q) points the drill the other way, and it holds
+      // still while it turns.
       if (v.turn) {
         v.turn.t += dt;
         if (v.turn.t >= turnTime(v) / 2 && v.facing !== v.turn.to) v.facing = v.turn.to;
@@ -1945,27 +1950,31 @@ export class Game {
       // climb; the brakes have no such limit. The axles are locked together, so the torque goes to
       // the wheels doing the work: those held back from their target speed by the load share it,
       // and a wheel spinning free on a bump (a long hull rocks between its axles) takes none of it
-      // from them. With none held back, it's shared by all.
+      // from them. With none held back, it's shared by all. `speed` is for a wheel of the standard
+      // radius: a bigger one turns slower to keep pace, and gets more torque for the same push at
+      // the ground, so the climb figures (vehicleStats) hold whatever its tyres.
       const want = Math.abs(throttle) * VEHICLE.wheelSpeed, speed = Math.sign(throttle) * Math.min(want, v.crawl);
-      const spin = v.body.angvel();
-      const working = v.wheels.map((w) => Math.abs(-speed - (w.angvel() - spin)) > Math.max(0.3, 0.15 * Math.abs(speed)));
+      const spin = v.body.angvel(), size = v.wheelRs.map((r) => r / v.geom.wheelR);
+      const working = v.wheels.map((w, n) => Math.abs(-speed / size[n] - (w.angvel() - spin)) > Math.max(0.3, 0.15 * Math.abs(speed / size[n])));
       const pulling = working.filter(Boolean).length || v.wheels.length;
       v.motors.forEach((m, n) => {
-        const force = !throttle ? 1e6 : working[n] || pulling === v.wheels.length ? v.stats.torque / pulling : 0.05 * v.stats.torque;
+        const force = !throttle ? 1e6 : (working[n] || pulling === v.wheels.length ? v.stats.torque / pulling : 0.05 * v.stats.torque) * size[n];
         if (force !== v.motorCap[n]) { v.motorCap[n] = force; m.setMotorMaxForce(force); }
-      });
-      for (const m of v.motors) {
         if (rearing) m.configureMotorVelocity(0, 0);
-        else m.configureMotorVelocity(-speed, throttle ? (30 * want) / Math.abs(speed) : v.turn ? 40 : 12);
-      }
+        else m.configureMotorVelocity(-speed / size[n], throttle ? (30 * want) / Math.abs(speed) : v.turn ? 40 : 12);
+      });
       // The long chassis's middle axle slides across as it turns round, its wheel rolling along
-      // the ground at the pace its joint moves rather than being dragged.
-      const axles = axleOffsets(v.geom, this.axleSide(v));
+      // the ground at the pace its joint moves rather than being dragged; and bigger rear tyres
+      // (a heavy-duty frame's) swap ends with it, each axle raised or lowered so its foot stays put.
+      const side = this.axleSide(v), axles = axleOffsets(v.geom, side), radii = wheelRadii(v.geom, side);
       axles.forEach((x, n) => {
-        if (Math.abs(x - v.axles[n]) < 1e-5) return;
-        v.motors[n].setAnchor1({ x, y: v.geom.wheelY });
-        v.motors[n].configureMotorVelocity(-(x - v.axles[n]) / dt / v.geom.wheelR, 40);
+        const r = radii[n];
+        if (Math.abs(x - v.axles[n]) < 1e-5 && Math.abs(r - v.wheelRs[n]) < 1e-5) return;
+        if (r !== v.wheelRs[n]) v.wheels[n].collider(0).setRadius(r);
+        v.motors[n].setAnchor1({ x, y: axleY(v.geom, r) });
+        v.motors[n].configureMotorVelocity(-(x - v.axles[n]) / dt / r, 40);
         v.axles[n] = x;
+        v.wheelRs[n] = r;
         v.wheels[n].wakeUp();
       });
       if (throttle) for (const w of v.wheels) w.wakeUp();

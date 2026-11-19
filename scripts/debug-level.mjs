@@ -65,22 +65,30 @@ try {
   check(panel.cost === '8' && panel.build && first.n === 1 && first.wheels === 2 && first.open === null && first.design === JSON.stringify({ length: 'short', frame: 'light', bin: 'small', drill: 'light', engine: 'light', droneBay: false }),
     `V opens the vehicle design panel; its default design costs 8 plates and Build makes the standard vehicle (${JSON.stringify({ panel, first })})`);
 
-  // Down the depot's ramp (it's fenced where it meets the base), then drive left: the vehicle
-  // turns round in place first, then drives off drill first.
+  // Down the depot's ramp (it's fenced where it meets the base), then drive left: it reverses,
+  // drill still pointing right. Q turns it round in place, and then it drives off drill first.
   await page.keyboard.down('d');
   await fastForward(0.8);
   await page.keyboard.up('d');
   await fastForward(2.5);
   const parked = await vehicle();
   await page.keyboard.down('a');
+  await fastForward(0.12);
+  await page.keyboard.up('a');
+  await fastForward(1);
+  const reversed = await vehicle();
+  await page.keyboard.press('q');
   await fastForward(0.5);
   const mid = await vehicle();
+  await fastForward(2.5);
+  await page.keyboard.down('a');
   await fastForward(1.5);
   await page.keyboard.up('a');
   const left = await vehicle();
-  console.log('turn', JSON.stringify({ parked, mid, left }));
-  check(parked.facing === 1 && mid.turning && Math.abs(mid.x - parked.x) < 0.05, 'driving the other way turns the vehicle round while it holds still');
-  check(left.facing === -1 && !left.turning && left.x < parked.x - 0.5, 'then it drives off with the drill leading');
+  console.log('turn', JSON.stringify({ parked, reversed, mid, left }));
+  check(parked.facing === 1 && reversed.facing === 1 && !reversed.turning && reversed.x < parked.x - 0.1, `driving the other way reverses, drill still leading the other way (${(reversed.x - parked.x).toFixed(2)}m)`);
+  check(mid.turning && Math.abs(mid.x - reversed.x) < 0.05, `Q turns the vehicle round while it holds still (${JSON.stringify(mid)}, from ${reversed.x.toFixed(2)})`);
+  check(left.facing === -1 && !left.turning && left.x < reversed.x - 0.5, 'then it drives off with the drill leading');
 
   // A turn part-way through, for a look.
   await sim(() => { const g = window.__game, p = g.vehicles[0].body.translation(); g.paused = true; window.__view.goto(p.x, p.y + 0.2); });
@@ -135,7 +143,7 @@ try {
   await sim(() => { const g = window.__game, d = g.depots[0]; g.tool = 'select'; g.useTool(d.x + 0.5, d.y + 0.6, false); });
   await page.waitForSelector('.designer', { timeout: 5000 });
   for (const part of ['Long wheelbase', 'Heavy duty', 'Large bin', 'Heavy drill', 'Drone bay']) await page.locator('.parts button', { hasText: part }).first().click();
-  const drawn = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, note: document.querySelector('.designer-act p')?.textContent, axles: document.querySelectorAll('.blueprint circle[r="0.14"]').length }));
+  const drawn = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, note: document.querySelector('.designer-act p')?.textContent, axles: document.querySelectorAll('.blueprint circle[r="0.14"]').length, rear: document.querySelectorAll('.blueprint circle[r="0.16"]').length }));
   await page.screenshot({ path: 'smoke-designer-built.png' });
   await page.locator('.title-block input').fill('Big Bertha');
   // The smelter is still at work, so measure what Build takes right around the click.
@@ -150,9 +158,9 @@ try {
     };
   }, stock);
   console.log('designed', JSON.stringify({ drawn, big }));
-  check(drawn.axles === 3 && /Underpowered when full/.test(drawn.note) && big.name === 'Big Bertha' && big.wheels === 3 && big.cap === 280 && big.bay
+  check(drawn.axles === 1 && drawn.rear === 2 && /Underpowered when full/.test(drawn.note) && big.name === 'Big Bertha' && big.wheels === 3 && big.cap === 280 && big.bay
     && big.cost === JSON.stringify({ plates: 15, ironBars: 5 }) && Math.abs(big.paid[0] - 15) <= 1 && Math.abs(big.paid[1] - 5) <= 1,
-    `clicking the depot opens its design panel: a long heavy-duty build with a large bin, heavy drill and drone bay is drawn on three axles, warns it's underpowered full, costs 15 plates and 5 iron bars, and builds as designed (${big.wheels} wheels, a ${big.cap}-cell bin)`);
+    `clicking the depot opens its design panel: a long heavy-duty build with a large bin, heavy drill and drone bay is drawn on three axles (bigger tyres on the rear two), warns it's underpowered full, costs 15 plates and 5 iron bars, and builds as designed (${big.wheels} wheels, a ${big.cap}-cell bin)`);
 
   // A 26° ramp, shaved smooth like a drilled one, rising to the right of the depot: with a full
   // bin a light engine stalls at its foot, a heavy engine climbs it until its drill meets the dirt
@@ -229,7 +237,7 @@ try {
   const axle = () => sim(() => {
     const g = window.__game, v = g.vehicles[0], p = v.body.translation(), a = v.body.rotation();
     const local = (w) => { const q = w.translation(); return +((q.x - p.x) * Math.cos(a) + (q.y - p.y) * Math.sin(a)).toFixed(3); };
-    return { facing: v.facing, mid: +v.axles[1].toFixed(3), wheel: local(v.wheels[1]), rot: +a.toFixed(3) };
+    return { facing: v.facing, mid: +v.axles[1].toFixed(3), wheel: local(v.wheels[1]), rot: +a.toFixed(3), rs: v.wheels.map((w) => +w.collider(0).radius().toFixed(3)) };
   });
   const a0 = await axle();
   // Halfway through the turn (however long its turn style takes), and once it's done.
@@ -247,6 +255,9 @@ try {
   check(a0.mid === -a0.facing * 0.11 && Math.abs(a1.mid) < 0.1 && a2.mid === -a2.facing * 0.11 && a2.facing === -a0.facing
     && Math.abs(a2.wheel - a2.mid) < 0.02 && Math.abs(a1.rot - a0.rot) < 0.05 && Math.abs(a2.rot - a0.rot) < 0.05,
     `turning round, the long chassis's middle axle crosses over so the double axle stays at the rear (${a0.mid} → ${a1.mid} → ${a2.mid}, its wheel at ${a2.wheel})`);
+  // It's heavy duty: bigger tyres on the rear pair, the end ones swapping sizes as it turns.
+  check(a0.rs.join() === (a0.facing === 1 ? '0.16,0.16,0.14' : '0.14,0.16,0.16') && a2.rs.join() === [...a0.rs].reverse().join(),
+    `a heavy-duty frame's rear tyres are bigger, and swap ends as it turns round (${a0.rs} → ${a2.rs})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every design, all parked and upright, and a depot.

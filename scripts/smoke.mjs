@@ -837,8 +837,7 @@ try {
     return { shaft: [cj + 8, j], shaftX: (ci + 0.5) * 0.25, depotRow: Math.floor(d.y / 0.25), pathTop: !!g.route(d.x, d.y + 1.5, (ci + 0.5) * 0.25, (j + 1) * 0.25, 0.3) };
   });
   // Away from the depot (or parking there would unload it), with the bucket under the shaft:
-  // driven there rather than for a set time, since how long it takes to turn round (it drove home
-  // facing left) depends on its turn style.
+  // driven there rather than for a set time.
   await hold(true);
   await page.keyboard.down('d');
   for (let n = 0; n < 50 && await sim((x) => { const g = window.__game; return g.bucketPos(g.vehicles[0]).x < x || g.vehicles[0].turn; }, pickup.shaftX - 0.05); n++) await fastForward(0.1);

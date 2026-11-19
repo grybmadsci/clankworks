@@ -93,7 +93,8 @@ export function Hud() {
       if (e.key === 'v') sim.call('openDesigner');
       if (game.driving && e.key === 'g') sim.call('callDrone');
       if (game.driving && e.key === 'e') sim.call('dumpBucket');
-      if (game.driving && e.key === 'f') sim.call('turnVehicle');
+      // Q turns the vehicle round (F too, as it used to); driving the other way reverses.
+      if (game.driving && (e.key === 'q' || e.key === 'f')) sim.call('turnVehicle');
       if (game.driving && e.key === 'p') sim.call('requestPickup');
       // Space toggles the drill while driving; keep it from pressing the focused button.
       if (game.driving && e.key === ' ') e.preventDefault();
@@ -209,7 +210,7 @@ export function Hud() {
             <p className="pickup">Drone bay: {game.driving.bay.drone ? `${game.driving.bay.drone} ${game.driving.bay.aboard ? 'aboard' : 'out working'} · ` : 'empty · '}
               <kbd>G</kbd> {game.driving.bay.drone ? 'send it home to a base' : 'call the nearest drone'}</p>
           )}
-          <p><kbd>A</kbd><kbd>D</kbd> drive · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>F</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
+          <p><kbd>A</kbd><kbd>D</kbd> drive (or reverse) · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>Q</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
           <p className="sub">The bucket empties into the stockpiles when you park at the depot, or drones fetch it (P) while you're within a base's range.</p>
         </aside>
       )}

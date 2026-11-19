@@ -149,12 +149,12 @@ export interface VehiclePart {
 /** Every fitting, by slot and choice. The default design adds up to VEHICLE.cost. */
 export const VEHICLE_PARTS = {
   length: {
-    short: { name: 'Short wheelbase', blurb: 'Two axles. Nimble, cheap, and fits a small bin and a drone bay or a large bin.', cost: { plates: 3 }, mass: 0.8, deckSpace: 2, pull: 1 },
-    long: { name: 'Long wheelbase', blurb: 'Three axles, a double one at the rear, with deck room for a large bin and a drone bay. It rocks between its axles on a bumpy climb, so it pulls about 15% less up one.', cost: { plates: 5 }, mass: 1.1, deckSpace: 3, pull: 0.85 },
+    short: { name: 'Short wheelbase', blurb: 'Two axles. Nimble and cheap, with deck room for a small bin and a drone bay; too short for the large bin.', cost: { plates: 3 }, mass: 0.8, deckSpace: 2, pull: 1 },
+    long: { name: 'Long wheelbase', blurb: 'Three axles, a double one at the rear with the bin over it, and deck room for a large bin and a drone bay. It rocks between its axles on a bumpy climb, so it pulls about 15% less up one.', cost: { plates: 5 }, mass: 1.1, deckSpace: 3, pull: 0.85 },
   },
   frame: {
-    light: { name: 'Light duty', blurb: 'Pressed copper rails, rated for 2 t of fittings.', cost: {}, mass: 0, payload: 2 },
-    heavy: { name: 'Heavy duty', blurb: 'Riveted iron I-beams, rated for 3.5 t of fittings. Heavier, so it presses its wheels down harder.', cost: { ironBars: 2 }, mass: 0.5, payload: 3.5 },
+    light: { name: 'Light duty', blurb: 'A welded copper truss, rated for 2 t of fittings.', cost: {}, mass: 0, payload: 2 },
+    heavy: { name: 'Heavy duty', blurb: 'Riveted iron I-beams, rated for 3.5 t of fittings, on bigger rear tyres. Heavier, so it presses its wheels down harder.', cost: { ironBars: 2 }, mass: 0.5, payload: 3.5 },
   },
   bin: {
     small: { name: 'Small bin', blurb: 'A dump tub: holds the base load (more with research).', cost: { plates: 1 }, mass: 0.3, deck: 1, holds: 1 },
@@ -222,21 +222,33 @@ export function allDesigns(): VehicleDesign[] {
 
 /**
  * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
- * wheel offsets (left to right, facing right) and radius, drill pivot and length, how far back the
- * bucket sits, and the drone bay's deck. The deck is centred, so it stays put whichever way the
- * vehicle faces (a whole-vehicle turn draws the hull mirrored). The long chassis has a front axle under the drill and a double axle at the rear: its
- * middle axle sits just ahead of the rear one, and crosses to the other side when it turns
- * around (see axleOffsets), so the pair is always at the back.
+ * wheel offsets (left to right, facing right) and radius, drill pivot and length, where the bucket
+ * sits, and the drone bay's deck. The deck is centred, so it stays put whichever way the vehicle
+ * faces (a whole-vehicle turn draws the hull mirrored). The long chassis has a front axle under the
+ * drill and a double axle at the rear: its middle axle sits just ahead of the rear one, and crosses
+ * to the other side when it turns around (see axleOffsets), so the pair is always at the back.
+ *
+ * The boiler, cab and stacks are set out from the front of the hull (`foreX` is how far forward of
+ * the short chassis's places they move), so every design looks the same from the drill back to the
+ * cab. The short chassis's bucket hangs off its back; the long one's rides on its frame over the
+ * rear axles (`binOnDeck`). A heavy-duty frame runs on bigger rear tyres (`rearR`; see wheelRadii).
  */
 export interface VehicleGeom {
-  hw: number; hh: number; wheelXs: number[]; wheelY: number; wheelR: number;
-  pivotX: number; pivotY: number; drillLen: number; bucketX: number; bayX: number; bayY: number;
+  hw: number; hh: number; wheelXs: number[]; wheelY: number; wheelR: number; rearR: number;
+  pivotX: number; pivotY: number; drillLen: number; bucketX: number; bucketY: number; binOnDeck: boolean; bayX: number; bayY: number;
+  foreX: number; boilerX: number; stacks: number[];
 }
 export function vehicleGeom(d: VehicleDesign): VehicleGeom {
-  const long = d.length === 'long', hw = long ? 0.6 : 0.4;
+  const long = d.length === 'long', hw = long ? 0.6 : 0.4, foreX = hw - 0.4, heavyEngine = d.engine === 'heavy';
+  // Stacks: one, or two with the heavy engine, standing on the boiler. A bay's deck covers the
+  // hull's middle: on the short chassis they move back off it, on the long one (whose boiler is
+  // forward of the deck) forward of it.
+  const stacks = !d.droneBay ? [-0.13, -0.215].map((x) => x + foreX) : long ? [0.205, 0.28] : [-0.2, -0.285];
   return {
-    hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14,
-    pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42, bucketX: hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bayX: 0, bayY: 0.34,
+    hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14, rearR: d.frame === 'heavy' ? 0.16 : 0.14,
+    pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42,
+    bucketX: long ? 0.32 : hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bucketY: long ? 0.03 : 0.02, binOnDeck: long,
+    bayX: 0, bayY: 0.34, foreX, boilerX: (heavyEngine ? -0.1175 : -0.065) + foreX, stacks: stacks.slice(0, heavyEngine ? 2 : 1),
   };
 }
 
@@ -247,6 +259,21 @@ export function vehicleGeom(d: VehicleDesign): VehicleGeom {
 export function axleOffsets(g: VehicleGeom, side: number) {
   return g.wheelXs.map((x, n) => (n === 0 || n === g.wheelXs.length - 1 ? x : x * side));
 }
+
+/**
+ * Each wheel's radius, for a vehicle part-way between facing right (`side` 1) and left (-1): the
+ * rear ones are `rearR`, the front one `wheelR`. The long chassis's middle wheel is always at the
+ * back; the end ones grow or shrink through a turn as they swap ends. Their axles are set so every
+ * wheel's foot is level (see axleY).
+ */
+export function wheelRadii(g: VehicleGeom, side: number) {
+  return g.wheelXs.map((x, n) => {
+    const rear = n > 0 && n < g.wheelXs.length - 1 ? 1 : (1 - Math.sign(x) * side) / 2;
+    return g.wheelR + (g.rearR - g.wheelR) * rear;
+  });
+}
+/** How high a wheel of radius `r` has its axle, so it stands on the same line as the others. */
+export const axleY = (g: VehicleGeom, r: number) => g.wheelY - g.wheelR + r;
 
 /** A design's figures, as the design panel shows them and the game drives them. */
 export interface VehicleStats {
@@ -284,6 +311,7 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
   };
   const errors: string[] = [];
   if (payload.used > payload.max + 1e-6) errors.push(`Overloaded: the ${parts.frame.name.toLowerCase()} frame is rated for ${payload.max} t of fittings, these come to ${payload.used.toFixed(1)} t.`);
+  if (d.length === 'short' && d.bin === 'large') errors.push('Too short: the large bin needs the long wheelbase, which carries it over its rear axles.');
   if (deck.used > deck.max) errors.push(`No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`);
   return {
     cost, mass, payload, deck, torque, holds, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!,

@@ -40,6 +40,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
+  A heavy-duty frame's rear tyres are bigger and swap ends in a turn (`Vehicle.wheelRs`,
+  `wheelRadii`, `axleY`): `geom.wheelR` is only the front one's. Fittings are set out from the
+  front (`geom.foreX`, `boilerX`, `stacks`); the long chassis carries its bin on the frame
+  (`geom.binOnDeck`, `bucketY`), and the short one can't take the large bin.
 - Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: all 64 designs in a
   bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
@@ -53,10 +57,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   is heavier and streakier. Both are the one `rustGraph` per space, so tune it there.
 - **The base talks**: `info`/`warn` also `say` the line through its face (`Game.voice`, a short
   queue, with a `Mood`); the HUD types it out in a bubble pinned over the face (`HudState.voice`).
-- A vehicle turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short
+- Driving the other way reverses; a vehicle only turns round on `turnVehicle` (Q), or the turn
+  demo's autopilot. It turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short
   light-duty one, jack and spin otherwise; `turnTime(v)`, not a constant); `turnPoses` in
   Entities.tsx poses it, and `turnLift` (Game.ts) is how far it lifts, so a docked drone follows. The `whole` styles draw the whole model mirrored when facing left, so
-  wheels and mudguards are placed in the turning `body` group, not from physics, during a turn.
+  wheels and mudguards are placed in the turning `body` group, not from physics, during a turn;
+  the others mirror the `hull` group's fittings by `facing`.
 - **Vehicles are drawn baked and instanced** (`src/render/batching.tsx`): each draw costs ~13µs
   of CPU, so a model of many little meshes doesn't scale. A design-dependent fitting goes in the
   hull's `<Baked>` in VehicleModel; one every design shares goes in `VEHICLE_KIT` with an
