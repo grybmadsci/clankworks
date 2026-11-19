@@ -127,12 +127,79 @@ fn rockSurface(p: vec3f, mat: u32) -> vec4f {
     col = chunk * (0.85 + mid * 0.2) * mix(0.25, 1.0, gap);
     h = gap * 0.02 + mid * 0.004;
   } else if (mat == 7u) {
-    // Junk: packed grey-green fill with rusted and oxidised scrap mixed through.
-    let w = worley3(p * 9.0);
-    let bit = (1.0 - smoothstep(0.18, 0.24, w.x)) * step(0.55, w.z);
-    let metal = select(vec3f(0.36, 0.12, 0.04), vec3f(0.12, 0.3, 0.26), w.z > 0.85);
-    col = mix(vec3f(0.13, 0.14, 0.1) * (1.0 + mid * 0.25), metal, bit);
-    h += bit * 0.008;
+    // Junk: dark, rust-stained fill packed with discarded gears, spanners and nuts. Each piece is
+    // drawn on the cutaway plane and runs a random depth back into the rock, so the cave walls
+    // show its edge. Pieces sit one to a cell of a 0.29m grid, jittered, and reach at most into
+    // the neighbouring cells, so a 3x3 search finds them all.
+    let rust = vec3f(0.42, 0.15, 0.045);
+    col = mix(vec3f(0.15, 0.1, 0.065), vec3f(0.22, 0.15, 0.09), smoothstep(-0.4, 0.4, mid)) * (1.0 + fine * 0.12);
+    // Rust bled down through the fill: streaks stretched vertically.
+    let streak = smoothstep(0.1, 0.7, gnoise3(vec3f(p.x * 24.0, p.y * 0.9, p.z * 24.0) + 5.0)) * smoothstep(-0.3, 0.2, broad + mid);
+    col = mix(col, rust, streak * 0.7);
+    let g = p.xy * 3.5;
+    let gc = vec2i(floor(g));
+    var best = 9.0;
+    var metal = vec3f(0.0);
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let c = gc + vec2i(x, y);
+        let a = hash3(vec3i(c, 911));
+        let b = hash3(vec3i(c, 1733));
+        if ((a & 7u) < 3u) { continue; }
+        if (p.z < -0.1 - f32((a >> 3u) & 255u) / 255.0 * 1.6) { continue; }
+        let o = vec2f(c) + 0.5 + (vec2f(f32((a >> 11u) & 255u), f32((a >> 19u) & 255u)) / 255.0 - 0.5) * 0.5;
+        let ang = f32(b & 1023u) / 1023.0 * 6.2832;
+        let size = 0.75 + f32((b >> 10u) & 255u) / 255.0 * 0.5;
+        let cs = vec2f(cos(ang), sin(ang));
+        let d0 = g - o;
+        let d = vec2f(dot(d0, cs), d0.y * cs.x - d0.x * cs.y) / size;
+        let kind = (b >> 18u) & 3u;
+        var sd: f32;
+        if (kind < 2u) {
+          // Gear: square-ish teeth round a rim, with a bore.
+          let r = length(d);
+          let n = f32(7u + ((b >> 20u) & 7u));
+          let t = abs(fract(atan2(d.y, d.x) * n / 6.2832) - 0.5) * 2.0;
+          let R = 0.3;
+          sd = max(r - R * (0.82 + 0.18 * smoothstep(0.4, 0.6, t)), R * 0.3 - r);
+          // Lightening holes between hub and rim on the bigger ones.
+          if (kind == 1u) {
+            let hn = 5.0;
+            let ha = (floor(atan2(d.y, d.x) * hn / 6.2832) + 0.5) * 6.2832 / hn;
+            sd = max(sd, 0.075 - length(d - vec2f(cos(ha), sin(ha)) * R * 0.55));
+          }
+        } else if (kind == 2u) {
+          // Spanner: an open jaw at one end, a ring at the other.
+          let L = 0.36;
+          let w = 0.06;
+          let ring = length(d + vec2f(L, 0.0));
+          sd = min(max(abs(d.x) - L, abs(d.y) - w), min(length(d - vec2f(L, 0.0)) - w * 2.3, ring - w * 2.0));
+          sd = max(sd, w * 1.15 - ring);
+          sd = max(sd, -max(L - w * 0.4 - d.x, abs(d.y) - w * 1.05));
+        } else {
+          // Hex nut.
+          let q = abs(d);
+          sd = max(max(q.x * 0.866 + q.y * 0.5, q.y) - 0.14, 0.07 - length(d));
+        }
+        sd *= size;
+        if (sd < best) {
+          best = sd;
+          // Rusted steel, bare steel or brass.
+          let m = (b >> 23u) & 3u;
+          metal = select(select(vec3f(0.8, 0.55, 0.2), vec3f(0.55, 0.56, 0.58), m == 1u), rust * 1.2, m == 0u);
+        }
+      }
+    }
+    // Soil drifts over parts of each piece, so they read as buried rather than stuck on.
+    let cover = smoothstep(0.4, 0.55, gnoise3(p * 6.0 + 2.0));
+    let inside = (1.0 - smoothstep(-0.012, 0.0, best)) * (1.0 - cover);
+    // Rust patches on the bare metal, and a rust halo stained into the fill round each piece.
+    let stain = smoothstep(0.0, 0.5, gnoise3(p * 14.0 + 9.0));
+    metal = mix(metal, rust, stain * 0.6) * (0.85 + fine * 0.15 + mid * 0.2);
+    col = mix(col, rust * 0.8, (1.0 - smoothstep(0.0, 0.18, best)) * 0.45);
+    col *= mix(0.35, 1.0, smoothstep(0.0, 0.04, best));
+    col = mix(col, metal, inside);
+    h += inside * 0.01 - (1.0 - smoothstep(0.0, 0.04, best)) * 0.003;
   } else if (mat == 8u) {
     // Iron ore: banded rust-red hematite with dark, glinting magnetite grains.
     let band = sin(p.y * 9.0 + broad * 6.0 + mid * 3.0) * 0.5 + 0.5;

@@ -58,7 +58,7 @@ const wx = (i: number) => (i + 0.5) * CELL;
 export class WorldGen {
   readonly layout: WorldLayout;
   private readonly features: (Feature & { box: [number, number, number, number] })[] = [];
-  private readonly nA: (x: number, y: number) => number;
+  private readonly nA: (x: number, y: number, octaves?: number) => number;
   private readonly nB: (x: number, y: number) => number;
   private readonly nC: (x: number, y: number) => number;
   private readonly nD: (x: number, y: number) => number;
@@ -223,7 +223,12 @@ export class WorldGen {
         if (depth > 12 && ore > 0.74 - Math.min(depth, 150) * 0.0006) m = Mat.Copper;
         const ice = nD(i * 0.07, j * 0.07);
         if (depth > 50 && depth < 400 && ice > 0.78) m = Mat.Ice;
-        if (depth > 4 && depth < 300 && nD(i * 0.21 + 40, j * 0.21) > 0.83) m = Mat.Junk;
+        // Scrap lies in small pockets, a few cells across, gathered into old dumping grounds:
+        // a broad field decides where they are, and the pockets get denser towards its middle.
+        if (depth > 4 && depth < 300) {
+          const dump = nD(i * 0.035 + 90, j * 0.035 + 31);
+          if (nA(i * 0.42 + 17, j * 0.42 + 5, 2) > 0.93 - Math.max(0, dump - 0.5) * 1.5) m = Mat.Junk;
+        }
         if (j < 3 || i < 2 || i >= W - 2) m = Mat.Bedrock;
         t.material[k] = m;
       }
