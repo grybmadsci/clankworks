@@ -68,7 +68,7 @@ export class WorldGen {
   /**
    * `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's
    * debug setup). 'vehicles' adds the vehicle showroom: a gallery right of the start cavern with
-   * four tiers of sixteen bays, cut in bedrock so its long roofs hold without struts. 'turns' adds
+   * four tiers of sixteen bays (the long heavy-duty chassis has sixteen buildable designs), cut in bedrock so its long roofs hold without struts. 'turns' adds
    * the turn demo's: two tiers of seven wide bays.
    */
   constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' | 'turns' = 'normal') {

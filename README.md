@@ -257,11 +257,10 @@ already deployed and the tutorial skipped, 100 of every resource, and a 17m-wide
 back to the normal game.
 
 **Vehicle showroom.** *Load vehicle showroom* (or `?level=vehicles`) opens on a gallery cut in
-bedrock right of the base, with one vehicle of each of the 64 designs parked in it for comparing,
-the ones the design panel wouldn't build among them. Each tier is a chassis (short light, short
-heavy, long light, long heavy duty, from the bottom); along it the bin, drill, engine and bay vary,
-the bay fastest. A tag over each gives its number and build, marked when it couldn't be built, and
-their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
+bedrock right of the base, with one vehicle of each of the 42 designs the design panel would build parked in it for
+comparing. Each tier is a chassis (short light, short heavy, long light, long heavy duty, from the
+bottom), holding 7, 8, 11 and 16 designs; along it the bin, drill, engine and bay vary, the bay
+fastest. A tag over each gives its number and build, and their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
 on the lowest tier, so new designs can be built and driven out among them.
 
 **Turn demo.** *Load turn demo* (or `?level=turns`) tries out ways for a vehicle to turn round,

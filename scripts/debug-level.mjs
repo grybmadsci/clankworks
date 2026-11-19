@@ -260,7 +260,7 @@ try {
     `a heavy-duty frame's rear tyres are bigger, and swap ends as it turns round (${a0.rs} → ${a2.rs})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
-  // The vehicle showroom, from the main menu: one of every design, all parked and upright, and a depot.
+  // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Load vehicle showroom' }).click();
   await page.waitForURL(/level=vehicles/);
@@ -268,13 +268,13 @@ try {
   await page.waitForTimeout(3000);
   const room = await sim(() => {
     const g = window.__game, names = new Set(g.vehicles.map((v) => JSON.stringify(v.design)));
-    return { n: g.vehicles.length, depots: g.depots.length, distinct: names.size, upright: g.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length, unstable: g.unstable.length, collapses: g.pendingCollapses.length };
+    return { n: g.vehicles.length, depots: g.depots.length, distinct: names.size, upright: g.vehicles.filter((v) => Math.abs(v.body.rotation()) < 0.05).length, buildable: g.vehicles.filter((v) => !v.stats.errors.length).length, unstable: g.unstable.length, collapses: g.pendingCollapses.length };
   });
   const tags = await page.evaluate(() => ({ all: document.querySelectorAll('.bubble.tag').length, bad: document.querySelectorAll('.bubble.tag.bad').length }));
   await page.screenshot({ path: 'smoke-showroom.png' });
   console.log('showroom', JSON.stringify({ room, tags }));
-  check(room.n === 64 && room.depots === 1 && room.distinct === 64 && room.upright === 64 && !room.unstable && !room.collapses && tags.all === 68 && tags.bad > 0,
-    `the vehicle showroom parks one of each of the 64 designs, upright, beside a depot, tagged with its build (${tags.bad} marked not buildable), under a roof that holds`);
+  check(room.n === 42 && room.depots === 1 && room.distinct === 42 && room.upright === 42 && room.buildable === 42 && !room.unstable && !room.collapses && tags.all === 46 && tags.bad === 0,
+    `the vehicle showroom parks one of each of the 42 buildable designs, upright, beside a depot, tagged with its build, under a roof that holds (${JSON.stringify({ ...room, tags })})`);
   check(errors.length === 0, `no console errors in the showroom (${errors.length})`);
 
   // The turn demo, from the main menu: a vehicle for each way of turning round, short and long

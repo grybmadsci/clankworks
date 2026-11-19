@@ -4,7 +4,7 @@ import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
-import { TURN_STYLES, allDesigns, designParts, vehicleStats } from '../game/tech';
+import { TURN_STYLES, designParts } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -32,8 +32,8 @@ function inspection(game: Game, now: number) {
 }
 
 /**
- * The showroom's tags (level 'vehicles'): over each vehicle its bin, drill, engine and bay,
- * flagged when the design couldn't be built; at the left end of each tier, its chassis. In the
+ * The showroom's tags (level 'vehicles'): over each vehicle its bin, drill, engine and bay; at
+ * the left end of each tier, its chassis (see Game's showroom setup). In the
  * turn demo (level 'turns'), each vehicle's way of turning round, and each tier's wheelbase.
  */
 function showroomTags(game: Game): HudState['tags'] {
@@ -50,13 +50,12 @@ function showroomTags(game: Game): HudState['tags'] {
   }
   if (game.level !== 'vehicles') return [];
   const tiers = g.floors.map((y, t) => {
-    const d = allDesigns()[t * g.bays];
-    return { id: `tier${t}`, title: `${d.length} wheelbase · ${d.frame} duty`, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) };
+    return { id: `tier${t}`, title: `${t < 2 ? 'short' : 'long'} wheelbase · ${t % 2 ? 'heavy' : 'light'} duty`, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) };
   });
   return [...tiers, ...game.vehicles.map((v) => {
-    const p = v.body.translation(), parts = designParts(v.design), errors = vehicleStats(v.design, game.bucketSize).errors;
+    const p = v.body.translation(), parts = designParts(v.design);
     const text = [parts.bin.name, parts.drill.name, parts.engine.name, ...(v.design.droneBay ? ['Drone bay'] : [])].join(' · ');
-    return { id: `v${v.id}`, title: v.name, text: errors.length ? `${text} · not buildable: ${/Overloaded/.test(errors[0]) ? 'overloaded' : 'no deck room'}` : text, bad: !!errors.length, ...ndc(p.x, p.y + 1.05, Z_LANE) };
+    return { id: `v${v.id}`, title: v.name, text, bad: false, ...ndc(p.x, p.y + 1.05, Z_LANE) };
   })];
 }
 

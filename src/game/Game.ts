@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, allDesigns, axleOffsets, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, buildableDesigns, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -477,18 +477,22 @@ export class Game {
   }
 
   /**
-   * The vehicle showroom (level 'vehicles'): one vehicle of every design, buildable or not, parked
-   * in the gallery for comparing, and a depot at its left end to build more. A tier per chassis (short light, short heavy, long light, long
-   * heavy duty, from the bottom), and along each the bin, drill, engine and bay, in that order of
-   * slowest to fastest changing (see allDesigns).
+   * The vehicle showroom (level 'vehicles'): one vehicle of every design the panel would build,
+   * parked in the gallery for comparing, and a depot at its left end to build more. A tier per
+   * chassis (short light, short heavy, long light, long heavy duty, from the bottom), and along each
+   * the bin, drill, engine and bay, in that order of slowest to fastest changing (see allDesigns).
+   * The tiers hold different numbers: a heavier frame carries more fittings, and the short
+   * chassis takes only the small bin.
    */
   private setUpShowroom() {
     this.skipIntro();
     this.skipTutorial();
     for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
     const g = this.layout.gallery!;
-    allDesigns().forEach((d, n) => {
-      const x = g.x0 + ((n % g.bays) + 0.5) * g.bayW, y = g.floors[Math.floor(n / g.bays)];
+    const along = [0, 0, 0, 0];
+    buildableDesigns().forEach((d, n) => {
+      const tier = (d.length === 'long' ? 2 : 0) + (d.frame === 'heavy' ? 1 : 0);
+      const x = g.x0 + (along[tier]++ + 0.5) * g.bayW, y = g.floors[tier];
       this.spawnVehicle({ x, y: y + 0.45 }, -1, d, `#${String(n + 1).padStart(2, '0')}`);
     });
     // The gallery's chunks now, with their floors' colliders, or the vehicles parked where none
@@ -497,7 +501,7 @@ export class Game {
     this.rebuildColliders();
     this.placeDepot(g.depot, g.floors[0] + 0.1);
     for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
-    this.info('Vehicle showroom: one of every design, in the gallery right of the base. Hover one with Info (I) for its build; click one to drive it, or click the depot to design another.');
+    this.info('Vehicle showroom: one of every buildable design, in the gallery right of the base. Hover one with Info (I) for its build; click one to drive it, or click the depot to design another.');
   }
 
   /** The debug level's start (see create): skip the intro and tutorial, build, stock up. */

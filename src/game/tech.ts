@@ -219,6 +219,8 @@ export function allDesigns(): VehicleDesign[] {
   }
   return out;
 }
+/** The designs the design panel would build (see vehicleStats' errors), in allDesigns' order. */
+export const buildableDesigns = () => allDesigns().filter((d) => !vehicleStats(d, 1).errors.length);
 
 /**
  * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
