@@ -226,8 +226,9 @@ drone that runs flat limps home slowly. When you designate rock, they launch, cu
 unload and dock. Dig orders only work inside the dashed ring 11m around the base. Orders show
 as fine hatching. Amber means the drones can reach it: it borders space they can fly to from
 the base, or it joins such rock through other orders, so they will tunnel in. Red means nothing
-can get at it yet, such as a pocket sealed in solid rock. Dirt digs quickly; granite and copper ore take about twice as long as they used to. Scrap (junk) lies in small
-pockets clustered into old dumping grounds, gears, spanners and nuts showing in rust-streaked fill. The furnace
+can get at it yet, such as a pocket sealed in solid rock. Dirt digs quickly; granite and copper ore take about twice as long as they used to. Scrap (junk) lies in specks a
+cell or two across, clustered into old dumping grounds: small gears, spanners and nuts in grey,
+rust-splotched fill. The furnace
 turns ore into plates. New drones cost 3 plates. The pallets on the stockpile racks fill with ore,
 scrap, plates and bars to match the stockpile. The
 quarterly quota is 30 plates.

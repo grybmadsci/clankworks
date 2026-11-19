@@ -19,7 +19,7 @@ const {
 const noise = (p: Node) => noise2({ p });
 
 /** Base albedo per material id: air, dirt, granite, copper, ice, bedrock, rubble, junk. */
-const MATERIAL_COLORS = ['#000000', '#7a5236', '#6f6c6a', '#8a5a3a', '#9fc8dc', '#2b2a2e', '#6b5644', '#6e4630', '#7a3f2c', '#5a6478']
+const MATERIAL_COLORS = ['#000000', '#7a5236', '#6f6c6a', '#8a5a3a', '#9fc8dc', '#2b2a2e', '#6b5644', '#6a625c', '#7a3f2c', '#5a6478']
   .map((c) => new THREE.Color(c));
 /** Particle colors: the materials, then spark, steam, flame (HDR values feed the bloom pass). */
 /** Particle colours by kind: rock dust uses the material id, then sparks, steam and flame at 16-18. */
@@ -53,7 +53,7 @@ function cellAt(p: Node) {
 
 /** Mean albedo per material for the low tier (linear; matches rockSurface's averages). */
 const LOW_COLORS = [[0, 0, 0], [0.2, 0.12, 0.065], [0.16, 0.155, 0.15], [0.2, 0.1, 0.05], [0.5, 0.7, 0.8],
-  [0.035, 0.033, 0.04], [0.22, 0.18, 0.14], [0.24, 0.13, 0.06], [0.2, 0.06, 0.03], [0.07, 0.08, 0.1]].map(([r, g, b]) => new THREE.Color(r, g, b));
+  [0.035, 0.033, 0.04], [0.22, 0.18, 0.14], [0.2, 0.17, 0.15], [0.2, 0.06, 0.03], [0.07, 0.08, 0.1]].map(([r, g, b]) => new THREE.Color(r, g, b));
 
 /** Rock albedo (xyz) and bump height (w). The low tier swaps the 3D shading for two octaves of 2D noise. */
 function rock(p: Node, mat: Node) {

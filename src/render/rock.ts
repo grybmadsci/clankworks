@@ -127,16 +127,17 @@ fn rockSurface(p: vec3f, mat: u32) -> vec4f {
     col = chunk * (0.85 + mid * 0.2) * mix(0.25, 1.0, gap);
     h = gap * 0.02 + mid * 0.004;
   } else if (mat == 7u) {
-    // Junk: dark, rust-stained fill packed with discarded gears, spanners and nuts. Each piece is
+    // Junk: grey, rust-splotched fill packed with small discarded gears, spanners and nuts. Each piece is
     // drawn on the cutaway plane and runs a random depth back into the rock, so the cave walls
-    // show its edge. Pieces sit one to a cell of a 0.29m grid, jittered, and reach at most into
+    // show its edge. Pieces sit one to a cell of a 0.17m grid, jittered, and reach at most into
     // the neighbouring cells, so a 3x3 search finds them all.
     let rust = vec3f(0.42, 0.15, 0.045);
-    col = mix(vec3f(0.15, 0.1, 0.065), vec3f(0.22, 0.15, 0.09), smoothstep(-0.4, 0.4, mid)) * (1.0 + fine * 0.12);
-    // Rust bled down through the fill: streaks stretched vertically.
-    let streak = smoothstep(0.1, 0.7, gnoise3(vec3f(p.x * 24.0, p.y * 0.9, p.z * 24.0) + 5.0)) * smoothstep(-0.3, 0.2, broad + mid);
-    col = mix(col, rust, streak * 0.7);
-    let g = p.xy * 3.5;
+    col = mix(vec3f(0.19, 0.19, 0.195), vec3f(0.3, 0.3, 0.305), smoothstep(-0.4, 0.4, mid)) * (1.0 + fine * 0.12);
+    // Rust in splotches, each bleeding down in streaks stretched vertically.
+    let splotch = smoothstep(0.2, 0.5, fbm3(p * 2.2 + 13.0, 3));
+    let streak = smoothstep(0.0, 0.6, gnoise3(vec3f(p.x * 24.0, p.y * 1.2, p.z * 24.0) + 5.0));
+    col = mix(col, rust, splotch * (0.35 + streak * 0.55));
+    let g = p.xy * 6.0;
     let gc = vec2i(floor(g));
     var best = 9.0;
     var metal = vec3f(0.0);
@@ -184,19 +185,19 @@ fn rockSurface(p: vec3f, mat: u32) -> vec4f {
         sd *= size;
         if (sd < best) {
           best = sd;
-          // Rusted steel, bare steel or brass.
-          let m = (b >> 23u) & 3u;
-          metal = select(select(vec3f(0.8, 0.55, 0.2), vec3f(0.55, 0.56, 0.58), m == 1u), rust * 1.2, m == 0u);
+          // Mostly bare steel, some rusted through, now and then brass.
+          let m = (b >> 23u) & 7u;
+          metal = select(select(vec3f(0.5, 0.51, 0.53), rust * 1.2, m < 2u), vec3f(0.7, 0.5, 0.2), m == 7u);
         }
       }
     }
     // Soil drifts over parts of each piece, so they read as buried rather than stuck on.
-    let cover = smoothstep(0.4, 0.55, gnoise3(p * 6.0 + 2.0));
+    let cover = smoothstep(0.4, 0.55, gnoise3(p * 10.0 + 2.0));
     let inside = (1.0 - smoothstep(-0.012, 0.0, best)) * (1.0 - cover);
     // Rust patches on the bare metal, and a rust halo stained into the fill round each piece.
-    let stain = smoothstep(0.0, 0.5, gnoise3(p * 14.0 + 9.0));
-    metal = mix(metal, rust, stain * 0.6) * (0.85 + fine * 0.15 + mid * 0.2);
-    col = mix(col, rust * 0.8, (1.0 - smoothstep(0.0, 0.18, best)) * 0.45);
+    let stain = smoothstep(0.1, 0.6, gnoise3(p * 20.0 + 9.0));
+    metal = mix(metal, rust, stain * 0.5) * (0.85 + fine * 0.15 + mid * 0.2);
+    col = mix(col, rust * 0.8, (1.0 - smoothstep(0.0, 0.18, best)) * 0.25);
     col *= mix(0.35, 1.0, smoothstep(0.0, 0.04, best));
     col = mix(col, metal, inside);
     h += inside * 0.01 - (1.0 - smoothstep(0.0, 0.04, best)) * 0.003;
