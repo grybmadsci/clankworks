@@ -218,7 +218,7 @@ export function Hud() {
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
       {game.designer && !tech && <Designer game={game} onClose={() => { sim.set({ designing: null }); force((n) => n + 1); }} />}
       {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} onDebug={() => setMenu('debug')} />}
-      {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} onBack={() => setMenu('main')} />}
+      {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} directDeposit={game.directDeposit} onBack={() => setMenu('main')} />}
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {/* Top left: the hitbox key while the debug hitboxes are drawn, over the tutorial */}
@@ -394,14 +394,15 @@ function HitboxKey() {
   );
 }
 
-/** Debug tools: a stock of everything, and the drill hitboxes drawn over the rock. */
-function DebugTools({ hitboxes, onBack }: { hitboxes: boolean; onBack: () => void }) {
+/** Debug tools: a stock of everything, the drill hitboxes drawn over the rock, and digging straight into the stockpiles. */
+function DebugTools({ hitboxes, directDeposit, onBack }: { hitboxes: boolean; directDeposit: boolean; onBack: () => void }) {
   return (
     <div className="modal-backdrop">
       <div className="modal panel menu">
         <h2>Debug tools</h2>
         <button autoFocus onClick={() => sim.call('giveResources')}>Give resources (+1000 each)</button>
         <button onClick={() => sim.call('toggleHitboxes')}>Drill hitboxes: {hitboxes ? 'on' : 'off'}</button>
+        <button onClick={() => sim.call('toggleDirectDeposit')}>Dig straight to the stockpiles: {directDeposit ? 'on' : 'off'}</button>
         <button className="quiet" onClick={onBack}>Back</button>
       </div>
     </div>

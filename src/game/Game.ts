@@ -304,6 +304,8 @@ export class Game {
   drive = { throttle: 0, tilt: 0, drill: false };
   /** Debug tools (main menu): draw what each vehicle's drill cuts (see boreShape). */
   showHitboxes = false;
+  /** Debug tools: whatever is dug, by drones or vehicles, goes straight into the stockpiles as it's cut. */
+  directDeposit = false;
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
   bubbles: Bubble[] = [];
@@ -1037,6 +1039,14 @@ export class Game {
   }
 
   toggleHitboxes() { this.showHitboxes = !this.showHitboxes; }
+
+  toggleDirectDeposit() { this.directDeposit = !this.directDeposit; }
+
+  /** `n` of rock of material `m` into the stockpiles, as the depot unloads a bin. */
+  private stockRock(m: number, n: number) {
+    for (const [res, per] of Object.entries(MATERIALS[m].yields) as [Resource, number][]) this.resources[res] += per * n;
+    if (m === Mat.Copper) this.oreDelivered += n;
+  }
 
   research(id: string) {
     const tech = TECHS.find((t) => t.id === id);
@@ -2037,12 +2047,12 @@ export class Game {
         const rate = VEHICLE.drillRate * this.drillBoost * v.stats.drillRate;
         if (Number.isFinite(hard)) {
           const got: Yield = {};
-          const room = () => bucketTotal(v) + Object.values(got).reduce((s, n) => s + n, 0) < cap;
+          const room = () => this.directDeposit || bucketTotal(v) + Object.values(got).reduce((s, n) => s + n, 0) < cap;
           this.cutBore(v, (dt * rate) / hard, got, room);
           let cut = 0;
           let hardest = 0;
           for (const [m, n] of Object.entries(got)) {
-            v.bucket[Number(m)] = (v.bucket[Number(m)] ?? 0) + n;
+            if (this.directDeposit) this.stockRock(Number(m), n); else v.bucket[Number(m)] = (v.bucket[Number(m)] ?? 0) + n;
             cut += n;
             if (n > 1e-4) hardest = Math.max(hardest, MATERIALS[Number(m)].hardness);
           }
@@ -2070,8 +2080,7 @@ export class Game {
         for (const [m, n] of Object.entries(v.bucket)) {
           const take = Math.min(n, room);
           room -= take;
-          for (const [res, per] of Object.entries(MATERIALS[Number(m)].yields) as [Resource, number][]) this.resources[res] += per * take;
-          if (Number(m) === Mat.Copper) this.oreDelivered += take;
+          this.stockRock(Number(m), take);
           if (n - take <= 1e-6) delete v.bucket[Number(m)]; else v.bucket[Number(m)] = n - take;
           if (room <= 0) break;
         }
@@ -2928,6 +2937,7 @@ export class Game {
     const target = k;
     const yields: Yield = t.carve(x, y, 0.3, (dt * DRILL_RATE * this.laserBoost) / hardness, {}, (c) => c === target || (t.digMark[c] & DIG_BIT) !== 0);
     for (const [m, amount] of Object.entries(yields)) {
+      if (this.directDeposit) { this.stockRock(Number(m), amount); continue; }
       const def = MATERIALS[Number(m)];
       for (const [res, per] of Object.entries(def.yields) as [Resource, number][]) bot.cargo[res] = (bot.cargo[res] ?? 0) + per * amount;
     }

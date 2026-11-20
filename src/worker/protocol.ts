@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'giveResources' | 'toggleHitboxes';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -56,6 +56,8 @@ export interface HudState {
   quota: number;
   /** Debug tools: the drill hitboxes are drawn. */
   hitboxes: boolean;
+  /** Debug tools: digging goes straight into the stockpiles. */
+  directDeposit: boolean;
   intro: { phase: 'drill' | 'deploy' | 'done'; offset: number };
   tool: Tool;
   overlay: Overlay;

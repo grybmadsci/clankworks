@@ -73,6 +73,7 @@ export function hudState(game: Game, now: number): HudState {
     platesMade: game.platesMade,
     quota: game.quota,
     hitboxes: game.showHitboxes,
+    directDeposit: game.directDeposit,
     intro: { phase: game.intro.phase, offset: game.intro.offset },
     tool: game.tool,
     overlay: game.overlay,

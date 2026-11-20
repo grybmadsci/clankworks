@@ -287,7 +287,9 @@ Settings (from the main menu) has a master volume slider and switches for each k
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid
 actions or hints. They are saved in the browser.
 
-Debug tools (from the main menu): *Give resources* adds 1000 of every resource, and *Drill
+Debug tools (from the main menu): *Give resources* adds 1000 of every resource, *Dig straight to
+the stockpiles* (a toggle) puts everything drones and vehicles dig into the base's stock as it's
+cut (their cargo and bins stay empty, so they never fill up), and *Drill
 hitboxes* draws what each vehicle's drill cuts over the rock (`Game.boreShape`): the circles
 stacked over the bore's floor line in amber, the bit's clearance in red, the floor line in cyan,
 with a key to the colours at the top left.
