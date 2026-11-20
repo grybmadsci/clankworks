@@ -289,7 +289,8 @@ actions or hints. They are saved in the browser.
 
 Debug tools (from the main menu): *Give resources* adds 1000 of every resource, and *Drill
 hitboxes* draws what each vehicle's drill cuts over the rock (`Game.boreShape`): the circles
-stacked over the bore's floor line in amber, the bit's clearance in red, the floor line in cyan.
+stacked over the bore's floor line in amber, the bit's clearance in red, the floor line in cyan,
+with a key to the colours at the top left.
 
 Every tool, layer and resource has an icon, and the canvas cursor changes to match the active
 tool. Hovering a building or a priced order shows a card that leads with its cost (red if you

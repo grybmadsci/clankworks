@@ -257,6 +257,14 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 }
 .confirm button.danger { background: #4a1208; border-color: #e0442b; }
 
+/* Top left, under the top bar: the debug hitbox key and the tutorial, stacked */
+.topleft { position: absolute; top: 56px; left: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.topleft > .panel { position: static; }
+.hitbox-key h3 { margin: 0 0 4px; }
+.hitbox-key p { display: flex; align-items: center; gap: 8px; margin: 3px 0 0; font-size: 12px; color: #d8c8ae; }
+.hitbox-key i { width: 12px; height: 12px; border: 2px solid; border-radius: 50%; }
+.hitbox-key i.line { height: 0; border-width: 2px 0 0; border-radius: 0; }
+
 /* Tutorial panel and the HUD area it is describing */
 .tutorial { top: 56px; left: 12px; width: 300px; border-color: var(--accent); pointer-events: auto; }
 .tutorial h4 { margin: 0 0 4px; color: var(--accent); font-size: 14px; }

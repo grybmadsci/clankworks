@@ -221,7 +221,11 @@ export function Hud() {
       {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} onBack={() => setMenu('main')} />}
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
-      {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
+      {/* Top left: the hitbox key while the debug hitboxes are drawn, over the tutorial */}
+      <div className="topleft">
+        {game.hitboxes && <HitboxKey />}
+        {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
+      </div>
 
       <Bubbles />
       <Inspector />
@@ -375,6 +379,18 @@ function MainMenu({ onResume, onSettings, onDebug }: { onResume: () => void; onS
         <button className="quiet" onClick={() => loadLevel('turns')}>Load turn demo</button>
       </div>
     </div>
+  );
+}
+
+/** What the debug hitboxes' colours mean (they match HITBOX in render/Entities.tsx). */
+function HitboxKey() {
+  return (
+    <aside className="panel hitbox-key">
+      <h3>Drill hitboxes</h3>
+      <p><i style={{ borderColor: '#ffb31a' }} />Bore: cut above the floor line</p>
+      <p><i style={{ borderColor: '#ff261a' }} />Bit clearance: cut round the drill bit</p>
+      <p><i className="line" style={{ borderColor: '#33e6ff' }} />Floor line: the bore's floor is cut to it</p>
+    </aside>
   );
 }
 

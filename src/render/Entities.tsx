@@ -55,7 +55,8 @@ export function Entities({ game }: { game: Game }) {
  * Debug tools' hitboxes (Game.showHitboxes): what each vehicle's drill cuts, drawn over the cutaway
  * face through everything: the circles stacked over the floor line (amber), the bit's clearance
  * (red) and the floor line itself (cyan), as boreShape lays them out. Always mounted, so its
- * shader compiles with the rest at load; it draws nothing until switched on.
+ * shader compiles with the rest at load; it draws nothing until switched on. The HUD's HitboxKey
+ * (ui/Hud.tsx) shows the same colours.
  */
 const HITBOX = { circles: 256, segments: 20, colors: { stack: [1, 0.7, 0.1], bit: [1, 0.15, 0.1], floor: [0.2, 0.9, 1] } };
 function DrillHitboxes({ game }: { game: Game }) {
