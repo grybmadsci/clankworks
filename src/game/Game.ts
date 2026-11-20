@@ -1829,7 +1829,9 @@ export class Game {
    */
   private boreLine(v: Vehicle) {
     const wheel = v.wheels[v.facing === 1 ? v.wheels.length - 1 : 0].translation();
-    const ground = { x: wheel.x + v.facing * v.geom.wheelR * 0.7, y: wheel.y - v.geom.wheelR + 0.02 };
+    // The light drill lays its floor right at the wheels' ground: any higher, and every time the
+    // line is laid afresh (the aim nudged, a reverse) a level bore steps up a little.
+    const ground = { x: wheel.x + v.facing * v.geom.wheelR * 0.7, y: wheel.y - v.geom.wheelR + v.stats.boreFloor };
     const dx = v.facing * Math.cos(v.drillAngle), dy = Math.sin(v.drillAngle);
     let b = v.bore;
     const along = (q: Vec) => (q.x - b!.x) * dx + (q.y - b!.y) * dy;
