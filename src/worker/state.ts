@@ -72,6 +72,7 @@ export function hudState(game: Game, now: number): HudState {
     drones: { alive: game.bots.filter((b) => !b.dead).length, capacity: game.droneCapacity },
     platesMade: game.platesMade,
     quota: game.quota,
+    hitboxes: game.showHitboxes,
     intro: { phase: game.intro.phase, offset: game.intro.offset },
     tool: game.tool,
     overlay: game.overlay,

@@ -302,6 +302,8 @@ export class Game {
   designing: number | null = null;
   /** Driving input, set by the camera rig from the keys: throttle and drill tilt -1..1, and the drill toggle. */
   drive = { throttle: 0, tilt: 0, drill: false };
+  /** Debug tools (main menu): draw what each vehicle's drill cuts (see boreShape). */
+  showHitboxes = false;
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
   bubbles: Bubble[] = [];
@@ -1029,6 +1031,13 @@ export class Game {
   // ---------------------------------------------------------------- research and upgrades
 
   /** Research a project: needs its predecessor and its cost. Returns false (with a hint) if not. */
+  /** Debug tools: 1000 of every resource. */
+  giveResources() {
+    for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] += 1000;
+  }
+
+  toggleHitboxes() { this.showHitboxes = !this.showHitboxes; }
+
   research(id: string) {
     const tech = TECHS.find((t) => t.id === id);
     if (!tech || this.researched.has(id)) return false;
@@ -1827,7 +1836,7 @@ export class Game {
    * direction changes or the vehicle has left it; otherwise it stays where it is, so the floor the
    * wheels drive onto is the floor the drill cut, at the slope it was aimed.
    */
-  private boreLine(v: Vehicle) {
+  private boreLine(v: Vehicle, lay = true) {
     const wheel = v.wheels[v.facing === 1 ? v.wheels.length - 1 : 0].translation();
     // The light drill lays its floor right at the wheels' ground: any higher, and every time the
     // line is laid afresh (the aim nudged, a reverse) a level bore steps up a little.
@@ -1845,30 +1854,28 @@ export class Game {
         const k = cellIndex(toCell(ground.x + v.facing * d), toCell(ground.y + 0.06));
         if (this.terrain.density[k] > ISO) { x = ground.x + v.facing * d; break; }
       }
-      b = v.bore = { x, y: ground.y, aim: v.drillAngle, facing: v.facing };
+      b = { x, y: ground.y, aim: v.drillAngle, facing: v.facing };
+      if (lay) v.bore = b;
     }
     return { b, dx, dy, s0: along(ground), at: (x: number) => b.y + ((x - b.x) / dx) * dy };
   }
 
   /**
-   * Cut the bore (see BORE) ahead of the front wheel, into `got`: stacks of circles above the
-   * floor line, which leave the cells under the line alone, then the cells the line passes through
-   * shaved to just the density that puts the rock's surface on the line. Cut cell by cell alone, a
-   * ramp is a staircase whose corners are steeper than the wheels can climb.
+   * What the drill cuts (see BORE), as circles: `stack`, piled above the floor line ahead of the
+   * front wheel, and `bit`, round the drill bit itself, plus the floor line from `from` to `to`
+   * along it. With `lay` false a line that would be laid afresh isn't kept (the hitbox display).
    */
-  private cutBore(v: Vehicle, amount: number, got: Yield, room: () => boolean) {
-    const t = this.terrain, { b, dx, dy, s0, at } = this.boreLine(v);
-    // Only cells wholly above the floor line: ones it passes through are shaved below instead. Cut
-    // whole, a cell whose centre is just over the line leaves a step the wheels can catch on.
-    const above = (k: number) => cellCenter((k / W) | 0) > at(cellCenter(k % W)) + CELL / 2 && room();
+  boreShape(v: Vehicle, lay = true) {
+    const line = this.boreLine(v, lay), { b, dx, dy, s0 } = line;
     const height = v.stats.bore + BORE.up * Math.max(0, v.drillAngle / DRILL_AIM);
     // From just behind the front wheel, but never back past where the line starts: behind that
     // (when it starts at a face ahead) it runs on into the floor the vehicle is standing on.
-    const from = Math.max(0, s0 - 0.1);
-    for (let s = from; s <= s0 + BORE.reach + 1e-6; s += BORE.r * 0.8) {
+    const from = Math.max(0, s0 - 0.1), to = s0 + BORE.reach;
+    const stack: { x: number; y: number; r: number }[] = [], bit: { x: number; y: number; r: number }[] = [];
+    for (let s = from; s <= to + 1e-6; s += BORE.r * 0.8) {
       // The lowest circles sit at cell-centre height over the floor line, so the row of cells just
       // above it is cut cleanly.
-      for (let h = CELL / 2; h <= height - BORE.r + 1e-6; h += BORE.r * 1.25) t.carve(b.x + dx * s, b.y + dy * s + h, BORE.r, amount, got, above);
+      for (let h = CELL / 2; h <= height - BORE.r + 1e-6; h += BORE.r * 1.25) stack.push({ x: b.x + dx * s, y: b.y + dy * s + h, r: BORE.r });
     }
     // The bit's own volume, floor line or not: aimed up from a hull that's pitched or still level,
     // the bit can dip below the ramp it is starting. The clearance tapers with the cone: kept as
@@ -1877,9 +1884,25 @@ export class Game {
     const g = v.geom, arm = this.armAngle(v), base = 0.08, len = g.drillLen - base;
     for (let s = base; s <= g.drillLen + 1e-6; s += 0.06) {
       const q = this.chassisPoint(v, v.facing * (g.pivotX + Math.cos(arm) * s), g.pivotY + Math.sin(arm) * s);
-      t.carve(q.x, q.y, BORE.bit * (1 - (s - base) / len) + BORE.margin, amount, got, room);
+      bit.push({ x: q.x, y: q.y, r: BORE.bit * (1 - (s - base) / len) + BORE.margin });
     }
-    const xa = b.x + dx * from, xb = b.x + dx * (s0 + BORE.reach);
+    return { ...line, from, to, stack, bit };
+  }
+
+  /**
+   * Cut the bore (see boreShape) into `got`: the stacked circles, which leave the cells under the
+   * floor line alone, the bit's, then the cells the line passes through shaved to just the density
+   * that puts the rock's surface on the line. Cut cell by cell alone, a ramp is a staircase whose
+   * corners are steeper than the wheels can climb.
+   */
+  private cutBore(v: Vehicle, amount: number, got: Yield, room: () => boolean) {
+    const t = this.terrain, { b, dx, at, from, to, stack, bit } = this.boreShape(v);
+    // Only cells wholly above the floor line: ones it passes through are shaved below instead. Cut
+    // whole, a cell whose centre is just over the line leaves a step the wheels can catch on.
+    const above = (k: number) => cellCenter((k / W) | 0) > at(cellCenter(k % W)) + CELL / 2 && room();
+    for (const c of stack) t.carve(c.x, c.y, c.r, amount, got, above);
+    for (const c of bit) t.carve(c.x, c.y, c.r, amount, got, room);
+    const xa = b.x + dx * from, xb = b.x + dx * to;
     const i0 = toCell(Math.min(xa, xb)), i1 = toCell(Math.max(xa, xb));
     let j0 = H, j1 = 0;
     for (let i = i0; i <= i1; i++) {

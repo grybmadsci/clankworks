@@ -53,9 +53,9 @@ export function Hud() {
   const [, force] = useState(0);
   const game = live();
   // Main menu / settings dialog. The game is paused while either is open.
-  const [menuState, setMenuState] = useState<null | 'main' | 'settings'>(null);
+  const [menuState, setMenuState] = useState<null | 'main' | 'settings' | 'debug'>(null);
   const menu = useRef(menuState);
-  const setMenu = (m: null | 'main' | 'settings') => { menu.current = m; sim.set({ paused: m !== null }); setMenuState(m); };
+  const setMenu = (m: null | 'main' | 'settings' | 'debug') => { menu.current = m; sim.set({ paused: m !== null }); setMenuState(m); };
   useEffect(() => { applySettings(loadSettings()); }, []);
   const [tech, setTechState] = useState(false);
   const techRef = useRef(false);
@@ -74,7 +74,7 @@ export function Hud() {
         return;
       }
       if (e.key === 'Escape') {
-        if (menu.current) setMenu(menu.current === 'settings' ? 'main' : null);
+        if (menu.current) setMenu(menu.current === 'main' ? null : 'main');
         else { setTech(false); setMenu('main'); }
         force((n) => n + 1);
         return;
@@ -217,7 +217,8 @@ export function Hud() {
       {game.strutConfirm && <StrutConfirm onDone={() => force((n) => n + 1)} />}
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
       {game.designer && !tech && <Designer game={game} onClose={() => { sim.set({ designing: null }); force((n) => n + 1); }} />}
-      {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} />}
+      {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} onDebug={() => setMenu('debug')} />}
+      {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} onBack={() => setMenu('main')} />}
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
@@ -359,7 +360,7 @@ function loadLevel(level: 'debug' | 'vehicles' | 'turns' | null) {
 }
 
 /** Main menu: opened with Esc. The game is paused behind it. */
-function MainMenu({ onResume, onSettings }: { onResume: () => void; onSettings: () => void }) {
+function MainMenu({ onResume, onSettings, onDebug }: { onResume: () => void; onSettings: () => void; onDebug: () => void }) {
   return (
     <div className="modal-backdrop">
       <div className="modal panel menu">
@@ -367,10 +368,25 @@ function MainMenu({ onResume, onSettings }: { onResume: () => void; onSettings: 
         <p className="sub">Paused</p>
         <button autoFocus onClick={onResume}>Resume</button>
         <button onClick={onSettings}>Settings</button>
+        <button onClick={onDebug}>Debug tools</button>
         <button className="quiet" onClick={() => loadLevel(null)}>Restart shift</button>
         <button className="quiet" onClick={() => loadLevel('debug')}>Load debug level</button>
         <button className="quiet" onClick={() => loadLevel('vehicles')}>Load vehicle showroom</button>
         <button className="quiet" onClick={() => loadLevel('turns')}>Load turn demo</button>
+      </div>
+    </div>
+  );
+}
+
+/** Debug tools: a stock of everything, and the drill hitboxes drawn over the rock. */
+function DebugTools({ hitboxes, onBack }: { hitboxes: boolean; onBack: () => void }) {
+  return (
+    <div className="modal-backdrop">
+      <div className="modal panel menu">
+        <h2>Debug tools</h2>
+        <button autoFocus onClick={() => sim.call('giveResources')}>Give resources (+1000 each)</button>
+        <button onClick={() => sim.call('toggleHitboxes')}>Drill hitboxes: {hitboxes ? 'on' : 'off'}</button>
+        <button className="quiet" onClick={onBack}>Back</button>
       </div>
     </div>
   );

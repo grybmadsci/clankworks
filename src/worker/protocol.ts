@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'giveResources' | 'toggleHitboxes';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -54,6 +54,8 @@ export interface HudState {
   drones: { alive: number; capacity: number };
   platesMade: number;
   quota: number;
+  /** Debug tools: the drill hitboxes are drawn. */
+  hitboxes: boolean;
   intro: { phase: 'drill' | 'deploy' | 'done'; offset: number };
   tool: Tool;
   overlay: Overlay;

@@ -46,8 +46,61 @@ export function Entities({ game }: { game: Game }) {
       <StrutLamps game={game} />
       <LightPool center={() => game.view} />
       <ElectroPulse />
+      <DrillHitboxes game={game} />
     </>
   );
+}
+
+/**
+ * Debug tools' hitboxes (Game.showHitboxes): what each vehicle's drill cuts, drawn over the cutaway
+ * face through everything: the circles stacked over the floor line (amber), the bit's clearance
+ * (red) and the floor line itself (cyan), as boreShape lays them out. Always mounted, so its
+ * shader compiles with the rest at load; it draws nothing until switched on.
+ */
+const HITBOX = { circles: 256, segments: 20, colors: { stack: [1, 0.7, 0.1], bit: [1, 0.15, 0.1], floor: [0.2, 0.9, 1] } };
+function DrillHitboxes({ game }: { game: Game }) {
+  const lines = useMemo(() => {
+    const verts = (HITBOX.circles * HITBOX.segments + 8) * 2;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
+    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
+    l.frustumCulled = false;
+    l.renderOrder = 10;
+    return l;
+  }, []);
+  useEffect(() => () => { lines.geometry.dispose(); (lines.material as THREE.Material).dispose(); }, [lines]);
+  useFrame(() => {
+    const g = lines.geometry, pos = g.attributes.position as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute;
+    const max = pos.count;
+    let n = 0;
+    const seg = (x0: number, y0: number, x1: number, y1: number, c: number[]) => {
+      if (n + 2 > max) return;
+      pos.setXYZ(n, x0, y0, 0.02); col.setXYZ(n++, c[0], c[1], c[2]);
+      pos.setXYZ(n, x1, y1, 0.02); col.setXYZ(n++, c[0], c[1], c[2]);
+    };
+    const ring = ({ x, y, r }: { x: number; y: number; r: number }, c: number[]) => {
+      for (let k = 0; k < HITBOX.segments; k++) {
+        const a0 = (k / HITBOX.segments) * Math.PI * 2, a1 = ((k + 1) / HITBOX.segments) * Math.PI * 2;
+        seg(x + Math.cos(a0) * r, y + Math.sin(a0) * r, x + Math.cos(a1) * r, y + Math.sin(a1) * r, c);
+      }
+    };
+    if (game.showHitboxes) {
+      for (const v of game.vehicles) {
+        if (v.removed) continue;
+        const b = game.boreShape(v, false);
+        for (const c of b.stack) ring(c, HITBOX.colors.stack);
+        for (const c of b.bit) ring(c, HITBOX.colors.bit);
+        seg(b.b.x + b.dx * b.from, b.b.y + b.dy * b.from, b.b.x + b.dx * b.to, b.b.y + b.dy * b.to, HITBOX.colors.floor);
+      }
+    }
+    // Upload only while there's something drawn, or to clear the last of it.
+    if (n === 0 && g.drawRange.count === 0) return;
+    g.setDrawRange(0, n);
+    pos.needsUpdate = true; col.needsUpdate = true;
+  });
+  return <primitive object={lines} />;
 }
 
 const nextFrames = (n: number) => new Promise<void>((done) => {

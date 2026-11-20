@@ -287,6 +287,10 @@ Settings (from the main menu) has a master volume slider and switches for each k
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid
 actions or hints. They are saved in the browser.
 
+Debug tools (from the main menu): *Give resources* adds 1000 of every resource, and *Drill
+hitboxes* draws what each vehicle's drill cuts over the rock (`Game.boreShape`): the circles
+stacked over the bore's floor line in amber, the bit's clearance in red, the floor line in cyan.
+
 Every tool, layer and resource has an icon, and the canvas cursor changes to match the active
 tool. Hovering a building or a priced order shows a card that leads with its cost (red if you
 can't afford it).
@@ -299,7 +303,7 @@ The toolbar has three sections:
 | Section | Input | Action |
 | --- | --- | --- |
 | Orders | Right-click Select | The default plain cursor: a right-click (without dragging) returns to it from any tool, and gets out of a vehicle |
-| Menu | `Esc` | Opens the main menu (Resume, Settings, Restart shift, Load debug level, Load vehicle showroom, Load turn demo) from anywhere and pauses the game; `Esc` again backs out |
+| Menu | `Esc` | Opens the main menu (Resume, Settings, Debug tools, Restart shift, Load debug level, Load vehicle showroom, Load turn demo) from anywhere and pauses the game; `Esc` again backs out |
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
