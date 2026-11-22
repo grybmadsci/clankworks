@@ -183,13 +183,18 @@ try {
       for (let j = j0; j <= j0 + S(14); j++) {
         const k = j * 512 + i, dens = Math.max(0, Math.min(1, 0.5 + (line - (j + 0.5) * __CELL) / __CELL));
         if (dens > t.density[k]) { t.density[k] = dens; t.material[k] = 1; }
+        // Rubble from the strut-laying test's collapses (how much, and where, depends on timing)
+        // is cleared off the ramp, so the climb is the same every run.
+        else if (dens < 0.5 && t.material[k] === 6) { t.density[k] = 0; t.material[k] = 0; }
       }
     }
     t.markDirty(foot - 1, j0 - 1, i0 + S(35) + 1, j0 + S(14) + 1);
     return { footX: foot * __CELL, y0: j0 * __CELL };
   });
   const climb = (ramp) => sim(async (ramp) => {
-    const g = window.__game, v = g.vehicles[0];
+    // The game's own frame loop held paused, so the climb is the same exact steps every run.
+    const g = window.__game, v = g.vehicles[0], paused = g.paused;
+    g.paused = true;
     g.driving = v;
     g.drive = { throttle: 1, tilt: 0, drill: false };
     let maxX = -1e9, filled = false;
@@ -201,6 +206,7 @@ try {
       if (n % 10 === 0) await new Promise((r) => setTimeout(r, 5));
     }
     g.drive = { throttle: 0, tilt: 0, drill: false };
+    g.paused = paused;
     return +(maxX - ramp.footX).toFixed(2);
   }, ramp);
   const light = await climb(ramp);
