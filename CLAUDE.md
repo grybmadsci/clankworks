@@ -52,9 +52,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   A heavy-duty frame's rear tyres are bigger and swap ends in a turn (`Vehicle.wheelRs`,
   `wheelRadii`, `axleY`): `geom.wheelR` is only the front one's. Fittings are set out from the
   front (`geom.foreX`, `boilerX`, `stacks`, the same on every design; `panelX`, the circuit panel); the long chassis carries its bin on the frame
-  (`geom.binOnDeck`, `bucketY`), and the short one can't take the large bin.
-- Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: the 42 buildable designs, `buildableDesigns`, in a
-  bedrock gallery, `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
+  (`geom.binOnDeck`, `bucketY`), and the short one can't take the large bin. The cargo slot is a
+  bin or a water tank (`design.cargo`, `hasBin`), and `drill` may be `'none'`; a drill needs a
+  bin. Parts other than the starting ones need research (`PART_TECH`, `lockedParts`): the design
+  panel hides them, `buildVehicle` refuses them; the debug level and showroom unlock them all.
+- Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: the 82 buildable designs, `buildableDesigns`, in a
+  bedrock gallery of rows of 16 (`showroomRows`), `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
   (the face demo: the base talking through a line in each mood).
 - **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`, derived from `FACE` so it sits

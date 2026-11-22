@@ -4,7 +4,7 @@ import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
-import { BOILER, TECHS, TURN_STYLES, designParts, researchTime } from '../game/tech';
+import { BOILER, TECHS, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -49,12 +49,11 @@ function showroomTags(game: Game): HudState['tags'] {
     ];
   }
   if (game.level !== 'vehicles') return [];
-  const tiers = g.floors.map((y, t) => {
-    return { id: `tier${t}`, title: `${t < 2 ? 'short' : 'long'} wheelbase · ${t % 2 ? 'heavy' : 'light'} duty`, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) };
-  });
+  const rows = showroomRows();
+  const tiers = g.floors.map((y, t) => ({ id: `tier${t}`, title: rows[t].title, text: '', bad: false, ...ndc(g.wall - 0.4, y + 0.6, Z_LANE) }));
   return [...tiers, ...game.vehicles.map((v) => {
     const p = v.body.translation(), parts = designParts(v.design);
-    const text = [parts.bin.name, parts.drill.name, parts.engine.name, ...(v.design.droneBay ? ['Drone bay'] : [])].join(' · ');
+    const text = [parts.cargo.name, parts.drill.name, parts.engine.name, ...(v.design.droneBay ? ['Drone bay'] : [])].join(' · ');
     return { id: `v${v.id}`, title: v.name, text, bad: false, ...ndc(p.x, p.y + 1.05, Z_LANE) };
   })];
 }

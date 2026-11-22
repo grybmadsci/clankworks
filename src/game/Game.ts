@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BOILER, POWER_DRAW, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, buildableDesigns, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BOILER, PART_TECH, POWER_DRAW, lockedParts, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { FluidPorts } from './ports';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
@@ -482,7 +482,7 @@ export class Game {
     for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
     const g = this.layout.gallery!;
     // The long one with every fitting, so each style shows what it does with all of them.
-    const designs: VehicleDesign[] = [DEFAULT_DESIGN, { length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }];
+    const designs: VehicleDesign[] = [DEFAULT_DESIGN, { length: 'long', frame: 'heavy', cargo: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }];
     designs.forEach((d, tier) => (Object.keys(TURN_STYLES) as TurnStyle[]).forEach((style, n) => {
       const x = g.x0 + (n + 0.5) * g.bayW, v = this.spawnVehicle({ x, y: g.floors[tier] + 0.45 }, -1, d, TURN_STYLES[style].name);
       v.turnStyle = style;
@@ -495,23 +495,25 @@ export class Game {
 
   /**
    * The vehicle showroom (level 'vehicles'): one vehicle of every design the panel would build,
-   * parked in the gallery for comparing, and a depot at its left end to build more. A tier per
-   * chassis (short light, short heavy, long light, long heavy duty, from the bottom), and along each
-   * the bin, drill, engine and bay, in that order of slowest to fastest changing (see allDesigns).
-   * The tiers hold different numbers: a heavier frame carries more fittings, and the short
-   * chassis takes only the small bin.
+   * parked in the gallery for comparing, and a depot at its left end to build more. Each chassis
+   * (short light, short heavy, long light, long heavy duty, from the bottom) on as many tiers as
+   * it takes (see showroomRows), and along them the cargo, drill, engine and bay, in that order of
+   * slowest to fastest changing (see allDesigns). A heavier frame carries more fittings, and the
+   * short chassis takes no large bin, so the long heavy-duty one has the most. Every part is
+   * unlocked here, for its depot.
    */
   private setUpShowroom() {
     this.skipIntro();
     this.skipTutorial();
     for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
     const g = this.layout.gallery!;
-    const along = [0, 0, 0, 0];
-    buildableDesigns().forEach((d, n) => {
-      const tier = (d.length === 'long' ? 2 : 0) + (d.frame === 'heavy' ? 1 : 0);
-      const x = g.x0 + (along[tier]++ + 0.5) * g.bayW, y = g.floors[tier];
-      this.spawnVehicle({ x, y: y + 0.45 }, -1, d, `#${String(n + 1).padStart(2, '0')}`);
-    });
+    let n = 0;
+    showroomRows().forEach((row, tier) => row.designs.forEach((d, bay) => {
+      const x = g.x0 + (bay + 0.5) * g.bayW, y = g.floors[tier];
+      this.spawnVehicle({ x, y: y + 0.45 }, -1, d, `#${String(++n).padStart(2, '0')}`);
+    }));
+    // The showroom's depot can build any of them.
+    for (const ids of Object.values(PART_TECH)) for (const id of Object.values(ids ?? {})) if (id) this.unlockWithPrereqs(id);
     // The gallery's chunks now, with their floors' colliders, or the vehicles parked where none
     // is loaded yet fall through before streaming gets to them.
     for (const id of this.wantedChunks()) this.chunks.loadNow(id);
@@ -530,7 +532,9 @@ export class Game {
     this.deployFurnace();
     this.deployDepot();
     fill();
-    this.info('Debug level: 100 of everything, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
+    // Every vehicle part unlocked, so any design can be tried out.
+    for (const ids of Object.values(PART_TECH)) for (const id of Object.values(ids ?? {})) if (id) this.unlockWithPrereqs(id);
+    this.info('Debug level: 100 of everything, every vehicle part unlocked, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
   }
 
   // ---------------------------------------------------------------- chunk streaming
@@ -1025,7 +1029,16 @@ export class Game {
     if (v === this.driving) return;
     this.driving = v ?? null;
     this.drive.drill = false;
-    if (v) this.info(`Driving ${v.name}. A/D drive, W/S aim the drill, Space starts and stops the drill, E dumps the bucket, right-click gets out. It turns itself around to drive the other way.`, 'hints');
+    if (v) this.info(`Driving ${v.name}. ${this.drivingHint(v)}`, 'hints');
+  }
+
+  /** The controls for a vehicle, as it's fitted and as far as research goes. */
+  private drivingHint(v: Vehicle) {
+    const keys = ['A/D drive'];
+    if (v.design.drill !== 'none') keys.push('W/S aim the drill', 'Space starts and stops the drill');
+    if (v.design.cargo !== 'tank' && this.researched.has('tipper')) keys.push('E tips out the bin');
+    keys.push('Q turns it round', 'right-click gets out');
+    return `${keys.join(', ')}.`;
   }
 
   /** Scrap tool: a vehicle, a girder or a strut, whichever is under the cursor. */
@@ -1083,6 +1096,13 @@ export class Game {
     for (const [k, v] of Object.entries(tech.cost)) this.resources[k as Resource] += v ?? 0;
     this.researching = null;
     this.info(`Research on ${tech.name} called off; its materials are back in the stockpile.`);
+  }
+
+  /** Mark a project and everything it needs researched, free and at once (debug levels). */
+  private unlockWithPrereqs(id: string) {
+    if (this.researched.has(id)) return;
+    for (const r of TECHS.find((t) => t.id === id)!.requires ?? []) this.unlockWithPrereqs(r);
+    this.researched.add(id);
   }
 
   /** Research a project and finish it at once (tests and debug levels). */
@@ -1661,6 +1681,8 @@ export class Game {
     const d = { ...DEFAULT_DESIGN, ...design };
     const stats = vehicleStats(d, this.bucketSize);
     if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
+    const locked = lockedParts(d, this.researched);
+    if (locked.length) return this.warn(`Research ${locked.map((id) => TECHS.find((t) => t.id === id)!.name).join(' and ')} first.`, 'hints');
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
     // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
@@ -1808,10 +1830,11 @@ export class Game {
     this.info(`${v.name} scrapped (+${costText(v.stats.cost)})${spilled ? `; ${spilled} cells of rock spilled from the bucket` : ''}.`);
   }
 
-  /** Tip the bucket out behind the vehicle being driven. */
+  /** Tip the bucket out behind the vehicle being driven (once the Tipping bin is researched). */
   dumpBucket() {
     const v = this.driving;
     if (!v) return;
+    if (!this.researched.has('tipper')) return this.warn(`${v.name}'s bin only empties at its depot. Research the Tipping bin to tip it out anywhere.`, 'hints');
     // Behind it: past the short chassis's bucket, or the long one's tail.
     const p = v.body.translation(), back = Math.max(0.7, v.geom.hw + 0.15);
     const n = this.spill(p.x - v.facing * back, p.y, v.bucket, -v.facing);
@@ -2123,13 +2146,13 @@ export class Game {
         v.body.setAdditionalMass(extra * (1 - VEHICLE.wheelShare * v.wheels.length), true);
         for (const w of v.wheels) w.setAdditionalMass(extra * VEHICLE.wheelShare, true);
       }
-      v.drilling = input.drill && !v.turn && load < cap;
-      if (input.drill && load >= cap) {
+      v.drilling = input.drill && !v.turn && load < cap && v.design.drill !== 'none';
+      if (input.drill && load >= cap && v.design.drill !== 'none') {
         // The drill is a toggle: a full bucket switches it off.
         if (v === this.driving) this.drive.drill = false;
         if (!v.fullWarned) {
           v.fullWarned = true;
-          this.warn(`${v.name}'s bucket is full. Drive it back to its depot to unload, or dump it (E).`, 'hints');
+          this.warn(`${v.name}'s bucket is full. Drive it back to its depot to unload${this.researched.has('tipper') ? ', or tip it out (E)' : ''}.`, 'hints');
         }
       }
       v.crawl = Infinity;

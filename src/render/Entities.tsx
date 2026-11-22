@@ -130,7 +130,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
     const still = (x: number, y: number) => ({ translation: () => ({ x, y }), linvel: () => ({ x: 0, y: 0 }), rotation: () => 0 });
     // Every fitting at once (long, heavy duty, the large bin, heavy drill and engine, a drone bay):
     // the default's parts are the same meshes and materials, smaller or moved.
-    const design: VehicleDesign = { length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true };
+    const design: VehicleDesign = { length: 'long', frame: 'heavy', cargo: 'large', drill: 'heavy', engine: 'heavy', droneBay: true };
     const vehicle = {
       id: -1, name: '', depotId: -1, design, geom: vehicleGeom(design), stats: vehicleStats(design, 40), motorCap: [], loadMass: 0, axles: vehicleGeom(design).wheelXs, wheelRs: wheelRadii(vehicleGeom(design), 1),
       body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null, turnStyle: 'turntable',
@@ -1751,7 +1751,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     root.current.position.set(p.x, p.y, Z_LANE);
     root.current.rotation.z = vehicle.body.rotation();
     // Each bucket upgrade draws it 10% bigger, and the large bin 30%, set further back so it clears the hull.
-    const grow = (d.bin === 'large' ? 1.3 : 1) * (1 + 0.1 * game.bucketLevel);
+    const grow = (d.cargo === 'large' ? 1.3 : 1) * (1 + 0.1 * game.bucketLevel);
     const posed = turnPoses(vehicle, grow), mirror = Math.sign(posed.body.sx);
     setPose(body.current, posed.body);
     // A turn that moves only the ends (the turn demo's) leaves the hull drawn as for facing right;
@@ -1911,7 +1911,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
           ))}
           {/* Dump bucket at the back, filling with what the drill cuts */}
           <group ref={bucket}>
-            <Instance part={d.bin === 'large' ? 'hopper' : 'bucket'} />
+            <Instance part={d.cargo === 'large' ? 'hopper' : 'bucket'} />
             <group position={[0, 0.01, 0]}>
               <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
               <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
@@ -1924,7 +1924,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             <Instance part="boom" />
             <mesh position={[-0.12, -0.035, 0.086]}><sphereGeometry args={[0.02, 10, 8]} /><meshBasicMaterial ref={eye} /></mesh>
             <PoolLight ref={light} position={[0.08, 0.08, 0.3]} color="#ffe0a8" distance={4} decay={1.4} intensity={0} />
-            <group ref={arm} scale={d.drill === 'heavy' ? 1.18 : 1}>
+            {/* A hauler with no drill keeps the boom for its lamp, and nothing on the end of it */}
+            <group ref={arm} scale={d.drill === 'heavy' ? 1.18 : 1} visible={d.drill !== 'none'}>
               <Instance part="arm" />
               {d.drill === 'heavy' && <Instance part="armCoil" />}
               <group ref={bit} position={[0.08, 0, 0]}>

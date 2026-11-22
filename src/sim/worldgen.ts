@@ -1,5 +1,6 @@
 import { CELL, CHUNK, EXPLORED_BIT, type Emit, H, Mat, SKY_ROWS, W, cellIndex, modelCells as S } from '../config';
 import { makeNoise2, mulberry32 } from './rng';
+import { SHOWROOM_BAYS, showroomRows } from '../game/tech';
 import { Terrain } from './terrain';
 
 /** Emitter position and radius are in cell units; rate is per GPU step (or target °C for heat). */
@@ -74,7 +75,7 @@ export class WorldGen {
   /**
    * `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's
    * debug setup). 'vehicles' adds the vehicle showroom: a gallery right of the start cavern with
-   * four tiers of sixteen bays (the long heavy-duty chassis has sixteen buildable designs), cut in bedrock so its long roofs hold without struts. 'turns' adds
+   * a tier of sixteen bays for each row of designs (see showroomRows), cut in bedrock so its long roofs hold without struts. 'turns' adds
    * the turn demo's: two tiers of seven wide bays.
    */
   constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' | 'turns' = 'normal') {
@@ -172,7 +173,7 @@ export class WorldGen {
     // into it. It starts just past the start cavern, so the showroom's depot at its left end (16
     // cells, with room for both ramps) is in the base's dig range. The turn demo's bays are wider,
     // for its vehicles to drive back and forth in.
-    const gal = level === 'vehicles' ? { tiers: 4, bays: 16, bayCells: S(10), depotCells: S(16) } : level === 'turns' ? { tiers: 2, bays: 7, bayCells: S(18), depotCells: 0 } : null;
+    const gal = level === 'vehicles' ? { tiers: showroomRows().length, bays: SHOWROOM_BAYS, bayCells: S(10), depotCells: S(16) } : level === 'turns' ? { tiers: 2, bays: 7, bayCells: S(18), depotCells: 0 } : null;
     const tierRows = S(10), shelfRows = 2, gi0 = i0 + S(24);
     if (gal) {
       this.add({ kind: 'gallery', i0: gi0, i1: gi0 + gal.depotCells + gal.bays * gal.bayCells + S(7), j0: floorJ, j1: floorJ + gal.tiers * (tierRows + shelfRows) - shelfRows - 1, tierRows, shelfRows, shell: 3 });

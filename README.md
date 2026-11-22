@@ -93,9 +93,14 @@ into ones that need iron or titanium. Drones: focused lasers (mine 50% faster), 
 50% longer); cargo pods (carry 9) follow the rotors, iron-core cells (twice as long) the cells, and
 titanium rotors (50% faster) need both the rotors and the iron-core cells. Base: steam bellows
 (the furnace works 50% faster). Engineering: riveted girders (6m),
-then lattice girders (8m) and pressed struts (1 scrap instead of 2). Vehicles: a deep bucket (twice
-as big), then a riveted hopper (twice again) and a hardened bit (drill 50% faster, then a titanium
-tricone for twice as fast); the strut-laying arm needs the hopper and pressed struts. It braces any
+then lattice girders (8m) and pressed struts (1 scrap instead of 2). Vehicles: the water tank
+comes first, and every other vehicle project needs it. After it: the parts the design panel
+starts without (long wheelbase, then the large bin; heavy-duty frame; heavy engine; the heavy
+drill after the hardened bit and the heavy frame; the drone bay late, after the long wheelbase and
+heavy engine), a deep bucket (twice as big) then a riveted hopper (twice again), a hardened bit
+(drill 50% faster, then a titanium tricone for twice as fast), the tipping bin (tip a load out on
+the spot, after the large bin), and the strut-laying arm, which needs the hopper and pressed
+struts. It braces any
 ceiling a vehicle drills past 90% of its safe span: it puts a strut in the column nearest the
 ceiling's middle that isn't in the bore ahead, and warns if it runs out of scrap. The panel draws
 the tree as a riveted schematic: click a project to read it, and research it from the plaque below
@@ -179,20 +184,23 @@ sweeping on top, and a deck stand over the boiler) at a time. Clicking the depot
 **design panel**: a blueprint of the vehicle on a drafting sheet, redrawn as you pick its parts
 from the list beside it (hovering a part lights it up on the drawing), with its figures along the
 bottom, a title block where you can name it, and the Build lever. The parts (`VEHICLE_PARTS` in
-`src/game/tech.ts`):
+`src/game/tech.ts`). It offers only the parts researched so far (`PART_TECH`): to start with,
+the short chassis, light frame, small bin, light drill (or none) and light engine; the rest are
+hidden until their research is done.
 
 | Slot | Choices |
 | --- | --- |
 | Chassis | Short (two axles, 3 plates, 2 deck slots, the bin hung off its back) or long (three axles, a double one at the rear with the bin riding on the frame over it, 5 plates, 3 deck slots; it pulls about 15% less up a climb). Both are the same from the drill back along the boiler: the boiler and stacks are set out from the front |
 | Frame | Light duty (rated for 2 t of fittings, a welded copper truss) or heavy duty (+2 iron bars, rated for 3.5 t, solid with a riveted I-beam under it, on bigger rear tyres) |
-| Cargo bin | Small (1 plate, 1 deck slot) or large (3 plates, 2 deck slots, long chassis only, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes) |
-| Drill | Light (2 plates: a single studded cone, its bore just clearing the vehicle and a docked drone) or heavy (+3 iron bars: a tricone that cuts 75% faster, hardness slows it less, and its bore is tall enough for an outpost) |
+| Cargo | Small bin (1 plate, 1 deck slot), large bin (3 plates, 2 deck slots, long chassis only, holds 75% more: a bigger tub built up into a hopper with copper side boards, a brass rail and hazard stripes), or water tank (2 plates, 1 deck slot, 3,000 litres, no drill) |
+| Drill | None (a hauler), light (2 plates: a single studded cone, its bore just clearing the vehicle and a docked drone) or heavy (+3 iron bars: a tricone that cuts 75% faster, hardness slows it less, and its bore is tall enough for an outpost). A drill needs a bin for its spoil |
 | Engine | Light (2 plates) or heavy (+2 iron bars: 2.2 times the torque, a fatter, longer boiler with twin stacks and a flywheel) |
 | Drone bay | None, or a landing ring and charging contacts on the deck stand for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
 vehicle for 8 plates. A design whose fittings outweigh its frame's rating, whose bin and bay
-need more deck than its chassis has, or with a large bin on the short chassis, can't be built.
+need more deck than its chassis has, with a large bin on the short chassis, or with a drill and
+no bin, can't be built.
 The heavy-duty frame's bigger rear tyres swap ends as it turns round (`wheelRadii` in `tech.ts`),
 each axle set so every tyre stands on the same line; a bigger wheel turns slower and its motor
 gets more torque, so it keeps pace and pushes as hard at the ground. Torque is real: the engine caps the wheel
@@ -212,7 +220,7 @@ driving, `G` calls the nearest drone to the bay, or sends the one aboard home to
 base. A bay counts as a landing pad, so a new drone may be built straight onto it; if the
 vehicle is scrapped its drone flies home, or with no pad free is packed away for 3 plates. You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
-about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` dumps the bucket behind it, `P` calls drones
+about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` tips the bin out behind it once the Tipping bin is researched (until then it empties only at the depot), `P` calls drones
 to fetch the bucket, and right-click gets out; the camera follows it. Driving the other way
 reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turning in the air, and
 anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
@@ -271,14 +279,14 @@ then red, as they approach their limit. Cracking rock flashes.
 
 **Debug level.** The main menu's *Load debug level* (or `?level=debug`) starts with the base
 already deployed and the tutorial skipped, 100 of every resource, and a 17m-wide start cavern,
-3m tall with its ends rounding over into the roof, braced by seven struts, with the furnace and vehicle depot already deployed. *Restart shift* goes
+3m tall with its ends rounding over into the roof, braced by seven struts, with the furnace and vehicle depot already deployed and every vehicle part unlocked. *Restart shift* goes
 back to the normal game.
 
 **Vehicle showroom.** *Load vehicle showroom* (or `?level=vehicles`) opens on a gallery cut in
-bedrock right of the base, with one vehicle of each of the 42 designs the design panel would build parked in it for
-comparing. Each tier is a chassis (short light, short heavy, long light, long heavy duty, from the
-bottom), holding 7, 8, 11 and 16 designs; along it the bin, drill, engine and bay vary, the bay
-fastest. A tag over each gives its number and build, and their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
+bedrock right of the base, with one vehicle of each of the 82 designs the design panel would build parked in it for
+comparing. Each chassis (short light, short heavy, long light, long heavy duty, from the bottom)
+takes as many tiers of 16 bays as it needs (15, 16, 23 and 28 designs: six tiers); along them the
+cargo, drill, engine and bay vary, the bay fastest. Every part is unlocked here. A tag over each gives its number and build, and their lamps are lit. They can be driven like any other. A depot stands at the gallery's left end,
 on the lowest tier, so new designs can be built and driven out among them.
 
 **Turn demo.** *Load turn demo* (or `?level=turns`) tries out ways for a vehicle to turn round,
@@ -333,7 +341,7 @@ The toolbar has three sections:
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
-| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `Q`, right-click | Drive (forward or in reverse), aim the drill, toggle the drill, dump the bucket, request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
+| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `Q`, right-click | Drive (forward or in reverse), aim the drill, toggle the drill, tip out the bin (Tipping bin research), request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 

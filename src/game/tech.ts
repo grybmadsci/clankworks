@@ -37,12 +37,22 @@ export const TECHS: Tech[] = [
   { id: 'girder1', branch: 'Engineering', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 }, col: 5.5 },
   { id: 'girder2', branch: 'Engineering', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: ['girder1'], col: 5 },
   { id: 'pressed', branch: 'Engineering', name: 'Pressed struts', effect: 'Struts take 1 scrap instead of 2', cost: { plates: 6 }, requires: ['girder1'], col: 6 },
-  // Vehicles: the bucket and the drill, and a strut arm that needs the pressed struts.
-  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 }, col: 7.5 },
-  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], col: 7 },
-  { id: 'drill1', branch: 'Vehicles', name: 'Hardened bit', effect: 'Vehicles drill 50% faster', cost: { ironBars: 4 }, requires: ['bucket1'], col: 8 },
-  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut', cost: { ironBars: 8 }, requires: ['bucket2', 'pressed'], col: 7 },
-  { id: 'drill2', branch: 'Vehicles', name: 'Titanium tricone', effect: 'Vehicles drill twice as fast', cost: { tiBars: 4 }, requires: ['drill1'], col: 8 },
+  // Vehicles: the water tank first, which everything else needs, so it's clear hauling water is
+  // the way on. Then the parts the design panel starts without (see PART_TECH), bigger buckets,
+  // faster drills, tipping a load out on the spot, the drone bay late, and the strut arm.
+  { id: 'tank', branch: 'Vehicles', name: 'Water tank', effect: 'Vehicles can carry a water tank in place of the bin, filled through a hose and emptied at the depot into the boiler. A vehicle with a tank carries no drill', cost: { plates: 4 }, col: 9 },
+  { id: 'longChassis', branch: 'Vehicles', name: 'Long wheelbase', effect: 'A three-axle chassis with more deck room', cost: { plates: 8 }, requires: ['tank'], col: 7 },
+  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 }, requires: ['tank'], col: 8 },
+  { id: 'drill1', branch: 'Vehicles', name: 'Hardened bit', effect: 'Vehicles drill 50% faster', cost: { ironBars: 4 }, requires: ['tank'], col: 9 },
+  { id: 'heavyFrame', branch: 'Vehicles', name: 'Heavy-duty frame', effect: 'A riveted iron frame rated for 3.5 t of fittings, on bigger rear tyres', cost: { ironBars: 4 }, requires: ['tank'], col: 10 },
+  { id: 'heavyEngine', branch: 'Vehicles', name: 'Heavy engine', effect: 'A bigger boiler with twin stacks and a flywheel: more than twice the torque', cost: { ironBars: 4 }, requires: ['tank'], col: 11 },
+  { id: 'largeBin', branch: 'Vehicles', name: 'Large bin', effect: 'A deep hopper for the long wheelbase, holding 75% more', cost: { plates: 6 }, requires: ['longChassis'], col: 7 },
+  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], col: 8 },
+  { id: 'drill2', branch: 'Vehicles', name: 'Titanium tricone', effect: 'Vehicles drill twice as fast', cost: { tiBars: 4 }, requires: ['drill1'], col: 9 },
+  { id: 'heavyDrill', branch: 'Vehicles', name: 'Heavy drill', effect: 'A tricone that cuts 75% faster, is slowed less by hard rock, and bores tall enough for an outpost', cost: { ironBars: 6 }, requires: ['drill1', 'heavyFrame'], col: 10 },
+  { id: 'droneBay', branch: 'Vehicles', name: 'Drone bay', effect: 'A landing deck on a vehicle\'s roof for one drone, which rides along and drops what it mines into the bin', cost: { plates: 6, ironBars: 4 }, requires: ['longChassis', 'heavyEngine'], col: 11 },
+  { id: 'tipper', branch: 'Vehicles', name: 'Tipping bin', effect: 'Vehicles can tip their bin out on the spot (E), not only at the depot', cost: { ironBars: 4 }, requires: ['largeBin'], col: 7 },
+  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut', cost: { ironBars: 8 }, requires: ['bucket2', 'pressed'], col: 8 },
 ];
 
 /** A project's tier in the tree: 0 for a root, else one below its deepest prerequisite. */
@@ -120,23 +130,29 @@ export const VEHICLE = {
   wheelShare: 0.15,
   /** Tonnes a cell of rock in the bin weighs, so a full bin is harder to haul uphill. */
   loadPerCell: 0.015,
+  /** Full cells of water the tank holds, and what each weighs (t): a full tank weighs about what a full small bin does. */
+  tank: 24,
+  waterPerCell: 0.025,
   /** Steepest pitch (radians) the wheels keep their grip at while driving uphill (see updateVehicles). */
   grip: 0.6,
 };
 
 /**
  * A vehicle as drawn up at a depot (see the design panel in the HUD): a chassis short or long and
- * light or heavy duty, a cargo bin, a drill, an engine and, if wanted, a bay one drone can land on.
+ * light or heavy duty, its cargo (a bin for solids, or a water tank), a drill (or none), an engine
+ * and, if wanted, a bay one drone can land on. A drill needs a bin to keep its spoil.
  */
 export interface VehicleDesign {
   length: 'short' | 'long';
   frame: 'light' | 'heavy';
-  bin: 'small' | 'large';
-  drill: 'light' | 'heavy';
+  cargo: 'small' | 'large' | 'tank';
+  drill: 'none' | 'light' | 'heavy';
   engine: 'light' | 'heavy';
   droneBay: boolean;
 }
-export const DEFAULT_DESIGN: VehicleDesign = { length: 'short', frame: 'light', bin: 'small', drill: 'light', engine: 'light', droneBay: false };
+export const DEFAULT_DESIGN: VehicleDesign = { length: 'short', frame: 'light', cargo: 'small', drill: 'light', engine: 'light', droneBay: false };
+/** Whether a design's cargo is a bin (for solids) rather than a tank. */
+export const hasBin = (d: VehicleDesign) => d.cargo !== 'tank';
 
 /**
  * One fitting a design can choose. `mass` is in tonnes; a fitting's mass counts against the
@@ -169,6 +185,27 @@ export interface VehiclePart {
   holds?: number;
 }
 
+/**
+ * The research that unlocks each part the design panel doesn't start with. It starts with the
+ * short chassis, light frame, small bin, light drill (or none) and light engine; the panel hides
+ * the rest until they're researched, so the modular system is learned a part at a time.
+ */
+export const PART_TECH: { [S in keyof VehicleDesign]?: Partial<Record<string, string>> } = {
+  length: { long: 'longChassis' },
+  frame: { heavy: 'heavyFrame' },
+  cargo: { large: 'largeBin', tank: 'tank' },
+  drill: { heavy: 'heavyDrill' },
+  engine: { heavy: 'heavyEngine' },
+  droneBay: { true: 'droneBay' },
+};
+/** The research a part needs, if any. */
+export const partTech = <S extends keyof VehicleDesign>(slot: S, value: VehicleDesign[S]) => PART_TECH[slot]?.[String(value)];
+/** The parts of a design not yet researched, as project ids. */
+export function lockedParts(d: VehicleDesign, researched: { has(id: string): boolean } | string[]) {
+  const has = (id: string) => (Array.isArray(researched) ? researched.includes(id) : researched.has(id));
+  return (Object.keys(d) as (keyof VehicleDesign)[]).map((s) => partTech(s, d[s])).filter((id): id is string => !!id && !has(id));
+}
+
 /** Every fitting, by slot and choice. The default design adds up to VEHICLE.cost. */
 export const VEHICLE_PARTS = {
   length: {
@@ -179,11 +216,13 @@ export const VEHICLE_PARTS = {
     light: { name: 'Light duty', blurb: 'A welded copper truss, rated for 2 t of fittings.', cost: {}, mass: 0, payload: 2 },
     heavy: { name: 'Heavy duty', blurb: 'Riveted iron I-beams, rated for 3.5 t of fittings, on bigger rear tyres. Heavier, so it presses its wheels down harder.', cost: { ironBars: 2 }, mass: 0.5, payload: 3.5 },
   },
-  bin: {
+  cargo: {
     small: { name: 'Small bin', blurb: 'A dump tub: holds the base load (more with research).', cost: { plates: 1 }, mass: 0.3, deck: 1, holds: 1 },
     large: { name: 'Large bin', blurb: 'A deep hopper holding 75% more. Full, it is a lot of rock to haul uphill.', cost: { plates: 3 }, mass: 0.6, deck: 2, holds: 1.75 },
+    tank: { name: 'Water tank', blurb: 'A riveted tank with a hose it lowers into water to fill up (Space). It empties at the depot into the boiler. No bin, so no drill.', cost: { plates: 2 }, mass: 0.35, deck: 1, holds: 0 },
   },
   drill: {
+    none: { name: 'No drill', blurb: 'Nothing on the front: a hauler. Lighter, and cheaper.', cost: {}, mass: 0, rate: 0, hardExp: 1, bore: 0, floor: 0 },
     light: { name: 'Light drill', blurb: 'A single studded cone on a boom. Its bore is just tall enough for the vehicle.', cost: { plates: 2 }, mass: 0.4, rate: 1, hardExp: 1, bore: 0.9, floor: 0 },
     heavy: { name: 'Heavy drill', blurb: 'A bigger tricone with twin field coils: cuts 75% faster, hard rock slows it less, and its bore is tall enough for an outpost.', cost: { plates: 2, ironBars: 3 }, mass: 0.8, rate: 1.75, hardExp: 0.75, bore: 1.2, floor: 0.02 },
   },
@@ -200,7 +239,7 @@ export const VEHICLE_PARTS = {
 /** The parts a design is made of, slot by slot. */
 export function designParts(d: VehicleDesign): Record<keyof VehicleDesign, VehiclePart> {
   return {
-    length: VEHICLE_PARTS.length[d.length], frame: VEHICLE_PARTS.frame[d.frame], bin: VEHICLE_PARTS.bin[d.bin],
+    length: VEHICLE_PARTS.length[d.length], frame: VEHICLE_PARTS.frame[d.frame], cargo: VEHICLE_PARTS.cargo[d.cargo],
     drill: VEHICLE_PARTS.drill[d.drill], engine: VEHICLE_PARTS.engine[d.engine], droneBay: VEHICLE_PARTS.droneBay[d.droneBay ? 'true' : 'false'],
   };
 }
@@ -208,7 +247,7 @@ export function designParts(d: VehicleDesign): Record<keyof VehicleDesign, Vehic
 /** A vehicle's build in a line, e.g. "Long heavy-duty chassis · large bin · heavy drill · light engine · drone bay". */
 export function designSummary(d: VehicleDesign) {
   const p = designParts(d);
-  return [`${d.length === 'long' ? 'Long' : 'Short'} ${d.frame}-duty chassis`, p.bin.name, p.drill.name, p.engine.name, ...(d.droneBay ? ['drone bay'] : [])]
+  return [`${d.length === 'long' ? 'Long' : 'Short'} ${d.frame}-duty chassis`, p.cargo.name, p.drill.name, p.engine.name, ...(d.droneBay ? ['drone bay'] : [])]
     .map((t, n) => (n ? t.toLowerCase() : t)).join(' · ');
 }
 
@@ -230,20 +269,31 @@ export const TURN_STYLES: Record<TurnStyle, { name: string; blurb: string; time:
 /** How a vehicle of design `d` turns round: the short light one hops, anything heavier is jacked up and spun. */
 export const turnStyleFor = (d: VehicleDesign): TurnStyle => (d.length === 'short' && d.frame === 'light' ? 'hop' : 'turntable');
 
-/** Every design there is: each slot's two choices, in VEHICLE_PARTS order, the first slot varying slowest. */
+/** Every design there is: each slot's choices, in VEHICLE_PARTS order, the first slot varying slowest. */
 export function allDesigns(): VehicleDesign[] {
   const out: VehicleDesign[] = [];
-  for (let n = 0; n < 64; n++) {
-    const bit = (b: number) => ((n >> (5 - b)) & 1) === 1;
-    out.push({
-      length: bit(0) ? 'long' : 'short', frame: bit(1) ? 'heavy' : 'light', bin: bit(2) ? 'large' : 'small',
-      drill: bit(3) ? 'heavy' : 'light', engine: bit(4) ? 'heavy' : 'light', droneBay: bit(5),
-    });
-  }
+  for (const length of ['short', 'long'] as const) for (const frame of ['light', 'heavy'] as const)
+    for (const cargo of ['small', 'large', 'tank'] as const) for (const drill of ['none', 'light', 'heavy'] as const)
+      for (const engine of ['light', 'heavy'] as const) for (const droneBay of [false, true]) out.push({ length, frame, cargo, drill, engine, droneBay });
   return out;
 }
 /** The designs the design panel would build (see vehicleStats' errors), in allDesigns' order. */
 export const buildableDesigns = () => allDesigns().filter((d) => !vehicleStats(d, 1).errors.length);
+
+/** Bays on each tier of the vehicle showroom's gallery. */
+export const SHOWROOM_BAYS = 16;
+/**
+ * The showroom's tiers, lowest first: each chassis's buildable designs in turn, over as many tiers
+ * of `SHOWROOM_BAYS` as it takes, each with its chassis for a tag.
+ */
+export function showroomRows() {
+  const rows: { title: string; designs: VehicleDesign[] }[] = [];
+  for (const length of ['short', 'long'] as const) for (const frame of ['light', 'heavy'] as const) {
+    const ds = buildableDesigns().filter((d) => d.length === length && d.frame === frame);
+    for (let n = 0; n < ds.length; n += SHOWROOM_BAYS) rows.push({ title: `${length} wheelbase · ${frame} duty`, designs: ds.slice(n, n + SHOWROOM_BAYS) });
+  }
+  return rows;
+}
 
 /**
  * Vehicle geometry (world units, hull frame, x toward the drill when facing right): hull half-size,
@@ -280,7 +330,7 @@ export function vehicleGeom(d: VehicleDesign): VehicleGeom {
   return {
     hw, hh: 0.09, wheelXs: long ? [-0.45, -0.11, 0.45] : [-0.252, 0.252], wheelY: -0.12, wheelR: 0.14, rearR: d.frame === 'heavy' ? 0.17 : 0.14,
     pivotX: hw + 0.02, pivotY: 0.12, drillLen: 0.42,
-    bucketX: long ? 0.32 : hw + 0.06 + (d.bin === 'large' ? 0.06 : 0), bucketY: long ? 0.03 : 0.02, binOnDeck: long,
+    bucketX: long ? 0.32 : hw + 0.06 + (d.cargo === 'large' ? 0.06 : 0), bucketY: long ? 0.03 : 0.02, binOnDeck: long,
     bayX: 0, bayY: 0.34, foreX, boilerX,
     coreX: boilerX + (heavyEngine ? BOILER_CORE.heavy * 1.2 : BOILER_CORE.light), flywheelX: 0.02 + foreX, panelX, stacks: stacks.slice(0, heavyEngine ? 2 : 1),
   };
@@ -318,8 +368,10 @@ export interface VehicleStats {
   payload: { used: number; max: number };
   deck: { used: number; max: number };
   torque: number;
-  /** Cells the bin holds, with the bucket research done (`bucketBase` is the small bin's size). */
+  /** Cells the bin holds, with the bucket research done (`bucketBase` is the small bin's size); 0 with a tank. */
   holds: number;
+  /** Full cells of water the tank holds; 0 with a bin. */
+  tank: number;
   drillRate: number;
   hardExp: number;
   /** How tall a bore the drill cuts, aimed level or down, and its floor's height over the ground. */
@@ -335,11 +387,11 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
   const parts = designParts(d), list = Object.values(parts);
   const cost: Cost = {};
   for (const p of list) for (const [r, n] of Object.entries(p.cost)) cost[r as Resource] = (cost[r as Resource] ?? 0) + (n ?? 0);
-  const fittings = parts.bin.mass + parts.drill.mass + parts.engine.mass + parts.droneBay.mass;
+  const fittings = parts.cargo.mass + parts.drill.mass + parts.engine.mass + parts.droneBay.mass;
   const mass = parts.length.mass * (d.frame === 'heavy' ? 1.6 : 1) + fittings;
   const payload = { used: fittings, max: parts.frame.payload! };
-  const deck = { used: parts.bin.deck! + parts.droneBay.deck!, max: parts.length.deckSpace! };
-  const holds = Math.round(bucketBase * parts.bin.holds!);
+  const deck = { used: parts.cargo.deck! + parts.droneBay.deck!, max: parts.length.deckSpace! };
+  const holds = Math.round(bucketBase * parts.cargo.holds!), tank = d.cargo === 'tank' ? VEHICLE.tank : 0;
   const g = vehicleGeom(d), torque = parts.engine.torque!;
   // The wheels' pull against the weight along the slope.
   const climbAt = (tonnes: number) => {
@@ -348,11 +400,12 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
   };
   const errors: string[] = [];
   if (payload.used > payload.max + 1e-6) errors.push(`Overloaded: the ${parts.frame.name.toLowerCase()} frame is rated for ${payload.max} t of fittings, these come to ${payload.used.toFixed(1)} t.`);
-  if (d.length === 'short' && d.bin === 'large') errors.push('Too short: the large bin needs the long wheelbase, which carries it over its rear axles.');
+  if (d.length === 'short' && d.cargo === 'large') errors.push('Too short: the large bin needs the long wheelbase, which carries it over its rear axles.');
+  if (d.cargo === 'tank' && d.drill !== 'none') errors.push('Nowhere for the spoil: a drill needs a bin to keep what it cuts. Fit a bin, or take the drill off.');
   if (deck.used > deck.max) errors.push(`No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`);
   return {
-    cost, mass, payload, deck, torque, holds, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!, bore: parts.drill.bore!, boreFloor: parts.drill.floor!,
-    climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell) }, wheels: g.wheelXs.length, errors,
+    cost, mass, payload, deck, torque, holds, tank, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!, bore: parts.drill.bore!, boreFloor: parts.drill.floor!,
+    climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell + tank * VEHICLE.waterPerCell) }, wheels: g.wheelXs.length, errors,
   };
 }
 

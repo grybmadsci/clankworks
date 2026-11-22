@@ -3,7 +3,7 @@
 // along the bottom and the Build lever.
 import { metres } from '../config';
 import { useEffect, useState } from 'react';
-import { DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER, DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, partTech, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import type { HudState } from '../worker/protocol';
 import { Chips, affords } from './resources';
 import { sim } from './sim';
@@ -13,8 +13,8 @@ type Slot = keyof VehicleDesign;
 const SLOTS: { slot: Slot; label: string; tag: string; choices: { value: VehicleDesign[Slot]; part: VehiclePart }[] }[] = [
   { slot: 'length', label: 'Chassis', tag: 'A', choices: [{ value: 'short', part: VEHICLE_PARTS.length.short }, { value: 'long', part: VEHICLE_PARTS.length.long }] },
   { slot: 'frame', label: 'Frame', tag: 'B', choices: [{ value: 'light', part: VEHICLE_PARTS.frame.light }, { value: 'heavy', part: VEHICLE_PARTS.frame.heavy }] },
-  { slot: 'bin', label: 'Cargo bin', tag: 'C', choices: [{ value: 'small', part: VEHICLE_PARTS.bin.small }, { value: 'large', part: VEHICLE_PARTS.bin.large }] },
-  { slot: 'drill', label: 'Drill', tag: 'D', choices: [{ value: 'light', part: VEHICLE_PARTS.drill.light }, { value: 'heavy', part: VEHICLE_PARTS.drill.heavy }] },
+  { slot: 'cargo', label: 'Cargo', tag: 'C', choices: [{ value: 'small', part: VEHICLE_PARTS.cargo.small }, { value: 'large', part: VEHICLE_PARTS.cargo.large }, { value: 'tank', part: VEHICLE_PARTS.cargo.tank }] },
+  { slot: 'drill', label: 'Drill', tag: 'D', choices: [{ value: 'none', part: VEHICLE_PARTS.drill.none }, { value: 'light', part: VEHICLE_PARTS.drill.light }, { value: 'heavy', part: VEHICLE_PARTS.drill.heavy }] },
   { slot: 'engine', label: 'Engine', tag: 'E', choices: [{ value: 'light', part: VEHICLE_PARTS.engine.light }, { value: 'heavy', part: VEHICLE_PARTS.engine.heavy }] },
   { slot: 'droneBay', label: 'Drone bay', tag: 'F', choices: [{ value: false, part: VEHICLE_PARTS.droneBay.false }, { value: true, part: VEHICLE_PARTS.droneBay.true }] },
 ];
@@ -23,16 +23,28 @@ const RAMP = 26;
 
 /** A drawing number for the title block, from the design: e.g. CW-SL-1L1L0. */
 const drawingNo = (d: VehicleDesign) =>
-  `CW-${d.length[0].toUpperCase()}${d.frame[0].toUpperCase()}-${d.bin === 'large' ? 2 : 1}${d.drill[0].toUpperCase()}${d.engine === 'heavy' ? 2 : 1}${d.engine[0].toUpperCase()}${d.droneBay ? 1 : 0}`;
+  `CW-${d.length[0].toUpperCase()}${d.frame[0].toUpperCase()}-${d.cargo === 'large' ? 2 : d.cargo === 'tank' ? 'T' : 1}${d.drill[0].toUpperCase()}${d.engine === 'heavy' ? 2 : 1}${d.engine[0].toUpperCase()}${d.droneBay ? 1 : 0}`;
+
+/** Whether the design panel offers a part yet: the ones that need research are hidden until it's done. */
+const offered = (game: HudState, slot: Slot, value: VehicleDesign[Slot]) => {
+  const id = partTech(slot, value);
+  return !id || game.researched.includes(id);
+};
+/** A depot's last design, with any part not (or no longer) offered put back to the default. */
+const startFrom = (game: HudState, d: VehicleDesign): VehicleDesign => {
+  const out = { ...DEFAULT_DESIGN, ...d };
+  for (const s of Object.keys(out) as Slot[]) if (!offered(game, s, out[s])) (out as Record<Slot, unknown>)[s] = DEFAULT_DESIGN[s];
+  return out;
+};
 
 export function Designer({ game, onClose }: { game: HudState; onClose: () => void }) {
   const info = game.designer!;
-  const [design, setDesign] = useState<VehicleDesign>(() => ({ ...DEFAULT_DESIGN, ...info.design }));
+  const [design, setDesign] = useState<VehicleDesign>(() => startFrom(game, info.design));
   const [name, setName] = useState('');
   const [hover, setHover] = useState<Slot | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Another depot clicked while the panel is open: start from that depot's design.
-  useEffect(() => { setDesign({ ...DEFAULT_DESIGN, ...info.design }); }, [info.depotId]);
+  useEffect(() => { setDesign(startFrom(game, info.design)); }, [info.depotId]);
   const stats = vehicleStats(design, game.bucketSize);
   const can = !info.out && !stats.errors.length && affords(game, stats.cost);
   const pick = (slot: Slot, value: VehicleDesign[Slot]) => setDesign((d) => ({ ...d, [slot]: value }));
@@ -69,7 +81,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
             <section key={slot} onMouseEnter={() => setHover(slot)} onMouseLeave={() => { setHover(null); setNote(null); }}>
               <h4><i>{tag}</i>{label}</h4>
               <div className="choices">
-                {choices.map(({ value, part }) => (
+                {choices.filter(({ value }) => offered(game, slot, value)).map(({ value, part }) => (
                   <button key={String(value)} className={design[slot] === value ? 'on' : ''} onClick={() => pick(slot, value)}
                     onMouseEnter={() => setNote(`${part.name}: ${part.blurb}`)}>
                     <strong>{part.name}</strong>
@@ -97,16 +109,17 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
   );
 }
 
-/** A line on how it will cope with the ramps it cuts, empty and with a full bin. */
+/** A line on how it will cope with the ramps it cuts, empty and fully laden. */
 function climbNote(s: VehicleStats) {
-  if (s.climb.full >= RAMP) return `Climbs ${Math.round(s.climb.empty)}° empty and ${Math.round(s.climb.full)}° with a full bin: up the ramps it cuts (${RAMP}°) even fully laden.`;
-  if (s.climb.empty >= RAMP) return `Underpowered when full: it climbs only ${Math.round(s.climb.full)}° with a full bin, short of the ${RAMP}° ramps it cuts. A heavy engine, or a lighter build, would help.`;
+  const full = s.tank ? 'a full tank' : 'a full bin';
+  if (s.climb.full >= RAMP) return `Climbs ${Math.round(s.climb.empty)}° empty and ${Math.round(s.climb.full)}° with ${full}: up the ramps a drill cuts (${RAMP}°) even fully laden.`;
+  if (s.climb.empty >= RAMP) return `Underpowered when full: it climbs only ${Math.round(s.climb.full)}° with ${full}, short of the ${RAMP}° ramps a drill cuts. A heavy engine, or a lighter build, would help.`;
   return `Underpowered: it climbs only ${Math.round(s.climb.empty)}° even empty.`;
 }
 
 /** The figures along the bottom of the sheet, as gauges against the best any design reaches. */
 function Specs({ stats }: { stats: VehicleStats }) {
-  const top = vehicleStats({ length: 'long', frame: 'heavy', bin: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }, 1);
+  const top = vehicleStats({ length: 'long', frame: 'heavy', cargo: 'large', drill: 'heavy', engine: 'heavy', droneBay: true }, 1);
   const rows: { label: string; value: string; f: number; marks?: { f: number; label: string }[]; warn?: boolean; f2?: number }[] = [
     { label: 'Torque', value: `${(stats.torque * 10).toFixed(0)} kN·m`, f: stats.torque / top.torque },
     {
@@ -114,7 +127,9 @@ function Specs({ stats }: { stats: VehicleStats }) {
       marks: [{ f: RAMP / 35, label: 'cut ramp' }], warn: stats.climb.full < RAMP,
     },
     { label: 'Drill', value: `×${stats.drillRate.toFixed(2)}${stats.hardExp < 1 ? ', hard rock less' : ''}`, f: stats.drillRate / top.drillRate },
-    { label: 'Bin', value: `${stats.holds} cells`, f: stats.holds / (VEHICLE.bucket[2] * 1.75) },
+    stats.tank
+      ? { label: 'Tank', value: `${(stats.tank * BOILER.litres).toLocaleString()} L`, f: stats.tank / (VEHICLE.bucket[2] * 1.75) }
+      : { label: 'Bin', value: `${stats.holds} cells`, f: stats.holds / (VEHICLE.bucket[2] * 1.75) },
     { label: 'Payload', value: `${stats.payload.used.toFixed(1)} / ${stats.payload.max} t`, f: stats.payload.used / 3.5, marks: [{ f: stats.payload.max / 3.5, label: 'rating' }], warn: stats.payload.used > stats.payload.max + 1e-6 },
     { label: 'Deck', value: `${stats.deck.used} / ${stats.deck.max} slots`, f: stats.deck.used / 3, marks: [{ f: stats.deck.max / 3, label: 'room' }], warn: stats.deck.used > stats.deck.max },
   ];
@@ -157,13 +172,14 @@ function Truss({ hw }: { hw: number }) {
 function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null }) {
   const g = vehicleGeom(d), hw = g.hw, radii = wheelRadii(g, 1);
   const heavyEngine = d.engine === 'heavy';
-  const grow = d.bin === 'large' ? 1.3 : 1;
+  const grow = d.cargo === 'large' ? 1.3 : 1, tank = d.cargo === 'tank';
   // The bin hangs off the back of the short chassis, and rides on the long one's frame.
   const bx = -(g.bucketX + (g.binOnDeck ? 0 : (grow - 1) * 0.12)), by = g.bucketY + 0.01;
   const tub = [[-0.1, 0], [0.1, 0], [0.1, 0.2], [-0.17, 0.2]].map(([x, y]) => [bx + x * grow, by + y * grow]);
   const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14);
   const bit = d.drill === 'heavy' ? 1.18 : 1;
-  const tip = g.pivotX + g.drillLen * bit * 0.86;
+  // With no drill, the boom ends at its pivot.
+  const tip = d.drill === 'none' ? g.pivotX + 0.04 : g.pivotX + g.drillLen * bit * 0.86;
   const stacks = g.stacks;
   const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
   const bw = heavyEngine ? 0.216 : 0.175, br = 0.09 * (heavyEngine ? 1.2 : 1);
@@ -173,8 +189,8 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
   const callouts: { tag: string; slot: Slot; at: [number, number]; to: [number, number] }[] = [
     { tag: 'A', slot: 'length', at: [0.75, -0.53], to: [g.wheelXs[g.wheelXs.length - 1] + 0.1, g.wheelY - 0.1] },
     { tag: 'B', slot: 'frame', at: [-0.75, -0.53], to: [-hw + 0.03, d.frame === 'heavy' ? -0.085 : -0.05] },
-    { tag: 'C', slot: 'bin', at: [bx - 0.18, 0.55], to: [bx - 0.05, by + 0.17 * grow] },
-    { tag: 'D', slot: 'drill', at: [tip + 0.02, 0.42], to: [tip - 0.12, g.pivotY + 0.03] },
+    { tag: 'C', slot: 'cargo', at: [bx - 0.18, 0.55], to: [bx - 0.05, by + 0.17 * grow] },
+    ...(d.drill !== 'none' ? [{ tag: 'D', slot: 'drill' as Slot, at: [tip + 0.02, 0.42] as [number, number], to: [tip - 0.12, g.pivotY + 0.03] as [number, number] }] : []),
     { tag: 'E', slot: 'engine', at: [-0.42, 0.62], to: [stacks[stacks.length - 1], 0.38] },
     ...(d.droneBay ? [{ tag: 'F', slot: 'droneBay' as Slot, at: [0.4, 0.66] as [number, number], to: [g.bayX + 0.12, g.bayY + 0.01] as [number, number] }] : []),
   ];
@@ -252,6 +268,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
       <g key={`d${d.drill}${d.length}`} className={cls('drill')}>
         <polyline points={pts([[g.pivotX - 0.36, g.pivotY - 0.05], [g.pivotX, g.pivotY - 0.01], [g.pivotX, g.pivotY + 0.035], [g.pivotX - 0.36, g.pivotY - 0.005]])} />
         <circle cx={g.pivotX} cy={-g.pivotY} r={0.04} />
+        {d.drill !== 'none' && <>
         <rect x={g.pivotX + 0.04 * bit} y={-g.pivotY - 0.07 * bit} width={0.04 * bit} height={0.14 * bit} />
         {d.drill === 'heavy' && <rect className="thin" x={g.pivotX + 0.005} y={-g.pivotY - 0.062 * bit} width={0.03} height={0.124 * bit} />}
         {d.drill === 'heavy' ? (
@@ -271,12 +288,25 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
           </>
         )}
         <line className="center" x1={g.pivotX - 0.05} y1={-g.pivotY} x2={tip + 0.06} y2={-g.pivotY} />
+        </>}
       </g>
       {/* C: the bin, its near side cut away (hatched where the load would show) */}
-      <g key={`c${d.bin}${d.length}`} className={cls('bin')}>
-        <polygon points={pts(tub)} />
-        <polygon className="fill" points={pts([tub[0], tub[1], [tub[1][0], tub[1][1] + 0.12 * grow], [tub[0][0] + (tub[3][0] - tub[0][0]) * 0.6, tub[1][1] + 0.12 * grow]])} />
-        <circle className="thin" cx={bx - 0.1 * grow} cy={-(by - 0.005)} r={0.014} />
+      <g key={`c${d.cargo}${d.length}`} className={cls('cargo')}>
+        {tank ? (
+          <>
+            {/* The water tank: a riveted drum on its side, its hose coiled on a reel at the back */}
+            <rect x={bx - 0.15} y={-(by + 0.2)} width={0.26} height={0.19} rx={0.07} />
+            {[-0.08, 0.04].map((x) => <line key={x} className="thin" x1={bx + x} y1={-(by + 0.195)} x2={bx + x} y2={-(by + 0.015)} />)}
+            <circle className="thin" cx={bx - 0.19} cy={-(by + 0.09)} r={0.045} />
+            <circle className="thin dashed" cx={bx - 0.19} cy={-(by + 0.09)} r={0.028} />
+          </>
+        ) : (
+          <>
+            <polygon points={pts(tub)} />
+            <polygon className="fill" points={pts([tub[0], tub[1], [tub[1][0], tub[1][1] + 0.12 * grow], [tub[0][0] + (tub[3][0] - tub[0][0]) * 0.6, tub[1][1] + 0.12 * grow]])} />
+            <circle className="thin" cx={bx - 0.1 * grow} cy={-(by - 0.005)} r={0.014} />
+          </>
+        )}
       </g>
       {/* The deck stand every design carries over the boiler */}
       <g className="part">

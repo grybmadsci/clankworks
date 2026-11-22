@@ -946,7 +946,10 @@ try {
     v.bucket = { 1: 5 };
     const s0 = solid();
     g.dumpBucket();
-    const dumped = { empty: Object.keys(v.bucket).length === 0, cells: solid() - s0 };
+    const locked = Object.keys(v.bucket).length > 0;
+    g.researched.add('tipper');
+    g.dumpBucket();
+    const dumped = { locked, empty: Object.keys(v.bucket).length === 0, cells: solid() - s0 };
     v.bucket = { 1: 4, 3: 3 };
     const p = v.body.translation(), plates = g.resources.plates, s1 = solid();
     g.tool = 'scrap'; g.scrapAt(p.x, p.y);
@@ -960,7 +963,7 @@ try {
     return { dumped, scrapped, girderBack };
   });
   console.log('scrap', JSON.stringify(wrecked));
-  check(wrecked.dumped.empty && wrecked.dumped.cells === 5, 'E dumps the bucket onto the ground');
+  check(wrecked.dumped.locked && wrecked.dumped.empty && wrecked.dumped.cells === 5, 'the bin only tips out on the spot (E) once the Tipping bin is researched');
   check(wrecked.scrapped.refund === 8 && wrecked.scrapped.vehicles === 0 && wrecked.scrapped.driving === null && wrecked.scrapped.spilled === 7,
     'scrapping a vehicle refunds its full cost and spills its bucket');
   check(wrecked.girderBack.left === 0 && wrecked.girderBack.refund === 0, 'girders can be scrapped (half of a 1-plate girder rounds to nothing)');
