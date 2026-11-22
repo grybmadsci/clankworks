@@ -17,7 +17,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler'
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler' | 'unlockAllTech'
   | 'openProgram' | 'setProgram' | 'runProgram';
 
 /** Game settings the HUD may change directly. */

@@ -1735,6 +1735,14 @@ export class Game {
   toggleDirectDeposit() { this.directDeposit = !this.directDeposit; }
   toggleFillBoiler() { this.fillBoiler = !this.fillBoiler; }
 
+  /** Debug tools: every project researched at once, free (a project under way is called off and refunded). */
+  unlockAllTech() {
+    if (this.researching) this.cancelResearch();
+    for (const t of TECHS) this.researched.add(t.id);
+    this.entityVersion++;
+    this.info('Debug: the whole tech tree is researched.');
+  }
+
   /** `n` of rock of material `m` into the stockpiles, as the depot unloads a bin. */
   private stockRock(m: number, n: number) {
     for (const [res, per] of Object.entries(MATERIALS[m].yields) as [Resource, number][]) this.resources[res] += per * n;

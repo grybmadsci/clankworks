@@ -484,7 +484,7 @@ function HitboxKey() {
   );
 }
 
-/** Debug tools: a stock of everything, the drill hitboxes drawn over the rock, and digging straight into the stockpiles. */
+/** Debug tools: a stock of everything, the drill hitboxes drawn over the rock, digging straight into the stockpiles, a full boiler, and the whole tech tree. */
 function DebugTools({ hitboxes, directDeposit, fillBoiler, onBack }: { hitboxes: boolean; directDeposit: boolean; fillBoiler: boolean; onBack: () => void }) {
   return (
     <div className="modal-backdrop">
@@ -494,6 +494,7 @@ function DebugTools({ hitboxes, directDeposit, fillBoiler, onBack }: { hitboxes:
         <button onClick={() => sim.call('toggleHitboxes')}>Drill hitboxes: {hitboxes ? 'on' : 'off'}</button>
         <button onClick={() => sim.call('toggleDirectDeposit')}>Dig straight to the stockpiles: {directDeposit ? 'on' : 'off'}</button>
         <button onClick={() => sim.call('toggleFillBoiler')}>Fill the boiler: {fillBoiler ? 'on' : 'off'}</button>
+        <button onClick={() => sim.call('unlockAllTech')}>Unlock the whole tech tree</button>
         <button className="quiet" onClick={onBack}>Back</button>
       </div>
     </div>
