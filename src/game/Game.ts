@@ -44,6 +44,8 @@ const MIN_WARNED_COLLAPSE = 4;
 const G_TERRAIN = 1, G_BOT = 2, G_DEBRIS = 4, G_VEHICLE = 8;
 const groups = (member: number, filter: number) => (member << 16) | filter;
 
+/** What K.O.I. says when a tutorial step is done. */
+const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
 const VEHICLE_NAMES = ['Digby', 'Old Bessie', 'Rumbletum', 'Grindle', 'Mudlark', 'Clodhopper'];
 /** Loose rock keeps its material when it lands if it is ore (or junk); anything else is rubble. */
 const KEEPS_MATERIAL = new Set<number>([Mat.Copper, Mat.Junk, Mat.Iron, Mat.Titanium]);
@@ -742,8 +744,11 @@ export class Game {
     for (const bot of this.bots) bot.body.setTranslation(this.slotOf(bot), true);
     this.reveal(d.x, d.y + 1, 9);
     this.entityVersion++;
-    this.info('Shift started. Designate rock near the base and the drones will mine it. Oxygen is strictly optional.');
-    this.info(`Quarterly quota: ${QUOTA} copper plates. Management believes in you, statistically.`);
+    this.pushLog('Shift started. Oxygen is strictly optional.', 'info');
+    this.pushLog(`Quarterly quota: ${QUOTA} copper plates. Management believes in you, statistically.`, 'info');
+    // K.O.I. opens the tutorial (see TUTORIAL), or just says hello.
+    const step = TUTORIAL[this.tutorial.step];
+    this.say(step ? step.text : 'Shift started. Mark rock to dig and the drone will mine it.', 'happy');
   }
 
   /** Jump straight to the deployed base (the intro's skip button, and tests). */
@@ -813,7 +818,11 @@ export class Game {
   // ---------------------------------------------------------------- tutorial
 
   skipTutorial() {
+    const step = TUTORIAL[this.tutorial.step];
     this.tutorial = { ...this.tutorial, step: TUTORIAL.length, skipped: true };
+    // K.O.I. stops explaining.
+    if (step && this.voice?.text === step.text) this.voice = null;
+    this.voiceQueue = this.voiceQueue.filter((l) => l.text !== step?.text);
   }
 
   /** Record something the player did that a checklist item watches for (e.g. 'saw:base'). */
@@ -828,8 +837,8 @@ export class Game {
     t.step++;
     Object.assign(t, { checked: [], view0: null, doneAt: null });
     const next = TUTORIAL[t.step];
-    if (next?.objective) this.info(`New objective: ${next.title}.`);
-    else if (!next) this.info('Tutorial complete. The quarry is yours.');
+    if (next) { this.pushLog(`${next.objective ? 'New objective' : 'Tutorial'}: ${next.title}.`, 'info'); this.say(next.text, 'happy'); }
+    else this.info('That\'s the basics. The quarry is yours, and I\'ll be right here.', undefined, 'elated');
   }
 
   /** Tick checklist items as they're done; advance a beat after the last one so it can be seen. */
@@ -842,7 +851,11 @@ export class Game {
       t.checked[n] = true;
       chirp(1, 2);
     });
-    if (t.doneAt === null && step.items.every((_, n) => t.checked[n])) t.doneAt = this.time;
+    if (t.doneAt === null && step.items.every((_, n) => t.checked[n])) {
+      t.doneAt = this.time;
+      // K.O.I. is pleased (the next step's line follows a moment later).
+      this.say(KOI_CHEERS[Math.floor(Math.random() * KOI_CHEERS.length)], 'elated');
+    }
     if (t.doneAt !== null && this.time - t.doneAt > 1.2) this.tutorialNext();
   }
 
@@ -967,7 +980,58 @@ export class Game {
     this.lastSpoke = this.time;
   }
 
+  // ---------------------------------------------------------------- K.O.I.
+
+  /**
+   * K.O.I. (the base's helper AI, on its face) can hold a conversation: lines the player steps
+   * through by clicking its bubble (`koiNext`). It can also make an offer (`koiOffer`), which waits
+   * in the bubble for the player to take it up (`koiClick`) or leave it; taking it up starts the
+   * conversation its `accept` returns.
+   */
+  koiTalk: { lines: { text: string; mood: Mood }[]; n: number } | null = null;
+  koiOffer: { id: string; text: string; until: number; accept: () => { text: string; mood: Mood }[] } | null = null;
+
+  /** Start a conversation: K.O.I. says the first line, and the player clicks through the rest. */
+  koiConverse(lines: { text: string; mood: Mood }[]) {
+    if (!lines.length) return;
+    this.koiTalk = { lines, n: 0 };
+    this.koiOffer = null;
+    this.voiceQueue = [];
+    this.voice = null;
+    this.say(lines[0].text, lines[0].mood);
+  }
+
+  /** Make an offer, once: it waits in K.O.I.'s bubble for `ttl` seconds unless taken up. */
+  makeKoiOffer(id: string, text: string, accept: () => { text: string; mood: Mood }[], ttl = 30) {
+    if (this.koiTalk) return;
+    this.koiOffer = { id, text, until: this.time + ttl, accept };
+    this.say(text, 'worried');
+    this.pushLog(text, 'info');
+  }
+
+  /** The next line of the conversation, or the end of it. */
+  koiNext() {
+    const t = this.koiTalk;
+    if (!t) return;
+    t.n++;
+    if (t.n >= t.lines.length) { this.koiTalk = null; this.voice = null; return; }
+    this.voiceQueue = [];
+    this.voice = null;
+    this.say(t.lines[t.n].text, t.lines[t.n].mood);
+  }
+
+  /** The player clicked K.O.I.'s bubble: take up its offer, or move the conversation on. */
+  koiClick() {
+    const offer = this.koiOffer;
+    if (offer) { this.koiOffer = null; this.koiConverse(offer.accept()); return; }
+    this.koiNext();
+  }
+
+  /** Turn down K.O.I.'s offer. */
+  koiDismiss() { this.koiOffer = null; }
+
   private updateVoice() {
+    if (this.koiOffer && this.time >= this.koiOffer.until) this.koiOffer = null;
     const v = this.voice;
     if (!v) return;
     if (this.voiceQueue.length && this.time >= v.talkUntil + 0.6) this.nextLine();

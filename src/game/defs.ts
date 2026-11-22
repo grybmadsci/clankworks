@@ -66,8 +66,8 @@ export interface TutorialStep {
 
 export const TUTORIAL: TutorialStep[] = [
   {
-    title: 'Welcome to Clankworks',
-    text: 'Your base has dug in. Drones mine whatever rock you mark, and the base turns what they bring back into something useful. Take a quick look around first.',
+    title: 'Hello there',
+    text: 'Hello! I\'m K.O.I., the Knowledge Operations Interface for this boiler house. And you\'re... the one wired into the quantum core. Nobody told me more than that. Let\'s have a look around first.',
     items: [
       { label: 'Pan the camera: drag with the right mouse button, or use WASD', done: (g, t) => !!t.view0 && Math.hypot(g.view.x - t.view0.x, g.view.y - t.view0.y) > 2 },
       { label: 'Zoom: scroll the mouse wheel', done: (g, t) => !!t.view0 && Math.abs(g.view.halfH / t.view0.halfH - 1) > 0.15 },
@@ -76,13 +76,13 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Stockpiles',
     focus: '.topbar',
-    text: 'Ore, scrap, plates and your drone count. The pallets on the racks left of the base fill up to match. The quota on the right is the long-term goal: 30 copper plates.',
+    text: 'Up top: our stock of ore, scrap, plates and drones (the pallets on the racks beside me fill up to match), and on the right, the boiler\'s water and power, and Management\'s quota: 30 copper plates.',
     items: [{ label: 'Hover the inventory bar at the top of the screen', done: (_, t) => t.flags.has('hover:topbar') }],
   },
   {
     title: 'Orders and buildings',
     focus: '.tools',
-    text: 'Orders tell drones what to do: Dig, Cancel, Scrap. Buildings cost resources: struts hold up ceilings, girders make floors. The Furnace and the Depot are upgrades that unfold from the base itself. Hover any button for details.',
+    text: 'Down here are your orders and buildings. Dig marks rock for our drone, struts hold up ceilings, girders make floors, and the furnace and depot unfold from me. Hover any button for details.',
     items: [
       { label: 'Pick the Dig tool (1)', done: (g) => g.tool === 'dig' },
       { label: 'Pick a building: Strut (3) or Girder (6)', done: (g) => g.tool === 'strut' || g.tool === 'girder' },
@@ -92,7 +92,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Layers',
     focus: '.layers',
-    text: 'Switch how the world is drawn: heat, oxygen, structural stress, or the Material layer, which colour-codes rock so ore is easy to spot.',
+    text: 'These layers show the world differently: heat, air, structural stress, and materials, which colour-codes the rock so ore is easy to spot.',
     items: [
       { label: 'Show the Material layer', done: (g) => g.overlay === 4 },
       { label: 'Click a material in its key to hide or show it', done: (g) => g.materialMask !== 0b1111111110 },
@@ -102,7 +102,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Mine some ore',
     objective: true,
-    text: 'Copper ore is the rusty rock to the right of the base (the Material layer shows it in orange). Pick Dig and paint over it; your drone will mine it and bring it home.',
+    text: 'To my right there\'s copper ore: the rusty rock (orange on the Material layer). Pick Dig and paint over it, and our drone will mine it and bring it home. Five should do.',
     items: [
       { label: 'Order a dig on copper ore', done: (_, t) => t.flags.has('order:copper') },
       { label: 'Deliver 5 ore', done: (g) => g.oreDelivered >= 5, progress: (g) => `${Math.min(5, g.oreDelivered).toFixed(1)} / 5` },
@@ -111,7 +111,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Smelt plates',
     objective: true,
-    text: 'Press Furnace (4) to deploy the furnace beside the stockpile, left of the base (it costs scrap). It turns each ore into a copper plate.',
+    text: 'Now the furnace: press Furnace (4) and it unfolds left of the racks, for a little scrap. It turns each ore into a copper plate. Three, please!',
     items: [
       { label: 'Deploy the furnace', done: (g) => g.smelters.length > 0 },
       { label: 'Make 3 plates', done: (g) => g.platesMade >= 3, progress: (g) => `${Math.min(3, g.platesMade)} / 3` },
@@ -120,7 +120,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Deploy the depot',
     objective: true,
-    text: 'The vehicle depot unfolds from the base\'s right side for 6 scrap and 4 plates. Press Depot (7), then click it to design a mining vehicle.',
+    text: 'We\'ll need wheels. Save up 4 plates and press Depot (7): it unfolds from my right side, for 6 scrap and 4 plates. Click it to design a mining vehicle.',
     items: [
       { label: 'Have 4 plates', done: (g) => g.resources.plates >= 4, progress: (g) => `${Math.min(4, Math.floor(g.resources.plates))} / 4` },
       { label: 'Deploy the vehicle depot', done: (g) => g.depots.some((d) => d.wing) },

@@ -19,7 +19,7 @@ extend(THREE as unknown as Parameters<typeof extend>[0]);
 
 const post = (m: FromWorker) => self.postMessage(m);
 const CALLS = new Set<GameCall>(['skipIntro', 'buildBot', 'deployFurnace', 'deployDepot', 'buildVehicle', 'openDesigner', 'dumpBucket', 'turnVehicle', 'requestPickup', 'callDrone',
-  'tutorialNote', 'tutorialNext', 'skipTutorial', 'resolveStrutConfirm', 'refitVehicle', 'research', 'cancelResearch', 'giveResources', 'toggleHitboxes', 'toggleDirectDeposit', 'toggleFillBoiler']);
+  'tutorialNote', 'tutorialNext', 'skipTutorial', 'koiClick', 'koiNext', 'koiDismiss', 'resolveStrutConfirm', 'refitVehicle', 'research', 'cancelResearch', 'giveResources', 'toggleHitboxes', 'toggleDirectDeposit', 'toggleFillBoiler']);
 
 let game: Game | null = null;
 let root: ReconcilerRoot<OffscreenCanvas> | null = null;

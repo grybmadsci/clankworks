@@ -21,14 +21,22 @@ clamp it to the back wall, and the stockpile racks, lamps and bulbs unfold (`Spa
 the base push it back as they go. Underground there is very little ambient light, so the base's
 gas lamps, the drones' headlamps, glowing machinery and magma provide most of it.
 
-A short tutorial follows. Each step is a checklist that ticks itself as you do things, and the
-next step starts a moment after the last box is ticked:
+A short tutorial follows, a one-on-one with K.O.I. (the Knowledge Operations Interface), the
+base's helper AI on its face: each step is a line in its speech bubble, with a checklist under it
+that ticks itself as you do things. K.O.I. cheers when the last box is ticked, and the next step
+starts a moment after:
 1. Pan and zoom the camera.
 2. Hover the inventory bar at the top.
 3. Pick the Dig tool, then a building, then go back to Select.
 4. Show the Material layer, toggle a material in its key, and go back to Normal.
 
-Each tour step points a line at the part of the HUD it describes, and can be skipped. Three
+Each tour step points a line from the bubble at the part of the HUD it describes, and can be
+skipped. With the face out of view, the bubble waits at the screen's edge, pointing back at it;
+clicking it brings the face into view.
+
+K.O.I. can also hold a conversation (`Game.koiConverse`): lines the player clicks through. And it
+can make an offer (`makeKoiOffer`), which waits in the bubble to be taken up (Yes, please) or
+turned down; taking it up starts the conversation the offer brings. Three
 objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furnace and make 3
 plates, then save 4 plates and deploy the vehicle depot. Objectives draw no pointer lines and can't
 be skipped. You start with one drone and no plates.
@@ -53,7 +61,7 @@ quarter, nearly dry, dry). The top bar's boiler gauge shows the water left and t
 against the power asked for; the Info card on the base says the same. Outposts' pads and
 vehicles' drone bays charge without it, for now.
 
-**Its face.** Left of the pad, the base wears a face on a widescreen green phosphor scope in a
+**Its face.** Left of the pad, the base wears K.O.I.'s face on a widescreen green phosphor scope in a
 flat-fronted, round-cornered riveted iron box, its talk lamp, knobs, buttons and nameplate evenly
 spaced down the right
 (`src/render/face.tsx`), and talks to you through it: each log line is also said aloud, typed out

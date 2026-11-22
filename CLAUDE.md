@@ -70,8 +70,10 @@ architecture; read its sections only when a task needs them. This file is the ma
 - **The boiler powers the base** (`Game.boiler`, `updatePower`; `BOILER`, `POWER_DRAW` in tech.ts):
   powered machines work at `boiler.ratio` of their speed. Research is timed (`Game.researching`);
   tests finish a project at once with `researchNow`.
-- **The base talks**: `info`/`warn` also `say` the line through its face (`Game.voice`, a short
-  queue, with a `Mood`); the HUD types it out in a bubble pinned over the face (`HudState.voice`).
+- **The base talks**: it's K.O.I., the helper AI on its face. `info`/`warn` also `say` the line
+  (`Game.voice`, a short queue, with a `Mood`); the HUD's `Koi` bubble (Hud.tsx) types it out
+  over the face, and holds the tutorial step (`TUTORIAL` lines are K.O.I.'s), a conversation
+  (`koiConverse`, clicked through) or an offer (`makeKoiOffer`). `HudState.koi`.
 - Driving the other way reverses; a vehicle only turns round on `turnVehicle` (Q), or the turn
   demo's autopilot. It turns round as its `turnStyle` has it (`turnStyleFor(design)`: hop for the short
   light-duty one, jack and spin otherwise; `turnTime(v)`, not a constant); `turnPoses` in

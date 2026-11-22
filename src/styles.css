@@ -260,7 +260,7 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 .confirm h3 { color: #ffd76b; text-transform: none; letter-spacing: 0; font-size: 14px; }
 .confirm p { margin: 0 0 8px; color: #d8c8ae; font-size: 12px; line-height: 1.45; }
 .confirm div { display: flex; gap: 8px; justify-content: flex-end; }
-.confirm button, .tutorial button {
+.confirm button {
   font: inherit; cursor: pointer; padding: 5px 10px; border-radius: 6px; color: var(--text); background: #5a4220; border: 1px solid var(--accent);
 }
 .confirm button.danger { background: #4a1208; border-color: #e0442b; }
@@ -273,14 +273,32 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 .hitbox-key i { width: 12px; height: 12px; border: 2px solid; border-radius: 50%; }
 .hitbox-key i.line { height: 0; border-width: 2px 0 0; border-radius: 0; }
 
-/* Tutorial panel and the HUD area it is describing */
-.tutorial { top: 56px; left: 12px; width: 300px; border-color: var(--accent); pointer-events: auto; }
-.tutorial h4 { margin: 0 0 4px; color: var(--accent); font-size: 14px; }
-.tutorial p { margin: 0 0 8px; color: #d8c8ae; font-size: 12px; line-height: 1.5; }
-.tutorial .progress { margin-bottom: 8px; padding: 4px 8px; background: rgba(0, 0, 0, 0.3); border-radius: 4px; color: #ffd76b; font-size: 12px; }
-.tutorial .buttons { display: flex; gap: 8px; justify-content: space-between; }
-.tutorial button.quiet { background: transparent; border-color: var(--edge); color: var(--muted); }
-.tutorial.quest .buttons { justify-content: flex-end; }
+/* K.O.I.'s bubble over the base's face: what it's saying, the tutorial step's checklist, a
+   conversation's Next, an offer to take up */
+.koi.bubble { pointer-events: auto; z-index: 5; max-width: 330px; font-weight: 600; }
+.koi.clickable { cursor: pointer; }
+.koi .koi-name { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 2px; font-size: 10px; letter-spacing: 0.16em; color: #8a6420; }
+.koi .koi-name h3 { margin: 0; font-size: 10px; letter-spacing: 0.04em; color: #9a7a40; }
+.koi p.say { margin: 0; }
+.koi h4 { margin: 7px 0 4px; font-size: 12px; color: #7a4a10; }
+.koi .checklist { margin: 0 0 4px; gap: 3px; }
+.koi .checklist li { color: #3a2a18; font-size: 11.5px; font-weight: 600; }
+.koi .checklist li i { border-color: #b8934a; }
+.koi .checklist li.done i { background: #b8934a; }
+.koi .checklist li.done span { color: #8a7a68; }
+.koi .checklist li em { color: #9a5a10; }
+.koi .buttons { display: flex; gap: 6px; justify-content: flex-end; align-items: center; margin-top: 5px; }
+.koi .status { margin-right: auto; color: #8a6a3a; font-size: 11px; }
+.koi button { font: inherit; font-size: 11px; cursor: pointer; padding: 2px 9px; border-radius: 6px; color: #2b1d0e; background: #f0d9a8; border: 1px solid #b8934a; }
+.koi button.quiet { background: transparent; color: #6a5636; }
+.koi.complete { border-color: #6fbf4a; }
+/* Out of view: pinned to the screen's edge, an arrow pointing back at the face */
+.koi.offscreen { cursor: pointer; }
+.koi.offscreen::after { display: none; }
+.koi.offscreen::before {
+  content: attr(data-arrow); position: absolute; left: -12px; top: -12px; width: 22px; height: 22px; line-height: 22px; text-align: center;
+  border-radius: 50%; background: #b8934a; color: #fff; font-size: 13px;
+}
 .tut-focus { outline: 2px solid var(--accent); outline-offset: 3px; animation: tut-glow 1.2s ease-in-out infinite alternate; }
 @keyframes tut-glow { from { box-shadow: 0 0 2px rgba(240, 184, 74, 0.3); } to { box-shadow: 0 0 18px rgba(240, 184, 74, 0.8); } }
 
@@ -303,9 +321,6 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 }
 .checklist li.done span { color: var(--muted); text-decoration: line-through; }
 .checklist li em { margin-left: auto; padding-left: 8px; font-style: normal; color: #ffd76b; white-space: nowrap; }
-.tutorial .buttons { align-items: center; gap: 6px; }
-.tutorial .status { margin-right: auto; color: #8fd65a; font-weight: 700; }
-.tutorial.complete { border-color: #8fd65a; }
 
 /* Resource icons in the top bar */
 .res { display: inline-flex; align-items: center; gap: 5px; }

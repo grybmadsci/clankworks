@@ -123,6 +123,12 @@ export function hudState(game: Game, now: number): HudState {
       shown: Math.ceil(game.voice.text.length * Math.min(1, (game.time - game.voice.at) / (game.voice.talkUntil - game.voice.at))),
       ...ndc(game.layout.depot.x + FACE.x, game.layout.depot.y + FACE.top, Z_ACTORS),
     } : null,
+    koi: game.intro.phase === 'done' ? {
+      x: game.layout.depot.x + FACE.x, y: game.layout.depot.y + FACE.top,
+      talk: game.koiTalk && { text: game.koiTalk.lines[game.koiTalk.n].text, n: game.koiTalk.n, of: game.koiTalk.lines.length },
+      offer: game.koiOffer && { id: game.koiOffer.id, text: game.koiOffer.text },
+      ...ndc(game.layout.depot.x + FACE.x, game.layout.depot.y + FACE.top, Z_ACTORS),
+    } : null,
     tags: showroomTags(game),
     struts: game.alerts.strut ? game.struts.filter((s) => s.broken || s.atRisk)
       .map((s) => ({ id: s.id, broken: s.broken, ...ndc((s.i + 0.5) * CELL, ((s.j0 + s.j1 + 1) / 2) * CELL, 0) })) : [],

@@ -246,10 +246,10 @@ export function Hud() {
       {/* Top left: the hitbox key while the debug hitboxes are drawn, over the tutorial */}
       <div className="topleft">
         {game.hitboxes && <HitboxKey />}
-        {game.intro.phase === 'done' && <Tutorial game={game} onChange={() => force((n) => n + 1)} />}
       </div>
 
       <Bubbles />
+      <Koi game={game} onChange={() => force((n) => n + 1)} />
       <Inspector />
       <GirderLabel />
       <CostCard game={game} />
@@ -258,30 +258,59 @@ export function Hud() {
 }
 
 /**
- * Tutorial: a short tour that highlights each part of the HUD, then objectives (mine ore, smelt
- * plates, build a drone) that tick over by themselves as you play.
+ * K.O.I., the base's helper AI, talking from its face: a speech bubble pinned over the face (to
+ * the screen's edge, with an arrow, when the face is out of view; clicking it then jumps there).
+ * It types out what K.O.I. is saying; while the tutorial runs it holds the step's line, its
+ * checklist and the skip buttons, with lines out to the part of the HUD the step is about; in a
+ * conversation, clicking it moves on; and an offer waits in it to be taken up.
  */
-function Tutorial({ game, onChange }: { game: HudState; onChange: () => void }) {
-  const step = TUTORIAL[game.tutorial.step];
+function Koi({ game, onChange }: { game: HudState; onChange: () => void }) {
+  const step = game.intro.phase === 'done' ? TUTORIAL[game.tutorial.step] : undefined;
   const focus = step?.focus;
-  const panel = useRef<HTMLElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const say = useRef<HTMLParagraphElement>(null);
   const lines = useRef<SVGSVGElement>(null);
+  const off = useRef(false);
+  // Placed, and its line typed out, every frame.
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const g = live(), el = box.current, k = g.koi;
+      if (!el || !k) return;
+      const W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
+      const p = toScreen(k, W, H), st = TUTORIAL[g.tutorial.step];
+      const text = g.voice ? g.voice.text.slice(0, g.voice.shown) : g.koi?.offer?.text ?? g.koi?.talk?.text ?? st?.text ?? '';
+      if (say.current && say.current.dataset.said !== text) { say.current.dataset.said = text; say.current.textContent = text; }
+      el.classList.remove('neutral', 'happy', 'elated', 'puzzled', 'worried', 'alarmed', 'sleepy');
+      el.classList.add(g.voice?.mood ?? (k.offer ? 'worried' : 'neutral'));
+      el.style.display = text || st ? '' : 'none';
+      // Over the face, kept on screen: pinned to the nearest edge, pointing back at it, when it's out of view.
+      const top = 60, bottom = 120, x = Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, p.x)), y = Math.min(H - bottom, Math.max(top + h, p.y - 8));
+      off.current = Math.abs(x - p.x) > 2 || Math.abs(y - (p.y - 8)) > 2;
+      el.classList.toggle('offscreen', off.current);
+      el.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
+      el.dataset.arrow = off.current ? ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(Math.atan2(p.y - y, p.x - x) / (Math.PI / 4)) + 8) % 8] : '';
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  // Lines from the bubble to each part of the HUD the tutorial step is about.
   useEffect(() => {
     if (!focus) return;
     const els = [...document.querySelectorAll(focus)];
     els.forEach((e) => e.classList.add('tut-focus'));
-    // An indicator line from the panel to each highlighted area, kept up to date every frame.
     let raf = 0;
     const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      const svg = lines.current, p = panel.current?.getBoundingClientRect();
+      const svg = lines.current, p = box.current?.getBoundingClientRect();
       if (!svg || !p) return;
       const pc = { x: p.left + p.width / 2, y: p.top + p.height / 2 };
       svg.innerHTML = els.map((e) => {
         const r = e.getBoundingClientRect();
         const tc = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        // From the panel's edge nearest the target to the target's edge nearest the panel.
+        // From the bubble's edge nearest the target to the target's edge nearest the bubble.
         const a = { x: clamp(tc.x, p.left, p.right), y: clamp(tc.y, p.top, p.bottom) };
         const b = { x: clamp(pc.x, r.left - 6, r.right + 6), y: clamp(pc.y, r.top - 6, r.bottom + 6) };
         return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" marker-end="url(#tut-arrow)" /><circle cx="${a.x}" cy="${a.y}" r="3.5" />`;
@@ -290,35 +319,56 @@ function Tutorial({ game, onChange }: { game: HudState; onChange: () => void }) 
     draw();
     return () => { cancelAnimationFrame(raf); els.forEach((e) => e.classList.remove('tut-focus')); if (lines.current) lines.current.innerHTML = ''; };
   }, [focus]);
-  if (!step) return null;
-  const tour = !step.objective;
-  const objectives = TUTORIAL.filter((t) => t.objective);
-  const n = objectives.indexOf(step);
-  const t = game.tutorial;
+  if (!game.koi) return null;
+  const k = game.koi, t = game.tutorial;
+  const tour = step && !step.objective;
+  const objectives = TUTORIAL.filter((o) => o.objective);
   const complete = t.doneAt !== null;
+  // Off screen, a click brings the face into view; on it, a click takes up an offer or moves a conversation on.
+  const click = () => {
+    if (off.current) sim.goto(k.x, k.y - 0.6);
+    else if (k.offer || k.talk) { sim.call('koiClick'); onChange(); }
+  };
   return (
     <>
-    <svg ref={lines} className="tut-lines" />
-    <aside ref={panel} className={`panel tutorial ${tour ? 'tour' : 'quest'}${complete ? ' complete' : ''}`}>
-      <h3>{tour ? `Tutorial ${t.step + 1} / ${TUTORIAL.length - objectives.length}` : `Objective ${n + 1} / ${objectives.length}`}</h3>
-      <h4>{step.title}</h4>
-      <p>{step.text}</p>
-      {/* Items tick themselves as you do them; the step moves on once they're all ticked. */}
-      <ul className="checklist">
-        {step.items.map((item, k) => (
-          <li key={k} className={t.checked[k] ? 'done' : ''}>
-            <i aria-hidden="true" />
-            <span>{item.label}</span>
-            {t.progress[k] && !t.checked[k] && <em>{t.progress[k]}</em>}
-          </li>
-        ))}
-      </ul>
-      <div className="buttons">
-        <span className="status">{complete ? '✓ Done!' : ''}</span>
-        {tour && <button className="quiet" onClick={() => { sim.call('tutorialNext'); onChange(); }}>Skip step</button>}
-        {tour && <button className="quiet" onClick={() => { sim.call('skipTutorial'); onChange(); }}>Skip tutorial</button>}
+      <svg ref={lines} className="tut-lines" />
+      <div ref={box} className={`koi bubble voice${step && !k.talk && !k.offer ? ` tutorial ${tour ? 'tour' : 'quest'}` : ''}${complete ? ' complete' : ''}${k.offer || k.talk ? ' clickable' : ''}`} onClick={click}>
+        <div className="koi-name">K.O.I.{step && !k.talk && !k.offer && <h3>{tour ? `Tutorial ${t.step + 1} / ${TUTORIAL.length - objectives.length}` : `Objective ${objectives.indexOf(step) + 1} / ${objectives.length}`}</h3>}</div>
+        <p ref={say} className="say" />
+        {step && !k.talk && !k.offer && (
+          <>
+            <h4>{step.title}</h4>
+            {/* Items tick themselves as you do them; the step moves on once they're all ticked. */}
+            <ul className="checklist">
+              {step.items.map((item, n) => (
+                <li key={n} className={t.checked[n] ? 'done' : ''}>
+                  <i aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {t.progress[n] && !t.checked[n] && <em>{t.progress[n]}</em>}
+                </li>
+              ))}
+            </ul>
+            {tour && (
+              <div className="buttons">
+                <button className="quiet" onClick={(e) => { e.stopPropagation(); sim.call('tutorialNext'); onChange(); }}>Skip step</button>
+                <button className="quiet" onClick={(e) => { e.stopPropagation(); sim.call('skipTutorial'); onChange(); }}>Skip tutorial</button>
+              </div>
+            )}
+          </>
+        )}
+        {k.offer && (
+          <div className="buttons">
+            <button onClick={(e) => { e.stopPropagation(); sim.call('koiClick'); onChange(); }}>Yes, please</button>
+            <button className="quiet" onClick={(e) => { e.stopPropagation(); sim.call('koiDismiss'); onChange(); }}>No thanks</button>
+          </div>
+        )}
+        {k.talk && (
+          <div className="buttons">
+            <span className="status">{k.talk.n + 1} / {k.talk.of}</span>
+            <button onClick={(e) => { e.stopPropagation(); sim.call('koiNext'); onChange(); }}>{k.talk.n + 1 < k.talk.of ? 'Next ▸' : 'Got it'}</button>
+          </div>
+        )}
       </div>
-    </aside>
     </>
   );
 }
@@ -781,22 +831,6 @@ function Bubbles() {
         const p = toScreen(b, W, H);
         el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y}px)`;
         el.style.opacity = String(Math.min(1, b.ttl * 2));
-      }
-      // What the base is saying, over its face: typed out as the face talks, tinted by its mood.
-      const v = game.voice;
-      if (v) {
-        seen.add('voice');
-        let el = els.get('voice');
-        if (!el) {
-          el = document.createElement('div');
-          host.appendChild(el);
-          els.set('voice', el);
-        }
-        el.className = `bubble voice ${v.mood}`;
-        const said = v.text.slice(0, v.shown);
-        if (el.dataset.said !== said) { el.dataset.said = said; el.textContent = said; }
-        const p = toScreen(v, W, H);
-        el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y - 8}px)`;
       }
       // Countdown tags over rock that is cracking ahead of a cave-in. Off-screen ones stick to the
       // screen edge with an arrow pointing at the danger; clicking a tag jumps the camera there.

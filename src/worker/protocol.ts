@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'refitVehicle' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -115,6 +115,11 @@ export interface HudState {
    * (it types out as the face talks), and the mood.
    */
   voice: null | ({ id: number; text: string; shown: number; mood: Mood } & Ndc);
+  /**
+   * K.O.I., on the base's face, once the shift has started: where its face is (world and screen),
+   * the conversation it's holding (the line, and which of how many), and an offer it's waiting on.
+   */
+  koi: null | ({ x: number; y: number; talk: null | { text: string; n: number; of: number }; offer: null | { id: string; text: string } } & Ndc);
   /** The vehicle showroom's tags: each vehicle's build over it, and each tier's chassis at its end. */
   tags: ({ id: string; title: string; text: string; bad: boolean } & Ndc)[];
   struts: ({ id: number; broken: boolean } & Ndc)[];
