@@ -118,6 +118,10 @@ export function hudState(game: Game, now: number): HudState {
     girderMax: game.girderMax,
     girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },
     inspect: inspection(game, now),
+    line: game.serviceDrag && {
+      kind: game.serviceDrag.kind, length: (game.serviceDrag.path?.length ?? 0) * CELL, cost: game.serviceDrag.cost,
+      error: game.serviceDrag.path ? (game.serviceDrag.cost > game.resources.plates ? 'Not enough copper plates' : undefined) : 'No way through: only along open cave',
+    },
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
     wings: { furnace: game.smelters.length > 0, depot: game.depots.some((p) => p.wing) },
     voice: game.voice && game.intro.phase === 'done' ? {

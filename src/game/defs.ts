@@ -7,7 +7,7 @@ import type { Game } from './Game';
 /** Brush radii (world units) of the Dig and Level tools, and of Cancel: 0.7m and 0.9m of terrain. */
 export const BRUSH = { dig: 0.7 / MODEL_SCALE, cancel: 0.9 / MODEL_SCALE };
 
-export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap';
+export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap' | 'pipe' | 'wire';
 export type Overlay = 0 | 1 | 2 | 3 | 4;
 export const COST = {
   strut: { scrap: 2 },
@@ -15,6 +15,8 @@ export const COST = {
   smelter: { scrap: 8 },
   bot: { plates: 3 },
 } as const;
+/** Copper plates per metre of pipe and of wire (see game/services.ts, which prices a run). */
+export const LINE_COST = { pipe: 1, wire: 0.5 } as const;
 
 /**
  * Alert categories the player can switch off in Settings. Switching one off silences its log

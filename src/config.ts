@@ -109,6 +109,16 @@ export const MATERIALS: MaterialDef[] = [
   { name: 'titanium ore', hardness: 7.0, maxSpan: modelCells(30), yields: { tiOre: 1 } },
 ];
 
+/** Service-line bits (Terrain.service): a fluid pipe and an electrical wire can share a cell. */
+export const SERVICE = { pipe: 1, wire: 2 } as const;
+export type ServiceKind = keyof typeof SERVICE;
+/**
+ * Where the service lines run in the depth (world z): wires pinned flat to the rock of the back
+ * wall, pipes on brackets just in front of them, both behind the struts (Z_STRUT) and the drones.
+ */
+export const Z_WIRE = -1.9;
+export const Z_PIPE = -1.76;
+
 /** Emitter types understood by the GPU fluid/thermal kernels. */
 export const enum Emit {
   Oxygen = 0,

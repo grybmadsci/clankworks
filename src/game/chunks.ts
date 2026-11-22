@@ -8,6 +8,8 @@ export interface ChunkData {
   material: Uint32Array;
   strut: Uint8Array;
   marks: Uint32Array;
+  /** Service lines (pipes, wires); missing from saves made before they existed. */
+  service?: Uint8Array;
   fluid: Float32Array;
   temp: Float32Array;
 }
@@ -162,13 +164,17 @@ export class ChunkStreamer {
     this.store.put(id, { ...this.read(id), ...fields });
     const t = this.terrain;
     const { i0, j0 } = origin(id);
+    let lines = false;
     for (let r = 0; r < CHUNK; r++) {
       const k = (j0 + r) * W + i0;
       t.density.fill(1, k, k + CHUNK);
       t.material.fill(Mat.Bedrock, k, k + CHUNK);
       t.strut.fill(0, k, k + CHUNK);
       t.digMark.fill(0, k, k + CHUNK);
+      if (t.service.subarray(k, k + CHUNK).some((b) => b)) { t.service.fill(0, k, k + CHUNK); lines = true; }
     }
+    // The service networks are worked out again only if lines went with it.
+    if (lines) t.serviceVersion++;
     t.loaded[id] = 0;
     this.state[id] = State.Unloaded;
     this.resident.delete(id);
@@ -181,7 +187,7 @@ export class ChunkStreamer {
     const { i0, j0 } = origin(id);
     const out = {
       density: new Float32Array(CHUNK_CELLS), material: new Uint32Array(CHUNK_CELLS),
-      strut: new Uint8Array(CHUNK_CELLS), marks: new Uint32Array(CHUNK_CELLS),
+      strut: new Uint8Array(CHUNK_CELLS), marks: new Uint32Array(CHUNK_CELLS), service: new Uint8Array(CHUNK_CELLS),
     };
     for (let r = 0; r < CHUNK; r++) {
       const k = (j0 + r) * W + i0, o = r * CHUNK;
@@ -189,6 +195,7 @@ export class ChunkStreamer {
       out.material.set(t.material.subarray(k, k + CHUNK), o);
       out.strut.set(t.strut.subarray(k, k + CHUNK), o);
       out.marks.set(t.digMark.subarray(k, k + CHUNK), o);
+      out.service.set(t.service.subarray(k, k + CHUNK), o);
     }
     return out;
   }
@@ -202,9 +209,11 @@ export class ChunkStreamer {
       t.material.set(d.material.subarray(o, o + CHUNK), k);
       t.strut.set(d.strut.subarray(o, o + CHUNK), k);
       t.digMark.set(d.marks.subarray(o, o + CHUNK), k);
+      if (d.service) t.service.set(d.service.subarray(o, o + CHUNK), k);
       this.fluid.set(d.fluid.subarray(o * 4, (o + CHUNK) * 4), k * 4);
       this.temp.set(d.temp.subarray(o, o + CHUNK), k);
     }
+    if (d.service?.some((b) => b)) t.serviceVersion++;
   }
 }
 

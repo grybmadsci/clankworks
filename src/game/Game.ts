@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
   CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
-  Mat, REACH_BIT, type Resource, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
+  Mat, REACH_BIT, type Resource, SERVICE, type ServiceKind, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
 } from '../config';
 import { GpuSim, ParticleKind } from '../gpu/GpuSim';
 import { chunkPolylines } from '../sim/contours';
@@ -16,6 +16,7 @@ import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { BOILER, PART_TECH, POWER_DRAW, lockedParts, refitCost, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
+import { ServiceNets, routeService, serviceCost } from './services';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
@@ -361,6 +362,13 @@ export class Game {
   directDeposit = false;
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
+  /**
+   * A pipe or wire being dragged out (the Pipe and Wire tools): from cell `from` to the cell under
+   * the mouse, routed along open cells (`path`, null where there's no way), and what it costs.
+   */
+  serviceDrag: { kind: ServiceKind; from: number; path: number[] | null; cost: number } | null = null;
+  /** The service lines' networks (see services.ts). */
+  readonly nets: ServiceNets;
   bubbles: Bubble[] = [];
   log: LogEntry[] = [];
   /**
@@ -442,6 +450,7 @@ export class Game {
   private constructor(gen: WorldGen, readonly level: Level = 'normal') {
     this.layout = gen.layout;
     this.terrain = new Terrain();
+    this.nets = new ServiceNets(this.terrain);
     this.physics = new RAPIER.World({ x: 0, y: -9.81 });
     this.terrainBody = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.chunks = new ChunkStreamer(this.terrain, gen, this.fluidInit, this.tempInit, {
@@ -1099,6 +1108,7 @@ export class Game {
         else if (this.girderDrag) this.girderDrag.x1 = x;
         break;
       case 'outpost': if (!drag) this.placeOutpost(x, y); break;
+      case 'pipe': case 'wire': this.dragService(this.tool, x, y, drag); break;
       case 'scrap': if (!drag) this.scrapAt(x, y); break;
     }
   }
@@ -1111,6 +1121,7 @@ export class Game {
     if (w && (w.aim || w.anchor)) { this.releaseWinch(this.driving!); return; }
     this.tool = 'select';
     this.girderDrag = null;
+    this.serviceDrag = null;
     this.driving = null;
     this.designing = null;
     this.drive.drill = false;
@@ -1119,6 +1130,7 @@ export class Game {
   /** The mouse button came up: a dragged-out girder is built. */
   toolUp(x?: number) {
     this.levelLock = null;
+    if (this.serviceDrag) { this.layService(); return; }
     const drag = this.girderDrag;
     this.girderDrag = null;
     if (!drag || this.tool !== 'girder') return;
@@ -1154,8 +1166,87 @@ export class Game {
     if (v) return this.scrapVehicle(v);
     const g = this.girderAt(x, y);
     if (g) return this.scrapGirder(g);
-    this.scrapStrut(x, y);
+    if (this.strutAt(x, y)) return this.scrapStrut(x, y);
+    if (this.scrapService(x, y)) return;
+    this.warn('Nothing there to scrap.', 'hints');
   }
+
+  // ---------------------------------------------------------------- pipes and wires
+
+  /** The Pipe and Wire tools: press where the line starts, drag to where it ends. */
+  private dragService(kind: ServiceKind, x: number, y: number, drag: boolean) {
+    const k = cellIndex(toCell(x), toCell(y));
+    if (!drag) this.serviceDrag = { kind, from: k, path: null, cost: 0 };
+    const d = this.serviceDrag;
+    if (!d || d.kind !== kind) return;
+    d.path = routeService(this.terrain, d.from, k);
+    d.cost = d.path ? serviceCost(kind, d.path.filter((c) => !(this.terrain.service[c] & SERVICE[kind])).length) : 0;
+  }
+
+  /** Lay the line being dragged out, if it has a route and the plates to pay for it. */
+  private layService() {
+    const d = this.serviceDrag;
+    this.serviceDrag = null;
+    if (!d) return;
+    const name = d.kind === 'pipe' ? 'pipe' : 'wire';
+    if (!d.path) return this.warn(`No way through for the ${name} there: it runs only through open cave, along the back wall.`, 'hints');
+    if (!this.pay({ plates: d.cost })) return this.warn(`Not enough copper plates for that ${name} (${d.cost}).`, 'hints');
+    for (const k of d.path) this.terrain.service[k] |= SERVICE[d.kind];
+    this.terrain.serviceVersion++;
+    this.entityVersion++;
+    chirp(1, 2);
+    if (d.cost) this.pushLog(`Laid ${metres(d.path.length * CELL).toFixed(1)}m of ${name} (${d.cost} plates).`, 'info');
+  }
+
+  /** Scrap the lines round (x, y): the cells within a cell of it; half their copper comes back. */
+  private scrapService(x: number, y: number) {
+    const t = this.terrain, i = toCell(x), j = toCell(y);
+    let pipe = 0, wire = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!t.inBounds(i + di, j + dj)) continue;
+      const k = cellIndex(i + di, j + dj);
+      if (t.service[k] & SERVICE.pipe) pipe++;
+      if (t.service[k] & SERVICE.wire) wire++;
+      t.service[k] = 0;
+    }
+    if (!pipe && !wire) return false;
+    const back = Math.round((serviceCost('pipe', pipe) + serviceCost('wire', wire)) / 2);
+    this.resources.plates += back;
+    t.serviceVersion++;
+    this.entityVersion++;
+    this.info(`Scrapped ${[pipe && 'pipe', wire && 'wire'].filter(Boolean).join(' and ')}${back ? ` (+${back} plates)` : ''}.`);
+    return true;
+  }
+
+  /**
+   * Lines through cells that have filled in (rubble settling, say) are cut; so are those where
+   * falling rock lands (see impact). The player hears about it, once in a while.
+   */
+  private cutServices() {
+    const t = this.terrain;
+    let cut = 0, at: Vec | null = null;
+    for (const r of t.serviceRects) {
+      for (let j = Math.max(0, r.j0); j <= Math.min(H - 1, r.j1); j++) for (let i = Math.max(0, r.i0); i <= Math.min(W - 1, r.i1); i++) {
+        const k = cellIndex(i, j);
+        if (!t.service[k] || t.density[k] <= ISO || !t.isLoadedCell(i, j)) continue;
+        t.service[k] = 0;
+        cut++;
+        at ??= { x: (i + 0.5) * CELL, y: (j + 0.5) * CELL };
+      }
+    }
+    t.serviceRects.length = 0;
+    if (cut) this.servicesCut(at!);
+  }
+
+  private servicesCut(at: Vec) {
+    this.terrain.serviceVersion++;
+    this.entityVersion++;
+    if (this.time >= this.cutWarnAt) {
+      this.cutWarnAt = this.time + 5;
+      this.warn(`A line was cut ${Math.round(metres(Math.hypot(at.x - this.layout.depot.x, at.y - this.layout.depot.y)))}m from the base. Lay it again round the damage.`, 'structural');
+    }
+  }
+  private cutWarnAt = 0;
 
   /** Centre of the drones' working range. */
   get digCenter() { return digCenter(this.layout.depot); }
@@ -2779,6 +2870,8 @@ export class Game {
       this.checkCollapses(region);
     }
     if (this.terrain.dirtyChunks.size) this.rebuildColliders();
+    if (this.terrain.serviceRects.length) this.cutServices();
+    this.nets.update();
 
     for (const b of this.bubbles) {
       b.ttl -= dt;
@@ -2993,6 +3086,15 @@ export class Game {
     rumble(Math.min(2, n / 60));
     this.shake = Math.min(1.2, this.shake + n / 300);
     const energy = speed * Math.sqrt(n);
+    // Falling rock tears out any pipe or wire where it lands.
+    const t = this.terrain, ci = toCell(p.x), cj = toCell(p.y), rc = Math.ceil(radius / CELL);
+    let cut = false;
+    for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
+      if (!t.inBounds(i, j) || !t.service[cellIndex(i, j)]) continue;
+      t.service[cellIndex(i, j)] = 0;
+      cut = true;
+    }
+    if (cut) this.servicesCut(p);
     for (const b of this.bots) {
       if (b.dead) continue;
       const bp = b.body.translation();

@@ -392,6 +392,41 @@ try {
     `the winch hooks onto the rock overhead and winds the vehicle up toward it; right-click lets it go (${rescue.lifted.toFixed(2)} up, cable ${rescue.len0.toFixed(2)} → ${rescue.len1.toFixed(2)})`);
   check(rescue.away && rescue.home && rescue.name && rescue.empty && rescue.spilled === 5 && rescue.focused >= 6 && rescue.focusAfter === null,
     `Recover brings a vehicle home to its depot, dumping its load where it stood, the camera following along (${JSON.stringify(rescue)})`);
+  // Pipes and wires: dragged out along open cave, crossing freely; each run is a network;
+  // scrapping the middle of one splits it, and a cell filling in cuts it.
+  const lines = await sim(async () => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
+    g.paused = true;
+    const j = Math.floor(d.y / __CELL) + Math.round(1.8 / __CELL), i0 = Math.floor(d.x / __CELL) - 10, i1 = i0 + 20, ic = i0 + 10;
+    const at = (i, jj) => [(i + 0.5) * __CELL, (jj + 0.5) * __CELL];
+    const plates0 = g.resources.plates;
+    g.tool = 'pipe';
+    g.useTool(...at(i0, j), false); g.useTool(...at(i1, j), true);
+    const drag = { cells: g.serviceDrag.path?.length, cost: g.serviceDrag.cost };
+    g.toolUp();
+    g.tool = 'wire';
+    g.useTool(...at(ic, j - 4), false); g.useTool(...at(ic, j + 4), true); g.toolUp();
+    g.update(1 / 30);
+    const nets = { pipe: g.nets.cells.pipe.length - 1, wire: g.nets.cells.wire.length - 1, paid: plates0 - g.resources.plates, crossing: t.service[j * 512 + ic] };
+    g.tool = 'scrap';
+    const p1 = g.resources.plates;
+    g.useTool(...at(i0 + 4, j), false);
+    g.update(1 / 30);
+    const split = { pipe: g.nets.cells.pipe.length - 1, refund: g.resources.plates - p1 };
+    // Rubble settling into a pipe cell cuts it there.
+    const k = j * 512 + i1 - 2;
+    t.density[k] = 1; t.material[k] = 6; t.markDirty(i1 - 2, j, i1 - 2, j, false);
+    g.update(1 / 30);
+    const cut = { gone: t.service[k] === 0, warned: g.log.some((l) => /line was cut/.test(l.text)), pipe: g.nets.cells.pipe.length - 1 };
+    t.density[k] = 0; t.material[k] = 0; t.markDirty(i1 - 2, j, i1 - 2, j, false);
+    g.tool = 'select'; g.paused = paused;
+    return { drag, nets, split, cut };
+  });
+  console.log('lines', JSON.stringify(lines));
+  check(lines.drag.cells === 21 && lines.drag.cost === 6 && lines.nets.pipe === 1 && lines.nets.wire === 1 && lines.nets.crossing === 3 && lines.nets.paid === 6 + 2,
+    `a pipe and a wire drag out along open cave, crossing freely, one network each (${JSON.stringify(lines.nets)})`);
+  check(lines.split.pipe === 2 && lines.split.refund > 0, `scrapping the middle of a pipe splits it in two, for some copper back (${JSON.stringify(lines.split)})`);
+  check(lines.cut.gone && lines.cut.warned && lines.cut.pipe === 3, `rubble filling a pipe's cell cuts it there (${JSON.stringify(lines.cut)})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

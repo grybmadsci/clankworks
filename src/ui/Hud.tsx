@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
-import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
+import { ALERTS, COST, LINE_COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
 import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, researchTime, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
@@ -27,6 +27,8 @@ const ORDERS: ToolDef[] = [
 const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
+  { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a copper pipe along the back wall, routed through open cave from where you press to where you let go. It carries water between pumps, tanks and the boiler. ${LINE_COST.pipe} copper plate a metre` },
+  { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire pinned to the back wall, routed through open cave, carrying the boiler's power out to machines. ${LINE_COST.wire} copper plate a metre` },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
 ];
 const TOOLS = [...ORDERS, ...BUILDINGS];
@@ -625,6 +627,8 @@ const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', {
   scrap: { cost: { scrap: 1 }, refund: true },
   outpost: { cost: OUTPOST.cost as Record<string, number> },
   girder: { cost: { plates: GIRDER.platesPerMetre } },
+  pipe: { cost: { plates: LINE_COST.pipe } },
+  wire: { cost: { plates: LINE_COST.wire } },
   depot: { cost: DEPOT.cost as Record<string, number> },
   vehicle: { cost: VEHICLE.cost as Record<string, number> },
 };
@@ -687,7 +691,7 @@ function Inspector() {
       if (canvas && tool !== game.tool) {
         tool = game.tool;
         // Strut and Girder show holograms; the rest get an icon cursor.
-        canvas.style.cursor = tool === 'strut' || tool === 'girder' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
+        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'pipe' || tool === 'wire' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
       }
       const el = card.current, info = game.inspect;
       if (!el) return;
@@ -709,8 +713,17 @@ function GirderLabel() {
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const box = el.current, game = live(), site = game.girder;
+      const box = el.current, game = live(), site = game.girder, line = game.line;
       if (!box) return;
+      if (line) {
+        box.style.display = 'block';
+        box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
+        box.className = `inspector girder-label${line.error ? ' bad' : ''}`;
+        box.innerHTML = `<h4>${metres(line.length).toFixed(2).replace(/\.?0+$/, '')}m of ${line.kind}</h4>` +
+          `<div><b style="color:${RESOURCE_COLOR.plates}">${iconSvg('plates', 14)}${line.cost}</b> copper plates</div>` +
+          (line.error ? `<div class="err">${esc(line.error)}</div>` : '');
+        return;
+      }
       if (!site) { box.style.display = 'none'; return; }
       box.style.display = 'block';
       box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;

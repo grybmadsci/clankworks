@@ -12,6 +12,7 @@ import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, VEHI
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
+import { ServiceLines } from './services';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
 import { Baked, Instance, InstanceBatches } from './batching';
 import { compileScene, renderGate } from './renderGate';
@@ -43,6 +44,7 @@ export function Entities({ game }: { game: Game }) {
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
       {game.depots.filter((d) => d.job).map((d) => <DepotJob key={d.id} depot={d} game={game} />)}
       <InstanceBatches parts={VEHICLE_KIT} />
+      <ServiceLines game={game} />
       <HeadLamps game={game} />
       <StrutLamps game={game} />
       <LightPool center={() => game.view} />
@@ -195,6 +197,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       <VehicleModel vehicle={fakes.vehicle} game={game} />
       <VehicleModel vehicle={fakes.tanker} game={game} />
       <InstanceBatches parts={VEHICLE_KIT} preview />
+      <group position={[-6, 0, 0]}><ServiceLines game={game} sample /></group>
       <DebrisModel debris={fakes.debris} />
       {extras.map((o, n) => <primitive key={n} object={o} />)}
       <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>

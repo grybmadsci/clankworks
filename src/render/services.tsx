@@ -1,0 +1,126 @@
+// Service lines along the back wall (see game/services.ts): copper pipes on iron brackets, and
+// rubber-sheathed wires pinned flat to the rock with brass clips, each drawn as a few instanced
+// meshes, rebuilt only when the lines change. A line being dragged out is drawn as a hologram.
+import { useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import * as THREE from 'three/webgpu';
+import { CELL, SERVICE, W, Z_PIPE, Z_WIRE, type ServiceKind } from '../config';
+import type { Game } from '../game/Game';
+import { hologramMaterial, rustMaterial } from './materials';
+
+const MATS = {
+  pipe: rustMaterial('#a65c34', 0.3),
+  bracket: rustMaterial('#3b3530', 0.6),
+  wire: new THREE.MeshStandardMaterial({ color: '#211d1a', roughness: 0.85 }),
+  clip: new THREE.MeshStandardMaterial({ color: '#b08d3c', metalness: 0.7, roughness: 0.4 }),
+};
+const GEOM = {
+  pipe: new THREE.CylinderGeometry(0.022, 0.022, CELL, 10),
+  joint: new THREE.SphereGeometry(0.032, 10, 8),
+  bracket: new THREE.BoxGeometry(0.02, 0.05, Z_PIPE - -2.0),
+  wire: new THREE.CylinderGeometry(0.008, 0.008, CELL, 6),
+  clip: new THREE.BoxGeometry(0.03, 0.018, 0.02),
+};
+/** How many instances each mesh holds before it grows. */
+const CAP = 2048;
+
+type Part = { geom: THREE.BufferGeometry; mat: THREE.Material };
+const PARTS: Record<ServiceKind, { seg: Part; joint: Part; fix: Part; z: number; fixZ: number; every: number }> = {
+  pipe: { seg: { geom: GEOM.pipe, mat: MATS.pipe }, joint: { geom: GEOM.joint, mat: MATS.pipe }, fix: { geom: GEOM.bracket, mat: MATS.bracket }, z: Z_PIPE, fixZ: (Z_PIPE - 2) / 2, every: 4 },
+  wire: { seg: { geom: GEOM.wire, mat: MATS.wire }, joint: { geom: GEOM.clip, mat: MATS.clip }, fix: { geom: GEOM.clip, mat: MATS.clip }, z: Z_WIRE, fixZ: Z_WIRE, every: 3 },
+};
+
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+const put = (mesh: THREE.InstancedMesh, n: number, x: number, y: number, z: number, rz = 0) => {
+  if (n >= mesh.instanceMatrix.count) return n;
+  mesh.setMatrixAt(n, m4.compose(pos.set(x, y, z), q.setFromEuler(e.set(0, 0, rz)), one));
+  return n + 1;
+};
+
+/**
+ * Lay out one kind of line's meshes over `cells` (indices): a segment to each neighbour on the
+ * right and above, a joint wherever it doesn't run straight through, and a bracket or clip every
+ * few cells. `has` says whether a cell carries the line.
+ */
+function layout(kind: ServiceKind, cells: Iterable<number>, has: (k: number) => boolean, seg: THREE.InstancedMesh, joint: THREE.InstancedMesh, fix: THREE.InstancedMesh | null) {
+  const p = PARTS[kind];
+  let ns = 0, nj = 0, nf = 0;
+  for (const k of cells) {
+    const i = k % W, j = Math.floor(k / W), x = (i + 0.5) * CELL, y = (j + 0.5) * CELL;
+    const r = i < W - 1 && has(k + 1), l = i > 0 && has(k - 1), u = has(k + W), d = has(k - W);
+    if (r) ns = put(seg, ns, x + CELL / 2, y, p.z, Math.PI / 2);
+    if (u) ns = put(seg, ns, x, y + CELL / 2, p.z);
+    if (!((l && r && !u && !d) || (u && d && !l && !r))) nj = put(joint, nj, x, y, p.z);
+    if (fix && (i + j) % p.every === 0) nf = put(fix, nf, x, y, p.fixZ);
+  }
+  for (const [mesh, n] of [[seg, ns], [joint, nj], [fix, nf]] as const) {
+    if (!mesh) continue;
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+function useInstanced(part: Part) {
+  return useMemo(() => {
+    const m = new THREE.InstancedMesh(part.geom, part.mat, CAP);
+    m.count = 0;
+    m.frustumCulled = false;
+    return m;
+  }, [part]);
+}
+
+/**
+ * Every pipe and wire in the world, and the one being dragged out as a hologram. `sample` draws
+ * a short run of each instead, for Preload to compile.
+ */
+export function ServiceLines({ game, sample }: { game: Game; sample?: boolean }) {
+  const meshes = {
+    pipe: { seg: useInstanced(PARTS.pipe.seg), joint: useInstanced(PARTS.pipe.joint), fix: useInstanced(PARTS.pipe.fix) },
+    wire: { seg: useInstanced(PARTS.wire.seg), joint: useInstanced(PARTS.wire.joint), fix: useInstanced(PARTS.wire.fix) },
+  };
+  const holo = useMemo(() => {
+    const m = hologramMaterial().material;
+    const mk = (g: THREE.BufferGeometry) => { const x = new THREE.InstancedMesh(g, m, 512); x.count = 0; x.frustumCulled = false; return x; };
+    return { pipe: { seg: mk(GEOM.pipe), joint: mk(GEOM.joint) }, wire: { seg: mk(GEOM.wire), joint: mk(GEOM.clip) } };
+  }, []);
+  const seen = useRef({ version: -1, drag: '' });
+  useFrame(() => {
+    const t = game.terrain, s = seen.current;
+    if (sample) {
+      if (s.version === 0) return;
+      s.version = 0;
+      const cells = [0, 1, W + 1];
+      for (const kind of ['pipe', 'wire'] as ServiceKind[]) {
+        layout(kind, cells, (k) => cells.includes(k), meshes[kind].seg, meshes[kind].joint, meshes[kind].fix);
+        layout(kind, cells, (k) => cells.includes(k), holo[kind].seg, holo[kind].joint, null);
+      }
+      return;
+    }
+    if (s.version !== t.serviceVersion) {
+      s.version = t.serviceVersion;
+      for (const kind of ['pipe', 'wire'] as ServiceKind[]) {
+        const bit = SERVICE[kind];
+        layout(kind, game.nets.cells[kind].flat(), (k) => (t.service[k] & bit) !== 0, meshes[kind].seg, meshes[kind].joint, meshes[kind].fix);
+      }
+    }
+    const d = game.serviceDrag, key = d?.path ? `${d.kind}:${d.path[0]}:${d.path[d.path.length - 1]}:${d.path.length}` : '';
+    if (key !== s.drag) {
+      s.drag = key;
+      for (const kind of ['pipe', 'wire'] as ServiceKind[]) {
+        const path = d?.kind === kind && d.path ? d.path : [], set = new Set(path);
+        layout(kind, path, (k) => set.has(k), holo[kind].seg, holo[kind].joint, null);
+      }
+    }
+  });
+  return (
+    <group>
+      {(['pipe', 'wire'] as ServiceKind[]).flatMap((kind) => [
+        <primitive key={`${kind}s`} object={meshes[kind].seg} />,
+        <primitive key={`${kind}j`} object={meshes[kind].joint} />,
+        <primitive key={`${kind}f`} object={meshes[kind].fix} />,
+        <primitive key={`${kind}hs`} object={holo[kind].seg} />,
+        <primitive key={`${kind}hj`} object={holo[kind].joint} />,
+      ])}
+    </group>
+  );
+}

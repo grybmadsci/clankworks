@@ -121,6 +121,18 @@ on rock, butt against a wall, a strut or another girder, or be bolted under the 
 dug free at both ends tears loose. Buildings count a girder as flat ground, vehicles drive on it,
 and drones fly around it.
 
+**Pipes and wires** are service lines along the back wall (`src/game/services.ts`,
+`src/render/services.tsx`): copper pipes on iron brackets (`Z_PIPE`) carry water, and
+rubber-sheathed wires pinned flat to the rock with brass clips (`Z_WIRE`) carry power, both
+behind the struts and the drones, so they cross each other and everything else freely. Drag one
+out with the Pipe (`8`) or Wire (`9`) tool: it's routed through open cave from where you press to
+where you let go (straight where it can be; up to 40m at a time), shown as a hologram with its
+length and price, and costs a copper plate a metre (a wire half that). Each connected run of one
+kind is a network. They run only through open cells: rubble settling into a cell cuts whatever
+ran through it, and so does falling rock where it lands; the base warns when a line is cut. The
+Scrap tool takes them up a cell round the cursor at a time, for half their copper back. Lines are
+saved with their chunks.
+
 **Buildings hang off the wall.** Like the main base, the furnace, the vehicle depot and outposts
 are hung off the cavern's back wall rather than standing on the floor: a riveted plate bolted to
 the rock carries the furnace's hearth deck on gussets (its chimney strapped back to the plate),
@@ -366,6 +378,7 @@ The toolbar has three sections:
 | Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost (whatever it was built of), spilling its bucket |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
+| Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |

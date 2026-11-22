@@ -109,6 +109,8 @@ export interface HudState {
   girderMax: number;
   /** The girder being dragged out, if any: its length and price, or why it can't go there. */
   girder: null | { length: number; cost: number; error?: string };
+  /** The pipe or wire being dragged out: its length (world units) and price, or why it can't go there. */
+  line: null | { kind: 'pipe' | 'wire'; length: number; cost: number; error?: string };
   /** What the Info tool is pointing at. */
   inspect: Inspection | null;
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
