@@ -169,7 +169,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       kind: 'girder', title: 'Hinged ramp',
       lines: [
         `${metres(ramp.len).toFixed(2).replace(/\.?0+$/, '')}m long · ${moving ? (ramp.raised ? 'raising' : 'lowering') : `${ramp.raised ? 'raised' : 'lowered'}`} · ${deg ? `${deg}° ${ramp.angle > 0 ? 'up' : 'down'}` : 'flat'}`,
-        'Click it (Select) to raise or lower it',
+        ramp.blocked ? `Stopped: ${ramp.blocked} is in its way` : 'Click it (Select) to raise or lower it',
       ],
     };
   }

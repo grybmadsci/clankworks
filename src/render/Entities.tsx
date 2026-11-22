@@ -897,31 +897,40 @@ export function GirderBody({ length, material }: { length: number; material?: TH
 }
 
 /**
- * A ramp: a girder on a hinge, its deck's top flush with the hinge line (the floor it's set on),
- * swung up or down by `angle`, with the hinge's knuckle and pin at the pivot. Origin at the hinge.
+ * A ramp: built like the depot's ramps (see rampTruss), a pair of ribbed, brass-edged track plates
+ * on trusses, one under each line of wheels, on a hinge pin across the lane; the deck's top is
+ * flush with the hinge line (the floor it's set on), swung up or down by `angle`. Origin at the
+ * hinge.
  */
 export function RampBody({ length, angle, dir, material }: { length: number; angle: number; dir: number; material?: THREE.Material }) {
-  const top = CELL * 0.4 + 0.025;
+  const m = (own: THREE.Material) => material ?? own;
+  const geo = useMemo(() => rampTruss(length, 0, 0, -0.12), [length]);
+  useEffect(() => () => { geo.plate.dispose(); geo.web.dispose(); geo.trim.dispose(); }, [geo]);
   return (
     <group rotation={[0, 0, dir > 0 ? angle : -angle]}>
-      <group position={[(dir * length) / 2, -top, 0]}><GirderBody length={length} material={material} /></group>
-      <mesh position={[0, -0.03, -GIRDER.depth / 2]} rotation={[Math.PI / 2, 0, 0]} material={material ?? GIRDER_MATS.rivet}>
-        <cylinderGeometry args={[0.035, 0.035, GIRDER.depth + 0.04, 12]} />
+      <group scale={[dir, 1, 1]}>
+        <mesh geometry={geo.plate} material={m(DEPOT_MATS.iron)} />
+        <mesh geometry={geo.web} material={m(DEPOT_MATS.frame)} />
+        <mesh geometry={geo.trim} material={m(DEPOT_MATS.brass)} />
+      </group>
+      <mesh position={[0, -0.03, Z_LANE]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.brass)}>
+        <cylinderGeometry args={[0.03, 0.03, 0.62, 12]} />
       </mesh>
     </group>
   );
 }
 
 function RampModel({ ramp }: { ramp: Ramp }) {
-  const root = useRef<THREE.Group>(null!);
   const [angle, setAngle] = useState(ramp.angle);
   // Redrawn only while it swings.
   useFrame(() => { if (Math.abs(ramp.angle - angle) > 1e-4) setAngle(ramp.angle); });
   return (
-    <group ref={root} position={[ramp.hx, ramp.hy, 0]}>
+    <group position={[ramp.hx, ramp.hy, 0]}>
       <RampBody length={ramp.len} angle={angle} dir={ramp.dir} />
-      {/* The hinge's foot plate, bolted to the floor. */}
-      <mesh position={[-ramp.dir * 0.06, -0.012, -GIRDER.depth / 2]} material={GIRDER_MATS.steel}><boxGeometry args={[0.14, 0.024, GIRDER.depth]} /></mesh>
+      {/* The hinge's knuckles, bolted to the floor at each track. */}
+      {RAMP.tracks.map((z) => (
+        <mesh key={z} position={[-ramp.dir * 0.05, -0.012, z]} material={DEPOT_MATS.iron}><boxGeometry args={[0.12, 0.024, RAMP.width + 0.04]} /></mesh>
+      ))}
     </group>
   );
 }

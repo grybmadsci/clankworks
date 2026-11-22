@@ -374,10 +374,14 @@ try {
     g.resetCursor();
     const released = !v.winch.anchor && g.driving === v;
     g.drive = { throttle: 0, tilt: 0, drill: false };
-    await step(2);
+    // Let go of it too, so the parking brake comes on quickly and it settles.
+    g.driving = null;
+    await step(3);
     // Recover, with something in the bin.
     v.bucket = { 1: 5 };
-    const away = !g.parkedAt(depot), solid = () => { let n = 0; for (let k = 0; k < g.terrain.density.length; k++) if (g.terrain.density[k] > 0.5) n++; return n; };
+    // Counted round where it stands, so rock falling elsewhere in the meantime doesn't count.
+    const vp = v.body.translation(), ci = Math.floor(vp.x / __CELL), cj = Math.floor(vp.y / __CELL);
+    const away = !g.parkedAt(depot), solid = () => { let n = 0; for (let j = cj - 10; j <= cj + 6; j++) for (let i = ci - 12; i <= ci + 12; i++) if (g.terrain.density[j * 512 + i] > 0.5) n++; return n; };
     const s0 = solid();
     g.recoverVehicle(depot.id);
     const focused = [];
@@ -614,6 +618,10 @@ try {
     const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
     const S = (n) => Math.round((n * 0.25) / __CELL), C = __CELL;
     g.paused = true; g.koiOffer = null; g.koiTalk = null;
+    // The test cavern is wider than rock can span: no cave-ins here, so rubble doesn't land on
+    // the ramp and the floor stays where it was laid out.
+    const queue = g.queueCollapses;
+    g.queueCollapses = () => {};
     const step = async (s, f) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); f?.(); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
     const a = i0 + S(12), ledge = i0 + S(36), b = i0 + S(60), low = S(6), th = S(2), top = S(14);
     for (let i = a; i <= b; i++) for (let j = j0 - S(3); j <= j0 + top + S(2); j++) {
@@ -661,16 +669,39 @@ try {
     clearRubble();
     await step(0.5);
     const under = await drive(16);
+    // It won't come down on a vehicle: refused with one under it, and stopped short by one that
+    // drives under it partway down.
+    g.driving = null;
+    move(ramp.hx - 4.3, j0 * C + 0.35);
+    await step(1.5);
+    g.toggleRamp(ramp);
+    const refused = ramp.raised;
+    move(ramp.hx - 7.5, j0 * C + 0.35);
+    await step(1.5);
+    g.toggleRamp(ramp);
+    await step(0.3);
+    move(ramp.hx - 4.3, j0 * C + 0.35);
+    await step(4);
+    const held = { deg: +(ramp.angle * 180 / Math.PI).toFixed(1), blocked: ramp.blocked };
+    move(sp.x, sp.y);
+    clearRubble();
+    await step(4);
+    held.after = +(ramp.angle * 180 / Math.PI).toFixed(1);
+    held.rest = +(ramp.rest.down * 180 / Math.PI).toFixed(1);
     // Lowered again, and a vehicle left parked on its slope.
     ramp.raised = false;
     clearRubble();
     await step(4);
     g.driving = null;
     move(ramp.hx - 2.6, ramp.hy + Math.tan(ramp.angle) * 2.6 + 0.45, -ramp.angle);
+    v.brake = 1; // set down by hand with its brake on, as if it had been parked there
     await step(1.5);
-    const x0 = v.body.translation().x;
+    // Measured along the deck, so the ramp settling again (as the cavern around it caves in) and
+    // carrying it along doesn't count.
+    const along = () => { const p = v.body.translation(); return (p.x - ramp.hx) * ramp.dir * Math.cos(ramp.angle) + (p.y - ramp.hy) * Math.sin(ramp.angle); };
+    const x0 = along();
     await step(5);
-    const creep = +(v.body.translation().x - x0).toFixed(3);
+    const creep = +(along() - x0).toFixed(3);
     // Right-click while driving.
     g.driving = v; g.tool = 'girder';
     g.resetCursor();
@@ -683,8 +714,9 @@ try {
     for (let n = 0; n < 20 && hintStep < 0; n++) { g.tutorial.step = n; if (g.waterHint) hintStep = n; }
     const hint = g.waterHint && { x: g.waterHint.x, y: g.waterHint.y };
     window.__view.goto(d.x, d.y + 1);
+    g.queueCollapses = queue;
     g.paused = false;
-    return { cross, lowered, up, raisedFlag, raised, under, creep, rc1, rc2, hintStep, hint, ledgeX: ledge * C, jUp: jUp * C };
+    return { cross, lowered, up, raisedFlag, raised, under, refused, held, creep, rc1, rc2, hintStep, hint, ledgeX: ledge * C, jUp: jUp * C };
   });
   await page.waitForSelector('.bubble.scan', { timeout: 5000 }).catch(() => null);
   const scanTag = await page.locator('.bubble.scan').innerText().catch(() => '');
@@ -696,6 +728,8 @@ try {
     `a ramp hinged at a ledge lowers until it rests on the floor below, and a vehicle drives up it onto the upper path (${JSON.stringify(shelf.lowered)}, ended ${JSON.stringify(shelf.up)})`);
   check(shelf.raisedFlag && shelf.raised > 10 && shelf.under.x > 1 && shelf.under.y < -1,
     `clicked, it raises out of the way, and a vehicle drives on under it along the lower path (${shelf.raised}°, ended ${JSON.stringify(shelf.under)})`);
+  check(shelf.refused && shelf.held.blocked && shelf.held.deg > shelf.held.rest + 3 && Math.abs(shelf.held.after - shelf.held.rest) < 0.5,
+    `a ramp won't lower onto a vehicle under it, stops short of one that drives under it, and carries on once it's clear (${JSON.stringify(shelf.held)})`);
   check(Math.abs(shelf.creep) < 0.05, `a vehicle parked on a ramp's slope with nobody driving holds still (${shelf.creep} in 5s)`);
   check(shelf.rc1 && shelf.rc2, 'right-click while driving with a tool in hand puts the tool down and keeps driving; again, it gets out');
   check(shelf.hintStep >= 0 && shelf.hint && /Water/.test(scanTag), `during Find water, K.O.I.'s scans point the way to the nearest water from the screen's edge ("${scanTag}")`);

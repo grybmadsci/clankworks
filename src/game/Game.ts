@@ -188,6 +188,8 @@ export interface Girder { id: number; i0: number; i1: number; j: number; cost: n
 export interface Ramp {
   id: number; i: number; j: number; hx: number; hy: number; dir: 1 | -1; len: number; cost: number;
   raised: boolean; angle: number; rest: { up: number; down: number }; collider: RAPIER.Collider; cells: number[];
+  /** What's in the way of it lowering (a vehicle's name), while something is; when it last said so. */
+  blocked: string | null; warnedAt: number;
 }
 
 /** A vehicle depot, belonging to the base it was built at. It keeps one vehicle at a time. */
@@ -303,6 +305,8 @@ export interface Vehicle {
   riding: number;
   /** Where it was brought to rest with no throttle on, so it's held there (see updateVehicles). */
   parked: Vec | null;
+  /** How far its parking brake is on (0-1): eased on with the throttle off (VEHICLE.parking). */
+  brake: number;
   /**
    * Giving way to vehicle `to` (see updateTraffic): backing up to a clear stretch, pulling over,
    * waiting for it to pass, or pulling back out. `side`: which side of it the other was on;
@@ -2322,7 +2326,7 @@ export class Game {
       RAPIER.ColliderDesc.cuboid(site.len / 2, RAMP.thick / 2).setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE)),
       this.terrainBody,
     );
-    const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, cells: [] };
+    const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, cells: [], blocked: null, warnedAt: -99 };
     this.ramps.push(r);
     this.poseRamp(r);
     this.entityVersion++;
@@ -2357,11 +2361,40 @@ export class Game {
     });
   }
 
-  /** Raise a ramp, or lower it. */
+  /** Raise a ramp, or lower it (not onto anything in the way). */
   toggleRamp(r: Ramp) {
+    if (r.raised) {
+      // Anything it would come down on, all the way down to where it rests.
+      let v: Vehicle | null = null;
+      for (let a = r.angle - 0.02; a > r.rest.down - 0.02 && !v; a -= 0.02) v = this.rampObstacle(r, Math.max(a, r.rest.down));
+      if (v) return this.warn(`${v.name} is in the way of the ramp: move it clear to lower it.`, 'hints');
+    }
     r.raised = !r.raised;
     this.info(r.raised ? 'Ramp raising.' : 'Ramp lowering.');
     chirp(1, 2);
+  }
+
+  /**
+   * A vehicle the ramp's deck would come down on at `angle`: one under the deck as it is now
+   * (one riding on top just comes down with it) that the deck at `angle` would cut into.
+   */
+  private rampObstacle(r: Ramp, angle: number) {
+    const c0 = Math.cos(r.angle), s0 = Math.sin(r.angle), c = Math.cos(angle), s = Math.sin(angle);
+    for (const v of this.vehicles) {
+      const p = v.body.translation(), rot = v.body.rotation(), rc = Math.cos(rot), rs = Math.sin(rot);
+      // Under the deck now: on the far side of its line from where a rider would sit.
+      const dx = p.x - r.hx, dy = p.y - r.hy, along = dx * r.dir * c0 + dy * s0;
+      if (along < -0.2 || along > r.len + 0.2 || -dx * r.dir * s0 + dy * c0 > 0) continue;
+      const reach = v.geom.hh + v.geom.wheelR * 2 + 0.05;
+      for (let d = CELL * 0.6; d <= r.len; d += CELL / 2) {
+        // The deck's point, in the vehicle's own frame: inside its hull, or between it and its wheels.
+        const qx = r.hx + r.dir * d * c - p.x, qy = r.hy + d * s - p.y;
+        const lx = qx * rc + qy * rs, ly = -qx * rs + qy * rc;
+        // Up to the top of its boiler and stacks, over the hull (or its drone bay's deck).
+        if (Math.abs(lx) < v.geom.hw + 0.05 && ly < v.geom.hh + RAMP.clearance && ly > -reach) return v;
+      }
+    }
+    return null;
   }
 
   private removeRamp(r: Ramp) {
@@ -2409,8 +2442,14 @@ export class Game {
         }
         continue;
       }
+      const next = r.angle + Math.sign(target - r.angle) * Math.min(Math.abs(target - r.angle), RAMP.speed * dt);
+      // Coming down onto a vehicle: it waits, held where it is, until the way is clear.
+      const blocker = next < r.angle ? this.rampObstacle(r, next) : null;
+      if (blocker && !r.blocked && this.time - r.warnedAt > 4) { r.warnedAt = this.time; this.warn(`The ramp is stopped: ${blocker.name} is in its way.`, 'hints'); }
+      r.blocked = blocker?.name ?? null;
+      if (blocker) continue;
       if (r.cells.length) { for (const k of r.cells) t.girder[k] = 0; r.cells = []; this.reachAt = 0; }
-      r.angle += Math.sign(target - r.angle) * Math.min(Math.abs(target - r.angle), RAMP.speed * dt);
+      r.angle = next;
       this.poseRamp(r);
       // Whatever's on it rides along rather than sleeping through it.
       for (const v of this.vehicles) {
@@ -2927,7 +2966,7 @@ export class Game {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
-      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null,
+      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null, brake: 1,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -3140,7 +3179,8 @@ export class Game {
       for (let d = 0; d <= 5; d++) {
         for (const i of d === 0 ? [ci] : side ? [ci + side * d] : [ci - d, ci + d]) {
           const j = floorOf(i);
-          if (j < 0) continue;
+          // Not a column a strut stands in (rock can't settle into its cells): try the next.
+          if (j < 0 || t.strut[cellIndex(i, j)] || t.girder[cellIndex(i, j)]) continue;
           // Low spots first, but not far from where it's poured.
           const score = j + d * 0.7;
           if (score < bestScore) { bestScore = score; best = i; bestJ = j; }
@@ -3306,6 +3346,13 @@ export class Game {
         if (v.turn.t >= turnTime(v)) v.turn = null;
       }
       const throttle = v.turn ? 0 : input.throttle;
+      // The parking brake eases on once the throttle is off: slowly with a driver aboard (player or
+      // program), so it rolls to a stop, quickly with nobody at the wheel; fully on in a turn.
+      const piloted = v === this.driving || v.auto.running || !!v.yielding || !!v.demo;
+      if (throttle) v.brake = 0;
+      else if (v.turn) v.brake = 1;
+      else v.brake = Math.min(1, v.brake + dt / (piloted ? VEHICLE.parking.piloted : VEHICLE.parking.exited));
+      const brake = VEHICLE.parking.coast + (VEHICLE.brake - VEHICLE.parking.coast) * v.brake ** 3;
       // Traction cut: pitched up past anything a cut ramp needs and still driving uphill (into a
       // face it isn't cutting, say, once the bucket's full), the wheels let go rather than climb
       // the wall, until it has settled back to a ramp's pitch.
@@ -3334,7 +3381,7 @@ export class Game {
         // With no throttle the brakes are on hard: a velocity motor only damps, so a soft one lets a
         // parked vehicle creep downhill under its own weight.
         if (rearing) m.configureMotorVelocity(0, 0);
-        else m.configureMotorVelocity(-speed / size[n], throttle ? (30 * want) / Math.abs(speed) : VEHICLE.brake);
+        else m.configureMotorVelocity(-speed / size[n], throttle ? (30 * want) / Math.abs(speed) : brake);
       });
       // The long chassis's middle axle slides across as it turns round, its wheel rolling along
       // the ground at the pace its joint moves rather than being dragged; and bigger rear tyres
@@ -3355,7 +3402,7 @@ export class Game {
       // a vehicle creep down a slope through the joints' give, so each frame's slip is undone;
       // anything faster (falling, shoved, a slip of more than a few centimetres) lets it go.
       const lv = v.body.linvel(), at = v.body.translation();
-      if (!throttle && !v.turn && !v.winch.anchor && this.time - v.riding > 0.5 && Math.hypot(lv.x, lv.y) < 0.05) {
+      if (!throttle && v.brake >= 1 && !v.turn && !v.winch.anchor && this.time - v.riding > 0.5 && Math.hypot(lv.x, lv.y) < 0.05) {
         if (!v.parked) v.parked = { x: at.x, y: at.y };
         const dx = v.parked.x - at.x, dy = v.parked.y - at.y;
         if (Math.hypot(dx, dy) > 0.05) v.parked = { x: at.x, y: at.y };

@@ -111,9 +111,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   columns, and struts brace through girder rows (strut search uses `isOpen`, not `isClear`).
   Ramps (`Game.ramps`) are hinged girders with a collider posed by `poseRamp` (an attached
   collider must be moved with `setTranslationWrtParent`, not `setTranslation`).
-- With no throttle the wheel motors brake hard (`VEHICLE.brake`), and a vehicle that's all but
-  still is held where it stopped (`Vehicle.parked`): anything that moves vehicles by hand should
-  expect that.
+- With no throttle the parking brake eases on (`Vehicle.brake`, `VEHICLE.parking`: slowly with a
+  driver or program at the wheel, quickly with nobody), up to hard (`VEHICLE.brake`); once it's
+  fully on, a vehicle that's all but still is held where it stopped (`Vehicle.parked`). Anything
+  that moves vehicles by hand should expect that.
 - Right-click (`resetCursor`) puts a tool down first; only with the plain cursor does it get out
   of the vehicle.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
@@ -137,7 +138,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (80 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (45 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (46 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`, and `__CELL`, which the scripts also copy to Node's global).

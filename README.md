@@ -144,13 +144,16 @@ girder, be bolted to a strut it crosses, or be bolted under the ceiling; a girde
 ends tears loose. Buildings count a girder as flat ground, vehicles drive on it, and drones fly
 around it.
 
-**Ramps** (`K`; `RAMP`, `Game.ramps`) are girders on a hinge, for getting a vehicle between two
-paths one above the other. Press on the floor (or a girder) where the hinge goes and drag
+**Ramps** (`K`; `RAMP`, `Game.ramps`) are hinged ramps, built like the depot's (a pair of
+brass-edged track plates on trusses, one under each line of wheels), for getting a vehicle
+between two paths one above the other. Press on the floor (or a girder) where the hinge goes and drag
 sideways for its length: it swings fully down, or up, until its deck meets rock (75° at most),
 found by sweeping it a degree at a time and then narrowing in, so it rests flush. Hinged at a
 ledge's edge and lowered, it slopes down to the floor below and a vehicle can drive up onto the
 ledge; raised, it's out of the way and the lower path runs on under it. Click one (Select) to
-raise or lower it; it swings slowly, carrying whatever is on it. The hologram and label show
+raise or lower it; it swings slowly, carrying whatever is on it. It won't come down on a
+vehicle: lowering is refused with one underneath, and one that drives under it on the way down
+stops it short until it's clear (`rampObstacle`). The hologram and label show
 where it will rest, and warn when it's steeper than 26° (a loaded vehicle may not climb it). It
 costs as a girder of its length plus 2 plates for the hinge, scraps for half, and falls to pieces
 if its hinge's floor is dug away.
@@ -268,6 +271,11 @@ vehicle for 8 plates. Building takes the depot 5s (drawing 20 kW from the boiler
 power is short), shown as a hologram of the vehicle firming up on its deck; the vehicle then
 phases in out of it. With its vehicle parked on its deck, the depot's panel refits it instead:
 change its parts, paying for what's added and getting back what comes off (4s, the same name).
+
+**Parking brake.** Letting off the throttle eases the brake on rather than stopping dead: over
+about 1.5s with someone at the wheel (the player or a program), so the vehicle rolls to a stop,
+and in about a third of a second once you've got out. Fully on, it holds a vehicle still even on a
+steep ramp.
 
 **Stuck, winch and recovery.** Being stuck never disables a vehicle. When the one being driven
 is completely under water, or the throttle has been held for more than 4s of any 5s while it

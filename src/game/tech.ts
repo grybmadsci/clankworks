@@ -121,9 +121,10 @@ export const GIRDER = {
  * meets rock (or `maxAngle`). Lowered off a ledge onto the floor below, or raised out of the way,
  * it lets a vehicle choose between two paths one above the other. Priced as a girder of its
  * length plus `hinge` plates; it swings at `speed` (rad/s). Steeper than `steep`, a loaded
- * vehicle may not make it up (vehicleStats' climb figures are for a 26° ramp).
+ * vehicle may not make it up (vehicleStats' climb figures are for a 26° ramp). It won't come down on a
+ * vehicle: one counts as reaching `clearance` over its hull (boiler, stacks).
  */
-export const RAMP = { hinge: 2, maxAngle: (75 * Math.PI) / 180, speed: 0.8, steep: (26 * Math.PI) / 180, thick: 0.08 };
+export const RAMP = { hinge: 2, maxAngle: (75 * Math.PI) / 180, speed: 0.8, steep: (26 * Math.PI) / 180, thick: 0.08, clearance: 0.42 };
 
 /**
  * A vehicle depot: one per base, building one mining vehicle at a time, `width` wide so the long
@@ -214,8 +215,14 @@ export const VEHICLE = {
    * `window`, while it moved less than `moved` (world units; half a metre of terrain).
    */
   stuck: { window: 5, held: 4, moved: 0.42 },
-  /** The wheel motors' damping with the throttle off: the brakes, hard enough to hold on a steep ramp. */
+  /**
+   * The parking brake: the wheel motors' damping with the throttle off, eased from `coast` up to
+   * `brake` (hard enough to hold on a steep ramp) over `piloted` seconds while someone's driving
+   * (the player or a program), so letting off the throttle rolls to a stop, or `exited` seconds
+   * with nobody at the wheel.
+   */
   brake: 5000,
+  parking: { coast: 3, piloted: 1.5, exited: 0.35 },
   /**
    * Passing (Game.updateTraffic): two vehicles closing head on within `range` of each other, one
    * pulls `offset` toward the back wall at `speed` (lane widths a second) and waits; where a
