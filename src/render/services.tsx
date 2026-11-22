@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import { CELL, SERVICE, W, Z_PIPE, Z_WIRE, type ServiceKind } from '../config';
 import type { Game, Pump } from '../game/Game';
 import { hologramMaterial, rustMaterial } from './materials';
+import { usePick } from './pick';
 
 const MATS = {
   pipe: rustMaterial('#a65c34', 0.3),
@@ -57,6 +58,8 @@ function layout(kind: ServiceKind, cells: Iterable<number>, has: (k: number) => 
     if (!mesh) continue;
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
+    // Picking tests the ray against these bounds first, and they don't follow the instances.
+    mesh.computeBoundingSphere();
   }
 }
 
@@ -84,6 +87,10 @@ export function ServiceLines({ game, sample }: { game: Game; sample?: boolean })
     return { pipe: { seg: mk(GEOM.pipe), joint: mk(GEOM.joint) }, wire: { seg: mk(GEOM.wire), joint: mk(GEOM.clip) } };
   }, []);
   const seen = useRef({ version: -1, drag: '' });
+  // The laid lines are pickable (the Scrap tool), each kind as a whole: where the ray hits says which cells.
+  const pick = { pipe: useRef<THREE.Group>(null), wire: useRef<THREE.Group>(null) };
+  usePick(pick.pipe, 'pipe', 0, !sample);
+  usePick(pick.wire, 'wire', 0, !sample);
   useFrame(() => {
     const t = game.terrain, s = seen.current;
     if (sample) {
@@ -115,9 +122,11 @@ export function ServiceLines({ game, sample }: { game: Game; sample?: boolean })
   return (
     <group>
       {(['pipe', 'wire'] as ServiceKind[]).flatMap((kind) => [
-        <primitive key={`${kind}s`} object={meshes[kind].seg} />,
-        <primitive key={`${kind}j`} object={meshes[kind].joint} />,
-        <primitive key={`${kind}f`} object={meshes[kind].fix} />,
+        <group key={kind} ref={pick[kind]}>
+          <primitive object={meshes[kind].seg} />
+          <primitive object={meshes[kind].joint} />
+          <primitive object={meshes[kind].fix} />
+        </group>,
         <primitive key={`${kind}hs`} object={holo[kind].seg} />,
         <primitive key={`${kind}hj`} object={holo[kind].joint} />,
       ])}
@@ -143,8 +152,10 @@ export function PumpModel({ pump, material }: { pump: Pump; material?: THREE.Mat
     else lamp.current.color.setRGB(2.4, 1.3, 0.1);
   });
   const m = (own: THREE.Material) => material ?? own;
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'pump', pump.id, !material && pump.id >= 0);
   return (
-    <group position={[pump.x, pump.y, Z_PIPE]}>
+    <group ref={pick} position={[pump.x, pump.y, Z_PIPE]}>
       <mesh position={[0, 0, (-2 - Z_PIPE) / 2]} material={m(MATS.bracket)}><boxGeometry args={[0.16, 0.12, -2 - Z_PIPE + 0.02]} /></mesh>
       <mesh position={[0, -0.02, 0.02]} material={m(MATS.bracket)}><cylinderGeometry args={[0.085, 0.085, 0.2, 14]} /></mesh>
       {[-0.08, 0.04].map((y) => <mesh key={y} position={[0, y, 0.02]} material={m(MATS.clip)}><cylinderGeometry args={[0.09, 0.09, 0.016, 14]} /></mesh>)}
@@ -171,8 +182,10 @@ export function BeaconModel({ beacon }: { beacon: { id: number; x: number; y: nu
     const on = (clock.elapsedTime * 1.3 + beacon.id * 0.37) % 1 < 0.18;
     lamp.current.color.setRGB(on ? 3 : 0.35, on ? 1.7 : 0.18, on ? 0.2 : 0.03);
   });
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'beacon', beacon.id, beacon.id >= 0);
   return (
-    <group position={[beacon.x, beacon.y, Z_BEACON]}>
+    <group ref={pick} position={[beacon.x, beacon.y, Z_BEACON]}>
       <mesh position={[0, 0.012, 0]} material={MATS.bracket}><boxGeometry args={[0.16, 0.024, 0.12]} /></mesh>
       {[0, 1, 2, 3].map((n) => (
         <mesh key={n} position={[0, 0.07 + n * 0.09, 0]} material={n % 2 ? BEACON_MATS.white : BEACON_MATS.red}><cylinderGeometry args={[0.014, 0.014, 0.09, 8]} /></mesh>

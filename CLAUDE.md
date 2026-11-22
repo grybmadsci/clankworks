@@ -115,6 +115,11 @@ architecture; read its sections only when a task needs them. This file is the ma
   driver or program at the wheel, quickly with nobody), up to hard (`VEHICLE.brake`); once it's
   fully on, a vehicle that's all but still is held where it stopped (`Vehicle.parked`). Anything
   that moves vehicles by hand should expect that.
+- **Picking is by ray against the models** (`src/render/pick.ts`): a model that can be scrapped
+  or selected registers its group with `usePick(ref, kind, id)`, and the Scrap and Select tools act
+  on `pickRay`'s first hit (`useTool`'s `pick`, `Game.scrapPicked`), not on what's round the
+  cutaway-face point. A vehicle registers its hologram's merged shape, since most of it is drawn
+  instanced. Pipe, Wire and Pump take `view.cursor` on their own back-wall plane (`Z_PIPE`/`Z_WIRE`).
 - Right-click (`resetCursor`) puts a tool down first; only with the plain cursor does it get out
   of the vehicle.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads

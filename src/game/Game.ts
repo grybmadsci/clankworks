@@ -332,6 +332,9 @@ export interface Beacon { id: number; n: number; x: number; y: number }
  * the fluid port at its foot. What it's doing (`status`) and how much it moved last second (`flow`,
  * full cells a second) are for the Info card.
  */
+/** What the pointer's ray hit among the models (see render/pick.ts), and where on it; lines have id 0. */
+export interface Picked { kind: 'vehicle' | 'ramp' | 'girder' | 'strut' | 'pump' | 'beacon' | 'depot' | 'pipe' | 'wire'; id: number; x: number; y: number }
+
 export interface Pump {
   id: number; x: number; y: number;
   intake: { len: number; port: FluidPort | null };
@@ -1189,12 +1192,16 @@ export class Game {
 
   // ---------------------------------------------------------------- player actions
 
-  /** Apply the current tool at a world position. `drag` is true for painting while held. */
-  useTool(x: number, y: number, drag: boolean) {
+  /**
+   * Apply the current tool at a world position. `drag` is true for painting while held. `pick` is
+   * what the pointer's ray hit first among the models (see render/pick.ts), null for nothing: Scrap
+   * and Select act on that when it's given, rather than on what's round (x, y).
+   */
+  useTool(x: number, y: number, drag: boolean, pick?: Picked | null) {
     if (this.intro.phase !== 'done') return;
     if (this.driving?.winch.aim) { if (!drag) this.fireWinch(this.driving, x, y); return; }
     switch (this.tool) {
-      case 'select': if (!drag) this.selectAt(x, y); break;
+      case 'select': if (!drag) this.selectAt(x, y, pick); break;
       case 'dig': this.designate(x, y, BRUSH.dig, true); break;
       case 'level':
         if (!drag || this.levelLock === null) this.levelLock = this.levelRow(x, y);
@@ -1210,7 +1217,7 @@ export class Game {
       case 'pipe': case 'wire': this.dragService(this.tool, x, y, drag); break;
       case 'pump': if (!drag) this.placePump(x, y); break;
       case 'beacon': if (!drag) this.placeBeacon(x, y); break;
-      case 'scrap': if (!drag) this.scrapAt(x, y); break;
+      case 'scrap': if (!drag) this.scrapAt(x, y, pick); break;
     }
   }
 
@@ -1243,12 +1250,13 @@ export class Game {
   }
 
   /** The plain cursor: click a vehicle to drive it, anywhere else to stop driving. */
-  private selectAt(x: number, y: number) {
-    const v = this.vehicleAt(x, y);
-    const ramp = v ? undefined : this.rampAt(x, y);
+  private selectAt(x: number, y: number, pick?: Picked | null) {
+    const picked = <T extends { id: number }>(kind: Picked['kind'], list: T[]) => (pick?.kind === kind ? list.find((o) => o.id === pick.id) : undefined);
+    const v = pick !== undefined ? picked('vehicle', this.vehicles) : this.vehicleAt(x, y);
+    const ramp = v ? undefined : pick !== undefined ? picked('ramp', this.ramps) : this.rampAt(x, y);
     if (ramp) return this.toggleRamp(ramp);
     // A depot (anywhere but its vehicle) opens its design panel; anywhere else closes it.
-    const depot = v ? undefined : this.depotAt(x, y);
+    const depot = v ? undefined : pick !== undefined ? picked('depot', this.depots) : this.depotAt(x, y);
     if (depot) return this.openDesigner(depot.id);
     this.designing = null;
     if (v === this.driving) return;
@@ -1267,8 +1275,12 @@ export class Game {
     return `${keys.join(', ')}.`;
   }
 
-  /** Scrap tool: a vehicle, a girder or a strut, whichever is under the cursor. */
-  scrapAt(x: number, y: number) {
+  /**
+   * Scrap tool: whatever `pick` is (the first model along the pointer's ray), or without one,
+   * whatever is round (x, y): a vehicle, a ramp, a girder, a strut, a pump, a beacon or the lines.
+   */
+  scrapAt(x: number, y: number, pick?: Picked | null) {
+    if (pick !== undefined) return this.scrapPicked(pick);
     const v = this.vehicleAt(x, y);
     if (v) return this.scrapVehicle(v);
     const ramp = this.rampAt(x, y);
@@ -1282,6 +1294,21 @@ export class Game {
     if (beacon) return this.scrapBeacon(beacon);
     if (this.scrapService(x, y)) return;
     this.warn('Nothing there to scrap.', 'hints');
+  }
+
+  private scrapPicked(pick: Picked | null) {
+    const find = <T extends { id: number }>(list: T[]) => list.find((o) => o.id === pick!.id);
+    const k = pick?.kind;
+    const v = k === 'vehicle' && find(this.vehicles), ramp = k === 'ramp' && find(this.ramps), g = k === 'girder' && find(this.girders);
+    const s = k === 'strut' && find(this.struts), pump = k === 'pump' && find(this.pumps), beacon = k === 'beacon' && find(this.beacons);
+    if (v) return this.scrapVehicle(v);
+    if (ramp) return this.scrapRamp(ramp);
+    if (g) return this.scrapGirder(g);
+    if (s) return this.scrapStrut(pick!.x, pick!.y, s);
+    if (pump) return this.scrapPump(pump);
+    if (beacon) return this.scrapBeacon(beacon);
+    if ((k === 'pipe' || k === 'wire') && this.scrapService(pick!.x, pick!.y, k)) return;
+    this.warn(k === 'depot' ? 'Depots can\'t be scrapped.' : 'Nothing there to scrap.', 'hints');
   }
 
   // ---------------------------------------------------------------- beacons and vehicle programs
@@ -1735,16 +1762,17 @@ export class Game {
     this.boilerInflow += (inflow / Math.max(dt, 1e-3) - this.boilerInflow) * Math.min(1, dt * 0.5);
   }
 
-  /** Scrap the lines round (x, y): the cells within a cell of it; half their copper comes back. */
-  private scrapService(x: number, y: number) {
+  /** Scrap the lines round (x, y): the cells within a cell of it (only `kind`'s, if given); half their copper comes back. */
+  private scrapService(x: number, y: number, kind?: ServiceKind) {
     const t = this.terrain, i = toCell(x), j = toCell(y);
     let pipe = 0, wire = 0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       if (!t.inBounds(i + di, j + dj)) continue;
       const k = cellIndex(i + di, j + dj);
-      if (t.service[k] & SERVICE.pipe) pipe++;
-      if (t.service[k] & SERVICE.wire) wire++;
-      t.service[k] = 0;
+      const take = kind ? SERVICE[kind] : SERVICE.pipe | SERVICE.wire;
+      if (t.service[k] & take & SERVICE.pipe) pipe++;
+      if (t.service[k] & take & SERVICE.wire) wire++;
+      t.service[k] &= ~take;
     }
     if (!pipe && !wire) return false;
     const back = Math.round((serviceCost('pipe', pipe) + serviceCost('wire', wire)) / 2);
@@ -2153,9 +2181,8 @@ export class Game {
     return this.struts.find((s) => Math.abs(s.i - i) <= 1 && y >= s.j0 * CELL - 0.2 && y <= (s.j1 + 1) * CELL + 0.2);
   }
 
-  /** Take a strut down for half its scrap back. Whatever it held up is re-checked. */
-  scrapStrut(x: number, y: number) {
-    const s = this.strutAt(x, y);
+  /** Take a strut down (the one round (x, y), or `s`) for half its scrap back. Whatever it held up is re-checked. */
+  scrapStrut(x: number, y: number, s = this.strutAt(x, y)) {
     if (!s) return this.warn('No strut there to scrap.', 'hints');
     const t = this.terrain;
     if (!s.broken) for (let j = s.j0; j <= s.j1; j++) t.strut[cellIndex(s.i, j)] = 0;

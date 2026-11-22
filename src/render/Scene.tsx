@@ -5,7 +5,7 @@ import * as TSL from 'three/tsl';
 import { float, mix, pass, screenUV, vec4 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
-import { CELL, DEPTH, H, MODEL_SCALE, SKY_ROWS, W } from '../config';
+import { CELL, DEPTH, H, MODEL_SCALE, SKY_ROWS, W, Z_PIPE, Z_WIRE, toCell } from '../config';
 import { enabled } from '../debug';
 import { BRUSH, type Game, type Pump } from '../game/Game';
 import { Entities, Preload, GirderBody, OutpostBody, RampBody, StrutBody, Z_ACTORS } from './Entities';
@@ -15,6 +15,8 @@ import { drawFrame, renderGate } from './renderGate';
 import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
 import { PumpModel } from './services';
+import { pickRay } from './pick';
+import { mergeShape } from './batching';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
 /** Camera distances: the default, while following the base in, and the zoom's limits. They're in
@@ -28,6 +30,8 @@ export const view = {
   cursor: null as { x: number; y: number } | null,
   /** The pointer's ray, refreshed every frame so it stays right while the camera moves. */
   ray: null as THREE.Ray | null,
+  /** With the Scrap tool, the first model along the ray (see pick.ts), refreshed every frame. */
+  pick: null as ReturnType<typeof pickRay>,
   /** Centre the camera on a world position (set up by the camera rig). */
   goto: (_x: number, _y: number) => {},
 };
@@ -94,18 +98,27 @@ function CameraRig({ game }: { game: Game }) {
     const raycaster = new THREE.Raycaster();
     const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     const ndcOf = (x: number, y: number) => new THREE.Vector2((x / input.size.width) * 2 - 1, -(y / input.size.height) * 2 + 1);
+    // Where the pointer is, in the plane the tool works in: pipes, wires and pumps are laid on the
+    // back wall, so those tools take where the ray meets their plane; the rest, the cutaway face.
+    const toolPlane = () => {
+      const t = game.tool;
+      plane.constant = -(t === 'wire' ? Z_WIRE : t === 'pipe' || t === 'pump' ? Z_PIPE : 0);
+    };
     const toWorld = (x: number, y: number) => {
+      toolPlane();
       raycaster.setFromCamera(ndcOf(x, y), camera);
       const hit = new THREE.Vector3();
       return raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
     };
     // Re-cast the pointer every frame (the camera pans, zooms and shakes under a still mouse).
     s.recast = () => {
-      if (!s.ndc) { view.cursor = null; view.ray = null; return; }
+      if (!s.ndc) { view.cursor = null; view.ray = null; view.pick = null; return; }
+      toolPlane();
       raycaster.setFromCamera(s.ndc, camera);
       const hit = new THREE.Vector3();
       view.ray = raycaster.ray.clone();
       view.cursor = raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
+      view.pick = game.tool === 'scrap' ? pickRay(view.ray) : null;
     };
     // Input comes from the page (see render/input): positions are CSS px relative to the canvas.
     return onInput((e) => {
@@ -120,7 +133,10 @@ function CameraRig({ game }: { game: Game }) {
           const p = toWorld(e.x, e.y);
           if (!p) return;
           s.painting = true;
-          game.useTool(p.x, p.y, false);
+          // Scrap and Select act on the model the ray hits first, not on what's round the point.
+          const picking = game.tool === 'scrap' || game.tool === 'select';
+          const hit = picking ? pickRay(raycaster.ray) : null;
+          game.useTool(p.x, p.y, false, picking ? hit && { kind: hit.kind, id: hit.id, x: hit.x, y: hit.y } : undefined);
           return;
         }
         case 'pointermove': {
@@ -220,10 +236,11 @@ function Loaded({ onDone }: { onDone: () => void }) {
  * so their brush is drawn as a cylinder through the cave (rings front and back, ribbed sides) and
  * the rock it would dig is hatched where it is (see `brush` in materials). Level cuts the cylinder
  * off at the floor it will leave, drawn as a plane. Amber to dig, red to erase or when out of the
- * drones' range. Scrap gets a small ring; the plain cursor and the hologram tools none.
+ * drones' range. The plain cursor, Scrap (which picks by the pointer's ray, see ScrapHighlight)
+ * and the hologram tools get none.
  */
 function Cursor({ game, preview }: { game: Game; preview: boolean }) {
-  const { cage, ring, floorPlate, tint } = useMemo(() => {
+  const { cage, floorPlate, tint } = useMemo(() => {
     const { abs, color, fract, fwidth, positionWorld, smoothstep, step, uniform, uv } = TSL as any;
     const tint = uniform(color('#ffbe2e'));
     const node = (opacity: any) => {
@@ -253,32 +270,26 @@ function Cursor({ game, preview }: { game: Game; preview: boolean }) {
     plate.opacityNode = hatch.mul(0.2).add(0.04).add(step(0.07, positionWorld.z).mul(0.5));
     const floorPlate = new THREE.Mesh(new THREE.PlaneGeometry(1, DEPTH + 0.1).rotateX(-Math.PI / 2).translate(0, 0, -DEPTH / 2 + 0.05), plate);
     floorPlate.renderOrder = 19;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 40), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthTest: false }));
-    ring.renderOrder = 20;
-    return { cage, ring, floorPlate, tint };
+    return { cage, floorPlate, tint };
   }, []);
   useEffect(() => () => { brush.mode.value = 0; }, []);
   useFrame(() => {
     if (preview) {
       // Behind the loading screen: everything shown in mid-view, so its shaders compile then.
-      for (const o of [cage, floorPlate, ring]) { o.visible = true; o.position.set(game.view.x, game.view.y, 0); }
+      for (const o of [cage, floorPlate]) { o.visible = true; o.position.set(game.view.x, game.view.y, 0); }
       return;
     }
     const c = view.cursor;
     const tool = game.tool;
     const isBrush = !!c && (tool === 'dig' || tool === 'level' || tool === 'cancel');
     cage.visible = isBrush;
-    ring.visible = !!c && tool === 'scrap';
     floorPlate.visible = false;
     brush.mode.value = isBrush ? (tool === 'cancel' ? 2 : 1) : 0;
     brush.floor.value = -1e6;
     if (!c) return;
-    const bad = tool === 'cancel' || (tool !== 'scrap' && !game.inDigRange(c.x, c.y));
+    const bad = tool === 'cancel' || !game.inDigRange(c.x, c.y);
     tint.value.set(bad ? '#ff5544' : '#ffbe2e');
     brush.tint.value.copy(tint.value);
-    (ring.material as THREE.MeshBasicMaterial).color.set(bad ? '#ff5544' : '#ffd23f');
-    ring.position.set(c.x, c.y, 0.08);
-    ring.scale.setScalar(CELL);
     if (!isBrush) return;
     // Game.designate takes the cells whose centres are within the brush radius; with the rock's
     // surface drawn between cell centres, what's left is a hole about half a cell wider.
@@ -302,7 +313,6 @@ function Cursor({ game, preview }: { game: Game; preview: boolean }) {
     <>
       <primitive object={cage} />
       <primitive object={floorPlate} />
-      <primitive object={ring} />
     </>
   );
 }
@@ -394,35 +404,46 @@ function GirderHologram({ game }: { game: Game }) {
   return site ? <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><GirderBody length={site.length} material={material} /></group> : null;
 }
 
-/** With the Scrap tool, the vehicle, girder or strut under the cursor lights up red. */
+/**
+ * With the Scrap tool, whatever the pointer's ray hits first (view.pick) lights up red: the thing
+ * itself, as its model's shape, or for a pipe or wire, the cells of it Scrap would take up.
+ */
 function ScrapHighlight({ game }: { game: Game }) {
-  const { material, tint } = useMemo(hologramMaterial, []);
-  const [target, setTarget] = useState<{ kind: 'strut' | 'girder' | 'vehicle'; i: number; j0: number; j1: number; key: string } | null>(null);
-  const box = useRef<THREE.Mesh>(null!);
-  useMemo(() => tint.value.set('#ff5a2a'), [tint]);
+  const { mesh, cells } = useMemo(() => {
+    const holo = hologramMaterial();
+    holo.tint.value.set('#ff5a2a');
+    // A whole model's surfaces add up where they overlap: half strength reads as one red glow.
+    holo.fade(0.5);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), holo.material);
+    mesh.matrixAutoUpdate = false;
+    const cells = new THREE.Mesh(new THREE.BoxGeometry(3 * CELL, 3 * CELL, 0.06), holo.material);
+    for (const m of [mesh, cells]) { m.renderOrder = 15; m.frustumCulled = false; m.visible = false; }
+    return { mesh, cells };
+  }, []);
+  const seen = useRef('');
   useFrame(() => {
-    const c = view.cursor;
-    let next: typeof target = null;
-    if (game.tool === 'scrap' && c) {
-      const v = game.vehicleAt(c.x, c.y), g = v ? undefined : game.girderAt(c.x, c.y), s = v || g ? undefined : game.strutAt(c.x, c.y);
-      if (v) next = { kind: 'vehicle', i: 0, j0: 0, j1: 0, key: `v${v.id}` };
-      else if (g) next = { kind: 'girder', i: g.i0, j0: g.j, j1: g.i1, key: `g${g.id}` };
-      else if (s) next = { kind: 'strut', i: s.i, j0: s.j0, j1: s.j1, key: `${s.id}:${s.j0}:${s.j1}` };
-      if (v && box.current) {
-        const p = v.body.translation();
-        box.current.position.set(p.x, p.y + 0.05, Z_ACTORS);
-        box.current.rotation.z = v.body.rotation();
-      }
+    const p = game.tool === 'scrap' ? view.pick : null;
+    const line = !!p && (p.kind === 'pipe' || p.kind === 'wire');
+    cells.visible = line;
+    if (p && line) cells.position.set((toCell(p.x) + 0.5) * CELL, (toCell(p.y) + 0.5) * CELL, p.kind === 'wire' ? Z_WIRE : Z_PIPE);
+    // Depots can't be scrapped, so they don't light up.
+    const root = p && !line && p.kind !== 'depot' ? p.root : null;
+    const key = root ? `${p!.kind}:${p!.id}:${root.uuid}` : '';
+    if (key !== seen.current) {
+      // A new thing under the pointer: its shape, merged once while it stays there.
+      seen.current = key;
+      mesh.geometry.dispose();
+      mesh.geometry = root ? mergeShape(root) : new THREE.BufferGeometry();
     }
-    if (next?.key !== target?.key) setTarget(next);
+    mesh.visible = !!root;
+    if (root) { root.updateWorldMatrix(true, false); mesh.matrix.copy(root.matrixWorld); }
   });
-  if (!target) return null;
-  if (target.kind === 'vehicle') return <mesh ref={box} material={material} renderOrder={15}><boxGeometry args={[1.25, 0.5, 0.55]} /></mesh>;
-  if (target.kind === 'girder') {
-    const length = (target.j1 - target.i + 1) * CELL;
-    return <group key={target.key} position={[target.i * CELL + length / 2, (target.j0 + 0.5) * CELL, 0]} renderOrder={15}><GirderBody length={length} material={material} /></group>;
-  }
-  return <group key={target.key} renderOrder={15}><StrutBody strut={target} material={material} /></group>;
+  return (
+    <>
+      <primitive object={mesh} />
+      <primitive object={cells} />
+    </>
+  );
 }
 
 /** Dashed ring marking how far from the base the drones will dig; brighter with the Dig tools. */

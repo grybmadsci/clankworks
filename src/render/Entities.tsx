@@ -18,6 +18,7 @@ import { Baked, Instance, InstanceBatches, mergeShape } from './batching';
 import { compileScene, renderGate } from './renderGate';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, CoreWindow, LiveGauge, NixieRow, QuantumPort } from './baseModel';
 import { SightFrame, SightWater, sloshing } from './sightGlass';
+import { usePick } from './pick';
 
 export { Z_ACTORS };
 const DEBRIS_COLORS = ['#000', '#7a5236', '#6f6c6a', '#9a6440', '#9fc8dc', '#2b2a2e', '#6b5644', '#5f6450', '#7a3f2c', '#3c4250'];
@@ -584,12 +585,14 @@ function StrutModel({ strut, game }: { strut: Strut; game: Game }) {
       f.color.setRGB(3 * k, 1.5 * k, 0.4 * k);
     });
   });
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'strut', strut.id);
   return (
-    <>
+    <group ref={pick}>
       <StrutBody strut={strut} flames={flames.current} broken={strut.broken} />
       {/* A dug-out strut no longer bears on the rock, so it has no grout base. */}
       {!strut.broken && <StrutFootings strut={strut} game={game} />}
-    </>
+    </group>
   );
 }
 
@@ -925,8 +928,10 @@ function RampModel({ ramp }: { ramp: Ramp }) {
   const [angle, setAngle] = useState(ramp.angle);
   // Redrawn only while it swings.
   useFrame(() => { if (Math.abs(ramp.angle - angle) > 1e-4) setAngle(ramp.angle); });
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'ramp', ramp.id);
   return (
-    <group position={[ramp.hx, ramp.hy, 0]}>
+    <group ref={pick} position={[ramp.hx, ramp.hy, 0]}>
       <RampBody length={ramp.len} angle={angle} dir={ramp.dir} />
       {/* The hinge's knuckles, bolted to the floor at each track. */}
       {RAMP.tracks.map((z) => (
@@ -938,8 +943,10 @@ function RampModel({ ramp }: { ramp: Ramp }) {
 
 function GirderModel({ girder }: { girder: Girder }) {
   const length = (girder.i1 - girder.i0 + 1) * CELL;
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'girder', girder.id);
   return (
-    <group position={[girder.i0 * CELL + length / 2, (girder.j + 0.5) * CELL, 0]}>
+    <group ref={pick} position={[girder.i0 * CELL + length / 2, (girder.j + 0.5) * CELL, 0]}>
       <GirderBody length={length} />
     </group>
   );
@@ -1150,9 +1157,11 @@ function DepotModel({ depot, game }: { depot: Depot; game: Game }) {
   });
   // The depot unfolds from the base on its left; one built anywhere else just appears.
   const unfold = useUnfold(game, depot.wing ? depot.since : -99, depot.x, -1);
+  const pick = useRef<THREE.Group>(null);
+  usePick(pick, 'depot', depot.id, depot.id >= 0);
   return (
     <group ref={unfold} position={[depot.x, depot.y, 0]}>
-      <DepotBody lamp={lamp} ground={{ foot: depot.foot - depot.y, sides: depot.sides.map((r) => r && { run: r.run, y: r.y - depot.y }) }} />
+      <group ref={pick}><DepotBody lamp={lamp} ground={{ foot: depot.foot - depot.y, sides: depot.sides.map((r) => r && { run: r.run, y: r.y - depot.y }) }} /></group>
       <PoolLight position={[0, DEPOT.deck + DEPOT.height - 0.2, -0.3]} color="#ffd9a8" distance={3.5} decay={1.5} intensity={1.2} />
     </group>
   );
@@ -2096,7 +2105,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
         {/* Just built (or refitted): its hologram fading as it phases in; being recovered, fading in over it */}
-        <VehicleHologram key={designKey} design={d} fade={() => Math.max(1 - vehicle.age / VEHICLE.phaseIn, vehicle.ghost)} facing={() => vehicle.facing} />
+        <VehicleHologram key={designKey} pick={vehicle.id >= 0 ? vehicle.id : undefined} design={d} fade={() => Math.max(1 - vehicle.age / VEHICLE.phaseIn, vehicle.ghost)} facing={() => vehicle.facing} />
       </group>
       {/* The winch's cable, in the world: `scale.y` long, from the deck stand toward its anchor */}
       <group ref={cable} visible={false}>
@@ -2179,8 +2188,10 @@ const holoAt = new THREE.Vector3(), holoScale = new THREE.Vector3();
  * it, solid below, a faint outline above); a new vehicle fades out of one as it phases in. `fade`
  * (0-1), `facing` and `build` are read every frame. Key it by the design: its shape is made once.
  */
-function VehicleHologram({ design, fade, facing, build }: { design: VehicleDesign; fade: () => number; facing: () => number; build?: () => number }) {
+function VehicleHologram({ design, fade, facing, build, pick }: { design: VehicleDesign; fade: () => number; facing: () => number; build?: () => number; pick?: number }) {
   const group = useRef<THREE.Group>(null!);
+  // Picking a vehicle hits this, its whole model in one mesh, hidden or not (see usePick).
+  usePick(group, 'vehicle', pick ?? -1, pick !== undefined);
   const src = useRef<THREE.Group>(null);
   const holo = useMemo(() => hologramMaterial(), []);
   const key = JSON.stringify(design);

@@ -24,7 +24,7 @@ const ORDERS: ToolDef[] = [
   { id: 'dig', key: '1', label: 'Dig', hint: 'Paint rock for the drones to mine, inside the dashed range ring. Amber hatching: drones can reach it. Red: no access yet' },
   { id: 'level', key: 'L', label: 'Level', hint: 'Dig everything in the brush down to the lowest ground under it when you click: drag to carve a level floor at that height' },
   { id: 'cancel', key: '2', label: 'Cancel', hint: 'Erase dig designations' },
-  { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down a strut (1 scrap back) or a girder (half its plates back), or scrap a vehicle for its full cost; its bucket spills onto the ground' },
+  { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down whatever you point at (it lights up red): a strut (1 scrap back), a girder, ramp, pump or line (half back), a beacon, or a vehicle for its full cost; its bucket spills onto the ground' },
 ];
 const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
@@ -619,8 +619,8 @@ function Inspector() {
       const canvas = document.querySelector('canvas');
       if (canvas && tool !== game.tool) {
         tool = game.tool;
-        // Strut and Girder show holograms; the rest get an icon cursor.
-        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'ramp' || tool === 'pipe' || tool === 'wire' || tool === 'pump' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
+        // The hologram tools and Scrap (which picks precisely, by the pointer's ray) get a crosshair; the rest an icon cursor.
+        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'ramp' || tool === 'pipe' || tool === 'wire' || tool === 'pump' || tool === 'scrap' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : '#ffe2a8');
       }
       const el = card.current, info = game.inspect;
       if (!el) return;

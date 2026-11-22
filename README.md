@@ -169,7 +169,7 @@ where you let go (straight where it can be; up to 40m at a time), shown as a hol
 length and price, and costs a copper plate a metre (a wire half that). Each connected run of one
 kind is a network. They run only through open cells: rubble settling into a cell cuts whatever
 ran through it, and so does falling rock where it lands; the base warns when a line is cut. The
-Scrap tool takes them up a cell round the cursor at a time, for half their copper back. Lines are
+Scrap tool takes up the kind it points at (pipe or wire) a cell round where it points at a time, for half their copper back. Laying them, the Pipe and Wire tools (and the Pump) work where the pointer's ray meets their plane on the back wall, not the cutaway face, so a line goes where the pointer shows it. Lines are
 saved with their chunks.
 
 **Pumps** (`0`, 4 plates; `PUMP` in `tech.ts`, `Game.updatePumps`) hang on the back wall over
@@ -466,7 +466,7 @@ The toolbar has three sections:
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
-| Orders | `X` Scrap | Take down what's under the cursor (highlighted red): a strut for 1 scrap back (whatever it held up is re-checked), a girder for half its plates, or a vehicle for its full cost (whatever it was built of), spilling its bucket |
+| Orders | `X` Scrap | Take down what the crosshair points at, picked by the pointer's ray against the models themselves (`src/render/pick.ts`) and highlighted red: a strut for 1 scrap back (whatever it held up is re-checked), a girder, ramp or pump for half, a beacon, a pipe or wire, or a vehicle for its full cost (whatever it was built of), spilling its bucket. The plain cursor picks vehicles, ramps and depots the same way |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
