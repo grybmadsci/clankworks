@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { ServiceNets, routeService, serviceCost } from './services';
@@ -54,7 +54,7 @@ const RECOVERY_TALK: { text: string; mood: Mood }[] = [
 ];
 /** What K.O.I. says when a tutorial step is done. */
 const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
-/** Full cells of water pumped into the boiler before outposts open up (500 litres). */
+/** Full cells of water pumped into the boiler before Field outposts can be researched (500 litres). */
 const WATER_SUPPLY = 4;
 const VEHICLE_NAMES = ['Digby', 'Old Bessie', 'Rumbletum', 'Grindle', 'Mudlark', 'Clodhopper'];
 /** Loose rock keeps its material when it lands if it is ore (or junk); anything else is rubble. */
@@ -611,6 +611,7 @@ export class Game {
     this.waterPumped = WATER_SUPPLY;
     this.foundWater = true;
     for (const ids of Object.values(PART_TECH)) for (const id of Object.values(ids ?? {})) if (id) this.unlockWithPrereqs(id);
+    this.unlockWithPrereqs('outposts');
     this.info('Debug level: 100 of everything, every vehicle part unlocked, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
   }
 
@@ -1336,7 +1337,7 @@ export class Game {
         inflow += took;
         const was = this.waterSupplied;
         this.waterPumped += took;
-        if (!was && this.waterSupplied) this.info('The boiler has a steady water supply! That frees us up to expand: outposts are on the table now.', undefined, 'elated');
+        if (!was && this.waterSupplied) this.info('The boiler has a steady water supply! That frees us up to expand: Field outposts is open for research.', undefined, 'elated');
       }
       p.flow += (took / Math.max(dt, 1e-3) - p.flow) * Math.min(1, dt * 0.5);
     }
@@ -1423,8 +1424,12 @@ export class Game {
     const tech = TECHS.find((t) => t.id === id);
     if (!tech || this.researched.has(id) || this.researching?.id === id) return false;
     if (this.researching) { this.warn(`${TECHS.find((t) => t.id === this.researching!.id)!.name} is still being researched: one project at a time.`, 'hints'); return false; }
-    const missing = (tech.requires ?? []).filter((r) => !this.researched.has(r));
+    const missing = techNeeds(tech).filter((r) => !this.researched.has(r));
     if (missing.length) { this.warn(`Research ${missing.map((r) => TECHS.find((t) => t.id === r)!.name).join(' and ')} first.`, 'hints'); return false; }
+    if (tech.condition && !this.techCondition(tech.condition)) {
+      this.warn(`${tech.name} has to wait: the boiler needs a steady water supply first. Get a pump piping water into it.`, 'hints');
+      return false;
+    }
     if (!this.pay(tech.cost)) { this.warn(`Not enough materials for ${tech.name}.`, 'hints'); return false; }
     this.researching = { id, progress: 0 };
     this.info(`Researching ${tech.name}.`);
@@ -1441,10 +1446,15 @@ export class Game {
     this.info(`Research on ${tech.name} called off; its materials are back in the stockpile.`);
   }
 
+  /** Whether a threshold a project waits for (Tech.condition) has been reached. */
+  techCondition(c: TechCondition) {
+    return c === 'waterSupplied' ? this.waterSupplied : true;
+  }
+
   /** Mark a project and everything it needs researched, free and at once (debug levels). */
   private unlockWithPrereqs(id: string) {
     if (this.researched.has(id)) return;
-    for (const r of TECHS.find((t) => t.id === id)!.requires ?? []) this.unlockWithPrereqs(r);
+    for (const r of techNeeds(TECHS.find((t) => t.id === id)!)) this.unlockWithPrereqs(r);
     this.researched.add(id);
   }
 
@@ -1624,7 +1634,7 @@ export class Game {
   }
 
   placeOutpost(x: number, y: number) {
-    if (!this.waterSupplied) return this.warn('First things first: the boiler needs a steady water supply. Once a pump is piping water into it, we can think about outposts.', 'hints');
+    if (!this.researched.has('outposts')) return this.warn(this.waterSupplied ? 'Research Field outposts first.' : 'First things first: the boiler needs a steady water supply. Once a pump is piping water into it, we can research outposts.', 'hints');
     const site = this.outpostSite(x, y);
     if (site.error || !this.pay(OUTPOST.cost)) return this.warn(site.error ?? 'An outpost needs 10 copper plates and 8 iron bars.', 'hints');
     const b: BaseSite = { id: `outpost${nextId++}`, kind: 'outpost', x: site.x, y: site.y };

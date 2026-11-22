@@ -407,49 +407,85 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 .tech button { font: inherit; cursor: pointer; padding: 4px 10px; border-radius: 6px; color: var(--text); background: #5a4220; border: 1px solid var(--accent); }
 .tech button.quiet { background: transparent; border-color: var(--edge); color: var(--muted); }
 .tech button:disabled { opacity: 0.45; cursor: default; }
-.tech-map { overflow-x: auto; margin-top: 12px; }
-.tech-canvas { position: relative; margin: 0 auto; }
-.tech-canvas svg { position: absolute; inset: 0; pointer-events: none; }
-.tech .band {
-  position: absolute; top: 0; height: 18px; font-size: 10px; line-height: 18px; text-align: center; letter-spacing: 0.25em; text-transform: uppercase;
-  color: #c9a050; border-bottom: 1px solid #6b5636; background: linear-gradient(transparent, rgba(201, 160, 80, 0.08));
+/* The tree: a round plate, panned by dragging and zoomed with the wheel */
+.tech-head .quiet.close { margin-left: 0; }
+.tech-map {
+  position: relative; height: min(600px, calc(100vh - 240px)); margin-top: 12px; overflow: hidden; cursor: grab; border-radius: 6px;
+  border: 1px solid #3a2e22; box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.8); touch-action: none; user-select: none;
 }
-/* Copper pipes between projects: cold iron, then copper once the one before is done, then a live current */
+.tech-map:active { cursor: grabbing; }
+.tech-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tech-canvas svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.tech-canvas .plate { stroke: #5a4630; stroke-width: 3; }
+/* The etched circuit behind it all */
+.tech-canvas .trace { fill: none; stroke: rgba(196, 120, 64, 0.16); stroke-width: 1.6; stroke-linejoin: round; }
+.tech-canvas .via { fill: #15100b; stroke: rgba(196, 120, 64, 0.28); stroke-width: 1.2; }
+.tech-canvas .sector { stroke: rgba(201, 160, 80, 0.22); stroke-width: 1.5; stroke-dasharray: 2 6; }
+.tech-canvas .sector-name { fill: #c9a050; font-size: 12px; letter-spacing: 0.35em; text-transform: uppercase; opacity: 0.75; }
+.tech-canvas .ring-name { fill: #8a7350; font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; }
+.tech-canvas .ring-name.open { fill: #e6c272; }
+/* Sparks: bright beads running along live traces and round open barriers */
+.tech-canvas .spark { fill: #e6fbff; filter: drop-shadow(0 0 3px #6fd8ff) drop-shadow(0 0 6px #3fb8ff); }
+.tech-canvas .spark.stray { fill: #ffd890; filter: drop-shadow(0 0 3px #ff9a3a); }
+/* Barriers: a riveted iron band, sealed (dark, hazard-striped) until its gate is done */
+.barrier .band { fill: none; stroke: #2b231c; stroke-width: 14; }
+.barrier .rivets { fill: none; stroke: #8a6a3a; stroke-width: 4; stroke-dasharray: 0.1 18; stroke-linecap: round; }
+.barrier.sealed .band { stroke: #1d1814; stroke-width: 16; }
+.barrier.sealed .rivets { stroke: #6a2a1a; stroke-width: 6; stroke-dasharray: 9 9; stroke-linecap: butt; opacity: 0.55; }
+.barrier.open .band { stroke: #4a3220; }
+.barrier.open .rivets { stroke: #c46a3a; }
+.barrier.uncharted .band { stroke: #2a221b; stroke-width: 2; stroke-dasharray: 6 10; }
+.barrier.uncharted .rivets { display: none; }
+.barrier .current { fill: none; stroke: #9ae8ff; stroke-width: 1.5; stroke-dasharray: 3 14; opacity: 0.7; animation: tech-current 2.4s linear infinite; }
+/* Copper traces between projects: cold iron, then copper once the one before is done, then a live current */
 .pipe-shell { fill: none; stroke: #0e0b08; stroke-width: 7; stroke-linejoin: round; }
 .pipe { fill: none; stroke: #4a3a2c; stroke-width: 3; stroke-linejoin: round; }
 .pipe.primed, .pipe.live { stroke: #c46a3a; }
 .current { fill: none; stroke: #9ae8ff; stroke-width: 2; stroke-dasharray: 4 8; stroke-linecap: round; animation: tech-current 0.9s linear infinite; filter: drop-shadow(0 0 3px #3fb8ff); }
 @keyframes tech-current { to { stroke-dashoffset: -12; } }
-/* Projects: riveted gauge plates with a pilot lamp */
+/* The quantum core in the middle */
+.tech-canvas .core .housing { fill: #1a140f; stroke: #b08840; stroke-width: 4; }
+.tech-canvas .core .glow { animation: tech-core 2.6s ease-in-out infinite alternate; transform-origin: center; transform-box: fill-box; }
+.tech-canvas .core .spin { fill: none; stroke: #c9a0ff; stroke-width: 2; stroke-dasharray: 10 7; opacity: 0.7; transform-origin: center; transform-box: fill-box; animation: tech-spin 8s linear infinite; }
+.tech-canvas .core .spin.slow { stroke: #8a6a32; stroke-width: 3; stroke-dasharray: 2 9; animation-duration: 30s; animation-direction: reverse; }
+@keyframes tech-core { from { opacity: 0.65; transform: scale(0.92); } to { opacity: 1; transform: scale(1.05); } }
+@keyframes tech-spin { to { transform: rotate(360deg); } }
+/* Projects: round riveted gauges with a pilot lamp */
 .tech .tnode {
-  position: absolute; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; padding: 6px 7px 5px 20px; text-align: left;
-  color: var(--text); border: 2px solid #5a4630; border-radius: 6px;
-  --rivet: radial-gradient(circle, #9a7a48 0, #5a4630 1.5px, transparent 2.2px);
-  background: var(--rivet) 3px 3px / 6px 6px no-repeat, var(--rivet) right 3px top 3px / 6px 6px no-repeat,
-    var(--rivet) 3px bottom 3px / 6px 6px no-repeat, var(--rivet) right 3px bottom 3px / 6px 6px no-repeat, linear-gradient(#2e261f, #1a1511);
-  box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.08), 0 3px 6px rgba(0, 0, 0, 0.6);
+  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 12px 8px 8px; text-align: center;
+  color: var(--text); border: 2px solid #5a4630; border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, #3a3026, #1a1511 70%);
+  box-shadow: inset 0 0 0 3px #1a140e, inset 0 0 0 4px #4a3a28, inset 0 2px 6px rgba(255, 220, 160, 0.08), 0 3px 8px rgba(0, 0, 0, 0.7);
   transition: border-color 0.15s, transform 0.15s;
 }
-.tech .tnode:hover { transform: translateY(-1px); border-color: #8a6a32; }
-.tech .tnode strong { font-size: 12px; line-height: 1.2; color: #e9dfcf; }
-.tech .tnode .cost { display: flex; gap: 8px; font-size: 12px; }
+.tech .tnode:hover { transform: scale(1.05); border-color: #8a6a32; }
+.tech .tnode strong { font-size: 11px; line-height: 1.15; color: #e9dfcf; }
+.tech .tnode .cost { display: flex; gap: 5px; font-size: 11px; }
 .tech .tnode .cost b, .tech-detail .cost b { display: inline-flex; align-items: center; gap: 3px; }
 .tech .cost b.short { color: #ff6a4a; }
-.tech .tnode em { font-style: normal; font-size: 11px; color: #8fd65a; letter-spacing: 0.05em; }
-.tech .tnode .lamp { position: absolute; left: 6px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: #3a1410; box-shadow: inset 0 0 2px #000, 0 0 0 1px #6b5636; }
-.tech .tnode.done { border-color: #a07a38; background: var(--rivet) 3px 3px / 6px 6px no-repeat, var(--rivet) right 3px top 3px / 6px 6px no-repeat,
-  var(--rivet) 3px bottom 3px / 6px 6px no-repeat, var(--rivet) right 3px bottom 3px / 6px 6px no-repeat, radial-gradient(ellipse at 70% 120%, rgba(170, 90, 255, 0.28), transparent 70%), linear-gradient(#34291d, #1d1712); }
+.tech .tnode em { font-style: normal; font-size: 10px; color: #8fd65a; letter-spacing: 0.08em; text-transform: uppercase; }
+.tech .tnode .lamp { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #3a1410; box-shadow: inset 0 0 2px #000, 0 0 0 1px #6b5636; }
+.tech .tnode.gate { border: 3px solid #b08840; background: radial-gradient(circle at 50% 30%, #4a3a24, #1d1610 70%);
+  box-shadow: inset 0 0 0 4px #1a140e, inset 0 0 0 5px #8a6a32, 0 0 0 5px #1d1814, 0 0 0 7px #6b5636, 0 4px 12px rgba(0, 0, 0, 0.8); }
+.tech .tnode.gate strong { font-size: 12px; color: #f0d18a; }
+.tech .tnode.done { border-color: #a07a38; background: radial-gradient(ellipse at 50% 110%, rgba(170, 90, 255, 0.32), transparent 65%), radial-gradient(circle at 50% 30%, #3e3224, #1d1712 70%); }
 .tech .tnode.done strong { color: var(--accent); }
 .tech .tnode.done .lamp { background: #a6ff7a; box-shadow: 0 0 6px #6fe03a, 0 0 0 1px #6b5636; }
 .tech .tnode.ready { border-color: var(--accent); }
 .tech .tnode.ready .lamp { animation: tech-pilot 1.1s ease-in-out infinite alternate; }
+.tech .tnode.gate.ready { animation: tech-gate 1.6s ease-in-out infinite alternate; }
 .tech .tnode.short .lamp { background: #8a5a1a; }
 .tech .tnode.running { border-color: #73dcff; }
 .tech .tnode.running .lamp { background: #73dcff; box-shadow: 0 0 6px #73dcff, 0 0 0 1px #6b5636; animation: tech-pilot 0.6s ease-in-out infinite alternate; }
-.tech .tnode .progress { position: absolute; left: 0; bottom: 0; height: 3px; background: #73dcff; border-radius: 0 2px 2px 0; }
+.tech .tnode .progress {
+  position: absolute; inset: -6px; border-radius: 50%; pointer-events: none; background: conic-gradient(#73dcff var(--p), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
 .tech .tnode.locked { filter: saturate(0.35) brightness(0.65); }
-.tech .tnode.sel { border-color: #73dcff; box-shadow: 0 0 0 1px #73dcff, 0 0 14px rgba(115, 220, 255, 0.45), 0 3px 6px rgba(0, 0, 0, 0.6); filter: none; }
+.tech .tnode.sealed { filter: saturate(0.15) brightness(0.42); }
+.tech .tnode.sel { border-color: #73dcff; box-shadow: 0 0 0 2px #73dcff, 0 0 18px rgba(115, 220, 255, 0.5), 0 3px 8px rgba(0, 0, 0, 0.7); filter: none; }
 @keyframes tech-pilot { from { background: #6a4410; box-shadow: 0 0 2px #ffb040, 0 0 0 1px #6b5636; } to { background: #ffc050; box-shadow: 0 0 8px #ffa020, 0 0 0 1px #6b5636; } }
+@keyframes tech-gate { from { border-color: #b08840; } to { border-color: #ffd070; } }
 /* The plaque below the tree: the selected project and its Research lever */
 .tech-detail {
   display: flex; align-items: center; gap: 16px; margin-top: 14px; padding: 10px 14px; border: 1px solid #6b5636; border-radius: 6px;

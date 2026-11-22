@@ -4,7 +4,7 @@ import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
 import { bucketTotal, type Depot, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
-import { BOILER, TECHS, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
+import { BOILER, CONDITIONS, TECHS, type TechCondition, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -113,6 +113,7 @@ export function hudState(game: Game, now: number): HudState {
       progress: step ? step.items.map((item) => item.progress?.(game) ?? null) : [],
     },
     researched: [...game.researched],
+    conditions: (Object.keys(CONDITIONS) as TechCondition[]).filter((c) => game.techCondition(c)),
     researching: game.researching && { ...game.researching, time: researchTime(TECHS.find((t) => t.id === game.researching!.id)!) },
     strutCost: game.strutCost,
     girderMax: game.girderMax,

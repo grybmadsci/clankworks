@@ -103,6 +103,8 @@ export interface HudState {
   strutConfirm: Ndc | null;
   tutorial: { step: number; checked: boolean[]; doneAt: number | null; progress: (string | null)[] };
   researched: string[];
+  /** The thresholds research waits for (Tech.condition) that have been reached. */
+  conditions: string[];
   /** The project under way: its progress (0-1) and how long it takes at full power (s). */
   researching: null | { id: string; progress: number; time: number };
   strutCost: Cost;

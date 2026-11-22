@@ -68,6 +68,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   cavern's struts stand clear of them. `placeDepot` stays for the showroom and tests.
 - Buildings' rust (world-space `rustMaterial`) is light and patchy; vehicles' and drones' (`local`)
   is heavier and streakier. Both are the one `rustGraph` per space, so tune it there.
+- **The research tree is rings** (`RINGS`, `Tech.ring`/`track`/`angle` in tech.ts), drawn by
+  `src/ui/TechTree.tsx`. A ring's gate (`gate: true`, on the barrier inside it) opens it: check
+  prerequisites with `techNeeds(t)`, never `t.requires` alone. `Tech.condition` is a threshold
+  (`Game.techCondition`, `HudState.conditions`); outposts need the `outposts` gate.
 - **The boiler powers the base** (`Game.boiler`, `updatePower`; `BOILER`, `POWER_DRAW` in tech.ts):
   powered machines work at `boiler.ratio` of their speed. Research is timed (`Game.researching`);
   tests finish a project at once with `researchNow`.

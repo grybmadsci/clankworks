@@ -773,7 +773,10 @@ try {
     const boost0 = g.laserBoost;
     g.resources.plates += 8; g.researchNow('laser1');
     const boost1 = g.laserBoost, cut1 = g.canCutTitanium;
-    g.resources.ironBars += 6; g.researchNow('laser2');
+    // Arc lasers is in the second ring, sealed until the water tank (its gate) is researched.
+    g.resources.ironBars += 6;
+    const sealed = !g.researchNow('laser2');
+    g.resources.plates += 4; g.researchNow('tank'); g.researchNow('laser2');
     const cut2 = g.canCutTitanium;
     // Smelting: the free smelter picks whichever ore is most plentiful, so clear out the copper
     // the drones have been bringing in, and any batch it's partway through.
@@ -794,12 +797,16 @@ try {
     t.markDirty(ci - 9, cj - 4, ci + 9, cj + 11, false);
     const cap0 = g.droneCapacity;
     const site = g.outpostSite(ox, oy + 0.5).error ?? 'ok';
+    // Outposts need the Field outposts gate, which waits for a steady water supply.
     const locked = g.waterSupplied;
     g.placeOutpost(ox, oy + 0.5);
     const lockedBases = g.bases.length;
+    g.resources.plates += 6; g.resources.ironBars += 4;
+    const early = g.researchNow('outposts');
     g.waterPumped = 4;
+    const gated = g.researchNow('outposts');
     g.placeOutpost(ox, oy + 0.5);
-    const out = { locked, lockedBases, bases: g.bases.length, cap: g.droneCapacity - cap0, range: g.inDigRange(ox + 6, oy), rangeBefore: Math.hypot(6 + 22, 0) };
+    const out = { locked, lockedBases, early, gated, sealed, bases: g.bases.length, cap: g.droneCapacity - cap0, range: g.inDigRange(ox + 6, oy), rangeBefore: Math.hypot(6 + 22, 0) };
     window.__view.goto(d.x, d.y + 1);
     for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
     return { iron: [Math.min(...iron), iron.length], ti: [Math.min(...ti), ti.length], boost0, boost1, cut1, cut2, bars, near, site, ...out };
@@ -808,7 +815,8 @@ try {
   check(expand.iron[0] <= 11 && expand.ti[0] >= 28 && expand.ti[1] >= 5, `higher-tier ore lies further out (nearest iron ${expand.iron[0].toFixed(0)}m, nearest titanium ${expand.ti[0].toFixed(0)}m)`);
   check(expand.boost0 === 1 && expand.boost1 === 1.5 && !expand.cut1 && expand.cut2, 'research upgrades the lasers, and Arc lasers unlock titanium');
   check(expand.bars >= 1, `the smelter turns iron ore into iron bars (${expand.bars} made)`);
-  check(!expand.locked && expand.lockedBases === 1, 'outposts wait until the boiler has a steady water supply');
+  check(expand.sealed, 'the second ring of research is sealed until its gate, the water tank, is researched');
+  check(!expand.locked && expand.lockedBases === 1 && !expand.early && expand.gated, 'outposts need Field outposts, which waits until the boiler has a steady water supply');
   check(/too close/i.test(expand.near) && expand.site === 'ok' && expand.bases === 2 && expand.cap === 2 && expand.range,
     'outposts are refused near a base, and add pads and dig range where there is room');
 

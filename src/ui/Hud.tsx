@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, LINE_COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
-import { DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, techTier, type Cost, type Tech } from '../game/tech';
+import { DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, type Cost } from '../game/tech';
+import { TechPanel } from './TechTree';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
@@ -510,106 +511,6 @@ function Settings({ onBack }: { onBack: () => void }) {
           </label>
         ))}
         <div className="buttons"><button onClick={onBack}>Back</button></div>
-      </div>
-    </div>
-  );
-}
-
-/** Research tree layout (px): a grid cell per project, the node drawn inside it. */
-const TREE = { colW: 118, rowH: 100, nodeW: 104, nodeH: 66, top: 30 };
-const PIPE_ORDER = ['cold', 'primed', 'live'];
-const TIERS = new Map(TECHS.map((t) => [t.id, techTier(t)]));
-/** Where a project's node sits in the tree panel. */
-const nodeAt = (t: Tech) => ({ x: t.col * TREE.colW + (TREE.colW - TREE.nodeW) / 2, y: TREE.top + TIERS.get(t.id)! * TREE.rowH });
-
-/**
- * The research tree, drawn as an engineer's schematic on a riveted iron plate: projects are gauge
- * plates in tiers, joined by copper pipes from what they need; pipes out of finished projects
- * carry a live current. A pilot lamp shows each one's state (green done, amber ready, dark
- * locked). Click a project to read it on the plaque below, and research it from there.
- */
-function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
-  const [, force] = useState(0);
-  const has = (id: string) => game.researched.includes(id);
-  const isReady = (t: Tech) => (t.requires ?? []).every(has);
-  // It opens on the project under way; else, once the depot is out, the water tank (the way on);
-  // else the first one ready. Scrolled into view.
-  const [selId, setSel] = useState(() => game.researching?.id ?? (game.wings.depot && !has('tank') ? 'tank' : (TECHS.find((t) => !has(t.id) && isReady(t)) ?? TECHS[0]).id));
-  useEffect(() => { document.querySelector('.tech .tnode.sel')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
-  const sel = TECHS.find((t) => t.id === selId)!;
-  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = Math.max(...TIERS.values()) + 1;
-  const width = cols * TREE.colW, height = TREE.top + rows * TREE.rowH - (TREE.rowH - TREE.nodeH);
-  const branches = [...new Set(TECHS.map((t) => t.branch))].map((name) => {
-    const cs = TECHS.filter((t) => t.branch === name).map((t) => t.col);
-    return { name, x0: Math.min(...cs) * TREE.colW, x1: (Math.max(...cs) + 1) * TREE.colW };
-  });
-  // Where pipes share a run, the livelier one is drawn on top.
-  const pipes = TECHS.flatMap((t) => (t.requires ?? []).map((id) => {
-    const from = TECHS.find((o) => o.id === id)!, a = nodeAt(from), b = nodeAt(t);
-    const ax = a.x + TREE.nodeW / 2, ay = a.y + TREE.nodeH, bx = b.x + TREE.nodeW / 2, my = b.y - (TREE.rowH - TREE.nodeH) / 2;
-    return { key: `${id}>${t.id}`, d: `M${ax} ${ay} V${my} H${bx} V${b.y}`, state: has(id) ? (has(t.id) ? 'live' : 'primed') : 'cold' };
-  })).sort((a, b) => PIPE_ORDER.indexOf(a.state) - PIPE_ORDER.indexOf(b.state));
-  const count = String(game.researched.length).padStart(2, '0') + '/' + String(TECHS.length).padStart(2, '0');
-  const selDone = has(sel.id), selReady = isReady(sel);
-  const busy = game.researching, selBusy = busy?.id === sel.id;
-  const research = (t: Tech) => sim.call('research', t.id);
-  return (
-    <div className="tech panel">
-      <div className="tech-head">
-        <h3>Research &amp; Development</h3>
-        <span className="nixies" title="Projects researched">{[...count].map((ch, n) => <span key={n} className={ch === '/' ? 'slash' : ''}>{ch}</span>)}</span>
-        <button className="quiet" onClick={onClose}>Close <kbd>R</kbd></button>
-      </div>
-      <div className="tech-map">
-        <div className="tech-canvas" style={{ width, height }}>
-          {branches.map((b) => <div key={b.name} className="band" style={{ left: b.x0 + 6, width: b.x1 - b.x0 - 12 }}>{b.name}</div>)}
-          <svg width={width} height={height}>
-            {pipes.map((p) => <path key={`s${p.key}`} className="pipe-shell" d={p.d} />)}
-            {pipes.map((p) => <path key={p.key} className={`pipe ${p.state}`} d={p.d} />)}
-            {pipes.filter((p) => p.state === 'live').map((p) => <path key={`c${p.key}`} className="current" d={p.d} />)}
-          </svg>
-          {TECHS.map((t) => {
-            const { x, y } = nodeAt(t);
-            const state = has(t.id) ? 'done' : busy?.id === t.id ? 'running' : isReady(t) ? (affords(game, t.cost) && !busy ? 'ready' : 'short') : 'locked';
-            return (
-              <button key={t.id} className={`tnode ${state}${t.id === selId ? ' sel' : ''}`} style={{ left: x, top: y, width: TREE.nodeW, height: TREE.nodeH }}
-                onClick={() => setSel(t.id)} onDoubleClick={() => { research(t); force((k) => k + 1); }}>
-                <i className="lamp" />
-                <strong>{t.name}</strong>
-                <span className="cost">{has(t.id) ? <em>Researched</em> : busy?.id === t.id ? <em>{Math.floor(busy.progress * 100)}%</em> : <Chips game={game} cost={t.cost} />}</span>
-                {busy?.id === t.id && <i className="progress" style={{ width: `${busy.progress * 100}%` }} />}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="tech-detail">
-        <div>
-          <h4>{sel.name} <small>{sel.branch}</small></h4>
-          <p>{sel.effect}.</p>
-          {sel.requires && (
-            <p className="needs">Needs {sel.requires.map((id) => {
-              const r = TECHS.find((o) => o.id === id)!;
-              return <b key={id} className={has(id) ? 'met' : ''}>{has(id) ? '✓' : '✗'} {r.name}</b>;
-            })}</p>
-          )}
-        </div>
-        <div className="act">
-          {selDone ? <em>✓ Researched</em> : selBusy ? (
-            <>
-              <span className="cost">{Math.floor(busy.progress * 100)}% · {Math.ceil((1 - busy.progress) * busy.time / Math.max(game.boiler.ratio, 0.01))}s left{game.boiler.ratio < 0.999 ? ' (short of power)' : ''}</span>
-              <button className="quiet" onClick={() => { sim.call('cancelResearch'); force((k) => k + 1); }}>Call off</button>
-            </>
-          ) : (
-            <>
-              <span className="cost"><Chips game={game} cost={sel.cost} /> · {researchTime(sel)}s</span>
-              <button disabled={!selReady || !affords(game, sel.cost) || !!busy} onClick={() => { research(sel); force((k) => k + 1); }}
-                title={busy ? `${TECHS.find((t) => t.id === busy.id)!.name} is under way: one project at a time` : undefined}>
-                {!selReady ? 'Locked' : busy ? 'Busy' : 'Research'}
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

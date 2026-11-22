@@ -44,8 +44,8 @@ goal: the boiler is drinking its reserve, so **find water** (build a vehicle and
 pocket of water is revealed: the first, an ice-rimmed aquifer down and to the right of the start,
 is out of the base's sight), **get a water tank** (research it, then refit the vehicle with one),
 **haul water** (1,000 litres into the boiler by tank), and finally **pump and pipe** it (hang a
-pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be built
-until that's done (`Game.waterSupplied`). Objectives draw no pointer lines and can't be skipped.
+pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be
+researched until that's done (`Game.waterSupplied`). Objectives draw no pointer lines and can't be skipped.
 You start with one drone and no plates.
 
 The base is a steam boiler powered by quantum energy, a bit worse for wear
@@ -97,29 +97,42 @@ above, each filling as the stock grows (`src/render/stockpile.tsx`).
 the starting dig range and becomes common further out; titanium ore only appears 28m or more from
 the start, and deeper. The furnace cooks whichever ore you have most of: copper into plates
 (2.5 s), iron into iron bars (4 s), titanium into titanium bars (6 s). To reach further, build an
-**outpost** (10 copper plates + 8 iron bars): a satellite base with two more landing pads and its
+**outpost** (10 copper plates + 8 iron bars, once Field outposts is researched): a satellite base with two more landing pads and its
 own 11m dig range. It needs 2m of flat ground and must be at least 20m from any other base.
 
 **Research** (`R`) takes time: one project at a time, paid for when it starts, 30s for a
 copper-plate project, 60s for an iron one and 90s for a titanium one at full power (slower when
-the boiler can't keep up), and it can be called off for a full refund. It is a tree with four trunks, each rooted in a copper-plate project and branching
-into ones that need iron or titanium. Drones: focused lasers (mine 50% faster), then arc lasers
-(twice as fast, and cut titanium), tuned rotors (fly 25% faster) and bigger cells (batteries last
-50% longer); cargo pods (carry 9) follow the rotors, iron-core cells (twice as long) the cells, and
-titanium rotors (50% faster) need both the rotors and the iron-core cells. Base: steam bellows
-(the furnace works 50% faster). Engineering: riveted girders (6m),
-then lattice girders (8m) and pressed struts (1 scrap instead of 2). Vehicles: the water tank
-comes first, and every other vehicle project needs it. After it: the parts the design panel
-starts without (long wheelbase, then the large bin; heavy-duty frame; heavy engine; the heavy
-drill after the hardened bit and the heavy frame; the drone bay late, after the long wheelbase and
-heavy engine), a deep bucket (twice as big) then a riveted hopper (twice again), a hardened bit
-(drill 50% faster, then a titanium tricone for twice as fast), the tipping bin (tip a load out on
-the spot, after the large bin), and the strut-laying arm, which needs the hopper and pressed
-struts. It braces any
-ceiling a vehicle drills past 90% of its safe span: it puts a strut in the column nearest the
-ceiling's middle that isn't in the bore ahead, and warns if it runs out of scrap. The panel draws
-the tree as a riveted schematic: click a project to read it, and research it from the plaque below
-(or double-click it).
+the boiler can't keep up), and it can be called off for a full refund. The tree is a set of
+concentric rings round the quantum core, one per phase of the game (`RINGS`, and `ring`, `track`
+and `angle` on each `Tech`). A riveted barrier seals off each ring, and one project sits on it,
+the gate: the one closest to what that phase is for. Researching the gate opens the whole next
+ring (`techNeeds`: a project needs its own `requires` and the gate of its ring). A gate can also
+wait for a threshold (`Tech.condition`).
+
+* **I, Getting started** (copper plates): focused lasers (drones mine 50% faster), then tuned
+  rotors (fly 25% faster) and bigger cells (batteries last 50% longer); steam bellows (the furnace
+  works 50% faster); riveted girders (6m), then pressed struts (1 scrap instead of 2). Its gate is
+  the **water tank**, the way to the boiler's water.
+* **II, Water** (iron): arc lasers (twice as fast, and cut titanium), cargo pods (carry 9),
+  iron-core cells (twice as long); lattice girders (8m); and the vehicle parts the design panel
+  starts without: long wheelbase, then the large bin; heavy-duty frame; heavy engine; a deep
+  bucket (twice as big); a hardened bit (drill 50% faster); and the heavy drill after the bit and
+  the frame. Its gate is **field outposts**, which can't be researched until the boiler has a
+  steady water supply; it unlocks the Outpost tool.
+* **III, Expansion** (titanium and the late parts): titanium rotors (50% faster, after the rotors
+  and iron-core cells), a riveted hopper (buckets twice again), a titanium tricone (drill twice as
+  fast), the tipping bin (tip a load out on the spot, after the large bin), the drone bay (after
+  the long wheelbase and heavy engine), and the strut-laying arm, which needs the hopper and
+  pressed struts. It braces any ceiling a vehicle drills past 90% of its safe span: it puts a
+  strut in the column nearest the ceiling's middle that isn't in the bore ahead, and warns if it
+  runs out of scrap.
+* **IV, Uncharted**: the next phase, still to come.
+
+The panel (`src/ui/TechTree.tsx`) draws the tree as a circuit etched on an iron plate: projects
+are round gauges joined by copper traces, sparks run along the traces out of finished projects
+and round open barriers, and the quantum core hums in the middle. Drag to pan, scroll to zoom
+(*Whole tree* zooms out to all of it); click a project to read it, and research it from the plaque
+below (or double-click it).
 
 **Girders** are flat steel floors through the whole depth of the cave, one cell thick. Drag one
 out sideways with the Girder tool: it runs along the row you pressed on, stops at rock and at

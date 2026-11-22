@@ -61,14 +61,14 @@ Systems that are working still need attention from time to time: demand grows wi
 3. **Find Water:** the boiler's starting reserve is running down. Explore to find a water deposit (an aquifer), the first priority once processing is going.
 4. **Haul Water:** cut a way to the reservoir with Digby, then refit it with a tank at the depot, drive back, lower its hose into the water, fill up and bring the water back to the depot for the boiler. Every trip buys time, and the trips are the first boiler-refill solution (done by hand, before it can be automated).
 5. **Pump and Pipe:** dig a service tunnel to the reservoir, set a pump at it, and run pipe back to the main boiler, with power wired out to the pump. With a steady supply, the base runs at full output and the hauling stops.
-6. **First Outpost:** only once the boiler's water supply is solved does the first outpost become buildable, opening expansion beyond the start.
+6. **First Outpost:** only once the boiler's water supply is solved can Field outposts, the research tree's second gate, be researched, making the first outpost buildable and opening expansion beyond the start.
 
 The first water deposit is reachable from the start but takes some exploring to find: it is not visible from the start cavern.
 
 ### 3.4 Vehicles & Fluid Cargo
 * **Designed at the Depot:** vehicles are built to a design picked from parts (chassis, frame, cargo, drill, engine, drone bay). The first one, Digby, is the player's main tool for cutting tunnels and moving loads.
 * **Simple at First:** the design panel starts with very few choices: the short chassis, light frame, light engine, light drill and small bin. The other parts (long chassis, heavy frame, large bin, heavy drill, heavy engine, drone bay) unlock through the tech tree, so the player learns the modular system a part at a time instead of facing all of it at once.
-* **The Tank Comes First:** the fluid tank is the first vehicle research, and every other vehicle research requires it, so it is clear that hauling water is the way forward.
+* **The Tank Comes First:** the fluid tank is the gate of the research tree's first ring (see §3.9), so every vehicle research beyond it requires it, and it is clear that hauling water is the way forward.
 * **The Drone Bay Comes Late:** drones are not a primary mechanism, but an auxiliary tool for reaching awkward places around a base. The bay that lets a vehicle carry one is a later unlock.
 * **No Dumping, at First:** a vehicle's bin empties only at the depot. Dumping a load on the spot is a later tech upgrade (details pending).
 * **Fluid Cargo:** the cargo slot takes either a solids bin or a fluid tank (one size, for now). A drill needs a bin to keep its spoil, so a vehicle fitted with a tank carries no drill. To fill up, the vehicle stops beside the water and lowers a hose from the tank into it (the same control that switches a drill on and off); the hose draws water out of the fluid simulation until the tank is full or the hose runs dry. Larger vehicles may later carry both a drill and a tank, which will need a richer control scheme (to be designed). The tank empties only at the depot, which feeds it into the main boiler's reserve. Water has weight, so a full tank strains the engine on a climb just as a full bin of rock does.
@@ -105,6 +105,12 @@ Driving is the first job the player does by hand, and automating it is a later s
 * **Rudimentary First:** the first programs are simple loops, such as hauling water from a reservoir to the depot. Richer components unlock later.
 * **Supply Lines:** programmed vehicles running between bases are the automated form of inter-base supply (§3.5).
 * **Passing:** vehicles share one lane along each tunnel. When two meet head on, one pulls over to the inner side of the lane (toward the back wall) and waits for the other to pass. The smaller vehicle pulls over; if they are the same size, the lighter one does. It can't pull over where a building blocks the inner side, so it backs up until it finds a clear spot, then pulls over there.
+
+### 3.9 Research: Rings and Gates
+* **Concentric Rings:** the tech tree is laid out as rings round the quantum core, one per major phase of the game. A barrier separates each ring from the next, and one tech sits on the barrier: the gate.
+* **Gates:** a phase's gate is the tech most closely tied to that phase's primary objective, and researching it opens every tech in the next ring. Water logistics (the water tank) is the first gate; field outposts, which waits for a steady water supply to the boiler, is the second. A gate can wait on a resource threshold as well as on research.
+* **Rings so far:** I, Getting started (copper-plate upgrades); II, Water (iron-bar upgrades and the vehicle parts the design panel starts without); III, Expansion (titanium and the late vehicle parts). Further rings, such as vehicle automation, are to come.
+* **Look:** the tree is drawn as a circuit etched into an iron plate, in keeping with the base's brass and copper: techs are round gauges, prerequisites are copper traces, sealed barriers are riveted and hazard-striped, and sparks run along live traces and round open barriers.
 
 ---
 

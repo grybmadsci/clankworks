@@ -12,53 +12,84 @@ export const RECIPES: Recipe[] = [
 ];
 
 /**
- * One research project. It can be started once every project in `requires` is done. `col` is its
- * column in the tree panel; its row is its tier, one below its deepest prerequisite.
+ * One research project. The tree is a set of concentric rings, one per phase of the game, and each
+ * ring is sealed off by a barrier with one project on it, the gate (`gate`), the project closest to
+ * what that phase is for: researching it opens every project in the next ring. So a project needs
+ * the ones in `requires` and the gate of the ring inside its own (see techNeeds); a gate needs the
+ * gate before it. `ring` is the ring it's in (a gate is on the barrier round ring - 1), `track` the
+ * inner or outer circle within its ring, and `angle` where it sits round the tree, in degrees
+ * clockwise from the top. `condition` is a threshold the game must have reached first.
  */
-export interface Tech { id: string; branch: string; name: string; effect: string; cost: Cost; requires?: string[]; col: number }
+export interface Tech {
+  id: string; branch: string; name: string; effect: string; cost: Cost; requires?: string[];
+  ring: number; track?: 0 | 1; angle: number; gate?: boolean; condition?: TechCondition;
+}
+export type TechCondition = 'waterSupplied';
+/** What each threshold says when it's unmet, and met. */
+export const CONDITIONS: Record<TechCondition, string> = { waterSupplied: 'A steady water supply to the boiler' };
+
+/** The rings: the phase each covers. The last is what's still to come. */
+export const RINGS = [
+  { name: 'Getting started' },
+  { name: 'Water' },
+  { name: 'Expansion' },
+  { name: 'Uncharted' },
+];
 
 /**
- * The tech tree: four trunks (drones, the base, engineering, vehicles), each rooted in a copper-
- * plate project and branching into ones that need metal from further afield, so research pulls
- * the player outward. A few capstones need projects from two branches.
+ * The tech tree. The first ring is copper-plate projects for the start; the water tank, the way to
+ * the boiler's water, is its gate. The second has the vehicle parts the design panel starts
+ * without (see PART_TECH) and the first iron-bar projects; its gate is field outposts, which waits
+ * for a steady water supply. The third has titanium and the late vehicle parts.
  */
 export const TECHS: Tech[] = [
   // Drones: lasers at the root; rotors and cells branch off it, and the titanium rotors need both.
-  { id: 'laser1', branch: 'Drones', name: 'Focused lasers', effect: 'Drones mine 50% faster', cost: { plates: 8 }, col: 1 },
-  { id: 'laser2', branch: 'Drones', name: 'Arc lasers', effect: 'Drones mine twice as fast, and can cut titanium ore', cost: { ironBars: 6 }, requires: ['laser1'], col: 0 },
-  { id: 'rotor1', branch: 'Drones', name: 'Tuned rotors', effect: 'Drones fly 25% faster', cost: { plates: 6 }, requires: ['laser1'], col: 1 },
-  { id: 'cell1', branch: 'Drones', name: 'Bigger cells', effect: 'Drone batteries last 50% longer', cost: { plates: 6 }, requires: ['laser1'], col: 2 },
-  { id: 'cargo', branch: 'Drones', name: 'Cargo pods', effect: 'Drones carry 50% more per trip (9)', cost: { plates: 6, ironBars: 2 }, requires: ['rotor1'], col: 0 },
-  { id: 'cell2', branch: 'Drones', name: 'Iron-core cells', effect: 'Drone batteries last twice as long', cost: { ironBars: 5 }, requires: ['cell1'], col: 2 },
-  { id: 'rotor2', branch: 'Drones', name: 'Titanium rotors', effect: 'Drones fly 50% faster', cost: { tiBars: 4 }, requires: ['rotor1', 'cell2'], col: 1 },
-  // The base: the furnace's bellows. (It keeps one drone: more come with outposts and drone bays.)
-  { id: 'bellows', branch: 'Base', name: 'Steam bellows', effect: 'The furnace works 50% faster', cost: { plates: 6 }, col: 3.5 },
+  { id: 'laser1', branch: 'Drones', name: 'Focused lasers', effect: 'Drones mine 50% faster', cost: { plates: 8 }, ring: 0, track: 0, angle: 245 },
+  { id: 'rotor1', branch: 'Drones', name: 'Tuned rotors', effect: 'Drones fly 25% faster', cost: { plates: 6 }, requires: ['laser1'], ring: 0, track: 1, angle: 228 },
+  { id: 'cell1', branch: 'Drones', name: 'Bigger cells', effect: 'Drone batteries last 50% longer', cost: { plates: 6 }, requires: ['laser1'], ring: 0, track: 1, angle: 264 },
+  { id: 'laser2', branch: 'Drones', name: 'Arc lasers', effect: 'Drones mine twice as fast, and can cut titanium ore', cost: { ironBars: 6 }, requires: ['laser1'], ring: 1, track: 0, angle: 246 },
+  { id: 'cargo', branch: 'Drones', name: 'Cargo pods', effect: 'Drones carry 50% more per trip (9)', cost: { plates: 6, ironBars: 2 }, requires: ['rotor1'], ring: 1, track: 0, angle: 224 },
+  { id: 'cell2', branch: 'Drones', name: 'Iron-core cells', effect: 'Drone batteries last twice as long', cost: { ironBars: 5 }, requires: ['cell1'], ring: 1, track: 0, angle: 268 },
+  { id: 'rotor2', branch: 'Drones', name: 'Titanium rotors', effect: 'Drones fly 50% faster', cost: { tiBars: 4 }, requires: ['rotor1', 'cell2'], ring: 2, track: 0, angle: 246 },
+  // The base: the furnace's bellows, and outposts. (It keeps one drone: more come with outposts and drone bays.)
+  { id: 'bellows', branch: 'Base', name: 'Steam bellows', effect: 'The furnace works 50% faster', cost: { plates: 6 }, ring: 0, track: 0, angle: 22 },
+  { id: 'outposts', branch: 'Base', name: 'Field outposts', effect: 'Satellite bases with landing pads and their own dig range, built with the Outpost tool', cost: { plates: 6, ironBars: 4 }, ring: 2, angle: 22, gate: true, condition: 'waterSupplied' },
   // Engineering: girders, and cheaper struts.
-  { id: 'girder1', branch: 'Engineering', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 }, col: 5.5 },
-  { id: 'girder2', branch: 'Engineering', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: ['girder1'], col: 5 },
-  { id: 'pressed', branch: 'Engineering', name: 'Pressed struts', effect: 'Struts take 1 scrap instead of 2', cost: { plates: 6 }, requires: ['girder1'], col: 6 },
-  // Vehicles: the water tank first, which everything else needs, so it's clear hauling water is
-  // the way on. Then the parts the design panel starts without (see PART_TECH), bigger buckets,
-  // faster drills, tipping a load out on the spot, the drone bay late, and the strut arm.
-  { id: 'tank', branch: 'Vehicles', name: 'Water tank', effect: 'Vehicles can carry a water tank in place of the bin, filled through a hose and emptied at the depot into the boiler. A vehicle with a tank carries no drill', cost: { plates: 4 }, col: 9 },
-  { id: 'longChassis', branch: 'Vehicles', name: 'Long wheelbase', effect: 'A three-axle chassis with more deck room', cost: { plates: 8 }, requires: ['tank'], col: 7 },
-  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 }, requires: ['tank'], col: 8 },
-  { id: 'drill1', branch: 'Vehicles', name: 'Hardened bit', effect: 'Vehicles drill 50% faster', cost: { ironBars: 4 }, requires: ['tank'], col: 9 },
-  { id: 'heavyFrame', branch: 'Vehicles', name: 'Heavy-duty frame', effect: 'A riveted iron frame rated for 3.5 t of fittings, on bigger rear tyres', cost: { ironBars: 4 }, requires: ['tank'], col: 10 },
-  { id: 'heavyEngine', branch: 'Vehicles', name: 'Heavy engine', effect: 'A bigger boiler with twin stacks and a flywheel: more than twice the torque', cost: { ironBars: 4 }, requires: ['tank'], col: 11 },
-  { id: 'largeBin', branch: 'Vehicles', name: 'Large bin', effect: 'A deep hopper for the long wheelbase, holding 75% more', cost: { plates: 6 }, requires: ['longChassis'], col: 7 },
-  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], col: 8 },
-  { id: 'drill2', branch: 'Vehicles', name: 'Titanium tricone', effect: 'Vehicles drill twice as fast', cost: { tiBars: 4 }, requires: ['drill1'], col: 9 },
-  { id: 'heavyDrill', branch: 'Vehicles', name: 'Heavy drill', effect: 'A tricone that cuts 75% faster, is slowed less by hard rock, and bores tall enough for an outpost', cost: { ironBars: 6 }, requires: ['drill1', 'heavyFrame'], col: 10 },
-  { id: 'droneBay', branch: 'Vehicles', name: 'Drone bay', effect: 'A landing deck on a vehicle\'s roof for one drone, which rides along and drops what it mines into the bin', cost: { plates: 6, ironBars: 4 }, requires: ['longChassis', 'heavyEngine'], col: 11 },
-  { id: 'tipper', branch: 'Vehicles', name: 'Tipping bin', effect: 'Vehicles can tip their bin out on the spot (E), not only at the depot', cost: { ironBars: 4 }, requires: ['largeBin'], col: 7 },
-  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut', cost: { ironBars: 8 }, requires: ['bucket2', 'pressed'], col: 8 },
+  { id: 'girder1', branch: 'Engineering', name: 'Riveted girders', effect: 'Girders span up to 6m', cost: { plates: 8 }, ring: 0, track: 0, angle: 318 },
+  { id: 'pressed', branch: 'Engineering', name: 'Pressed struts', effect: 'Struts take 1 scrap instead of 2', cost: { plates: 6 }, requires: ['girder1'], ring: 0, track: 1, angle: 336 },
+  { id: 'girder2', branch: 'Engineering', name: 'Lattice girders', effect: 'Girders span up to 8m', cost: { ironBars: 6 }, requires: ['girder1'], ring: 1, track: 0, angle: 318 },
+  // Vehicles: the water tank is the first gate, so it's clear hauling water is the way on. Then the
+  // parts the design panel starts without (see PART_TECH), bigger buckets, faster drills, and later
+  // tipping a load out on the spot, the drone bay and the strut arm.
+  { id: 'tank', branch: 'Vehicles', name: 'Water tank', effect: 'Vehicles can carry a water tank in place of the bin, filled through a hose and emptied at the depot into the boiler. A vehicle with a tank carries no drill', cost: { plates: 4 }, ring: 1, angle: 108, gate: true },
+  { id: 'longChassis', branch: 'Vehicles', name: 'Long wheelbase', effect: 'A three-axle chassis with more deck room', cost: { plates: 8 }, ring: 1, track: 0, angle: 70 },
+  { id: 'bucket1', branch: 'Vehicles', name: 'Deep bucket', effect: 'Vehicle buckets hold twice as much (80 cells)', cost: { plates: 8 }, ring: 1, track: 0, angle: 88 },
+  { id: 'drill1', branch: 'Vehicles', name: 'Hardened bit', effect: 'Vehicles drill 50% faster', cost: { ironBars: 4 }, ring: 1, track: 0, angle: 128 },
+  { id: 'heavyFrame', branch: 'Vehicles', name: 'Heavy-duty frame', effect: 'A riveted iron frame rated for 3.5 t of fittings, on bigger rear tyres', cost: { ironBars: 4 }, ring: 1, track: 0, angle: 146 },
+  { id: 'heavyEngine', branch: 'Vehicles', name: 'Heavy engine', effect: 'A bigger boiler with twin stacks and a flywheel: more than twice the torque', cost: { ironBars: 4 }, ring: 1, track: 0, angle: 164 },
+  { id: 'largeBin', branch: 'Vehicles', name: 'Large bin', effect: 'A deep hopper for the long wheelbase, holding 75% more', cost: { plates: 6 }, requires: ['longChassis'], ring: 1, track: 1, angle: 62 },
+  { id: 'heavyDrill', branch: 'Vehicles', name: 'Heavy drill', effect: 'A tricone that cuts 75% faster, is slowed less by hard rock, and bores tall enough for an outpost', cost: { ironBars: 6 }, requires: ['drill1', 'heavyFrame'], ring: 1, track: 1, angle: 137 },
+  { id: 'tipper', branch: 'Vehicles', name: 'Tipping bin', effect: 'Vehicles can tip their bin out on the spot (E), not only at the depot', cost: { ironBars: 4 }, requires: ['largeBin'], ring: 2, track: 0, angle: 58 },
+  { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], ring: 2, track: 0, angle: 88 },
+  { id: 'drill2', branch: 'Vehicles', name: 'Titanium tricone', effect: 'Vehicles drill twice as fast', cost: { tiBars: 4 }, requires: ['drill1'], ring: 2, track: 0, angle: 128 },
+  { id: 'droneBay', branch: 'Vehicles', name: 'Drone bay', effect: 'A landing deck on a vehicle\'s roof for one drone, which rides along and drops what it mines into the bin', cost: { plates: 6, ironBars: 4 }, requires: ['longChassis', 'heavyEngine'], ring: 2, track: 0, angle: 158 },
+  { id: 'autostrut', branch: 'Vehicles', name: 'Strut-laying arm', effect: 'Vehicles brace a ceiling they dig past 90% of its safe span with a strut', cost: { ironBars: 8 }, requires: ['bucket2', 'pressed'], ring: 2, track: 1, angle: 74 },
 ];
 
-/** A project's tier in the tree: 0 for a root, else one below its deepest prerequisite. */
-export function techTier(t: Tech): number {
-  return t.requires?.length ? 1 + Math.max(...t.requires.map((id) => techTier(TECHS.find((o) => o.id === id)!))) : 0;
+/** The gate on the barrier round ring `r` (the one that opens ring r + 1), if there is one. */
+export const gateOf = (r: number) => TECHS.find((t) => t.gate && t.ring === r + 1);
+
+/**
+ * Everything a project needs researched first: its own requirements, and the gate that opens its
+ * ring (for a gate, the gate before it).
+ */
+export function techNeeds(t: Tech): string[] {
+  const gate = gateOf(techRing(t) - 1);
+  return [...(gate ? [gate.id] : []), ...(t.requires ?? [])];
 }
+
+/** The ring a project is reached from: its own, or for a gate, the one inside its barrier. */
+export const techRing = (t: Tech) => (t.gate ? t.ring - 1 : t.ring);
 
 /** An outpost: a satellite base with two landing pads and its own dig range. */
 export const OUTPOST = {
