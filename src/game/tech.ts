@@ -494,6 +494,8 @@ export interface VehicleStats {
   wheels: number;
   /** What's wrong with it, if anything: it can't be built until these are fixed. */
   errors: string[];
+  /** The errors again, each with the parts it's between, for the design panel to mark. */
+  faults: { text: string; slots: (keyof VehicleDesign)[] }[];
 }
 export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats {
   const parts = designParts(d), list = Object.values(parts);
@@ -510,14 +512,15 @@ export function vehicleStats(d: VehicleDesign, bucketBase: number): VehicleStats
     const s = (torque * parts.length.pull!) / g.wheelR / (tonnes * VEHICLE.massScale * 9.81);
     return (Math.min(VEHICLE.grip, s >= 1 ? Math.PI / 2 : Math.asin(s)) * 180) / Math.PI;
   };
-  const errors: string[] = [];
-  if (payload.used > payload.max + 1e-6) errors.push(`Overloaded: the ${parts.frame.name.toLowerCase()} frame is rated for ${payload.max} t of fittings, these come to ${payload.used.toFixed(1)} t.`);
-  if (d.length === 'short' && d.cargo === 'large') errors.push('Too short: the large bin needs the long wheelbase, which carries it over its rear axles.');
-  if (d.cargo === 'tank' && d.drill !== 'none') errors.push('Nowhere for the spoil: a drill needs a bin to keep what it cuts. Fit a bin, or take the drill off.');
-  if (deck.used > deck.max) errors.push(`No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`);
+  const faults: VehicleStats['faults'] = [];
+  if (payload.used > payload.max + 1e-6) faults.push({ text: `Overloaded: the ${parts.frame.name.toLowerCase()} frame is rated for ${payload.max} t of fittings, these come to ${payload.used.toFixed(1)} t.`, slots: ['frame'] });
+  if (d.length === 'short' && d.cargo === 'large') faults.push({ text: 'Too short: the large bin needs the long wheelbase, which carries it over its rear axles.', slots: ['length', 'cargo'] });
+  if (d.cargo === 'tank' && d.drill !== 'none') faults.push({ text: 'Nowhere for the spoil: a drill needs a bin to keep what it cuts. Fit a bin, or take the drill off.', slots: ['cargo', 'drill'] });
+  if (deck.used > deck.max) faults.push({ text: `No room: the ${parts.length.name.toLowerCase()} has ${deck.max} deck slots, the bin and bay need ${deck.used}.`, slots: ['length', 'cargo', 'droneBay'] });
+  const errors = faults.map((f) => f.text);
   return {
     cost, mass, payload, deck, torque, holds, tank, drillRate: parts.drill.rate!, hardExp: parts.drill.hardExp!, bore: parts.drill.bore!, boreFloor: parts.drill.floor!,
-    climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell + tank * VEHICLE.waterPerCell) }, wheels: g.wheelXs.length, errors,
+    climb: { empty: climbAt(mass), full: climbAt(mass + holds * VEHICLE.loadPerCell + tank * VEHICLE.waterPerCell) }, wheels: g.wheelXs.length, errors, faults,
   };
 }
 

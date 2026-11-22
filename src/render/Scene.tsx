@@ -7,13 +7,14 @@ import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { CELL, DEPTH, H, MODEL_SCALE, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
-import { BRUSH, type Game } from '../game/Game';
+import { BRUSH, type Game, type Pump } from '../game/Game';
 import { Entities, Preload, GirderBody, OutpostBody, RampBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { drawFrame, renderGate } from './renderGate';
 import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
+import { PumpModel } from './services';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
 /** Camera distances: the default, while following the base in, and the zoom's limits. They're in
@@ -66,6 +67,7 @@ export function Scene({ game, onLoaded, onProgress }: { game: Game; onLoaded?: (
       <StrutHologram game={game} />
       <OutpostHologram game={game} />
       <GirderHologram game={game} />
+      <PumpHologram game={game} />
       <ScrapHighlight game={game} />
       <Cursor game={game} preview={loading} />
       {enabled('entities') && <Preload game={game} onProgress={onProgress} onDone={done} />}
@@ -337,6 +339,28 @@ function OutpostHologram({ game }: { game: Game }) {
     tint.value.set(site.error ? '#ff4a3a' : '#5fe3ff');
   });
   return <group ref={group} visible={false} renderOrder={15}><OutpostBody material={material} /></group>;
+}
+
+/**
+ * With the Pump tool, a hologram of the pump where it would hang, its intake dropped as far as it
+ * would reach: green when that's into water, cyan when it can hang there but would come up dry,
+ * red when it can't hang there.
+ */
+function PumpHologram({ game }: { game: Game }) {
+  const group = useRef<THREE.Group>(null!);
+  const { material, tint } = useMemo(hologramMaterial, []);
+  const pump = useMemo<Pump>(() => ({ id: -1, x: 0, y: 0, intake: { len: 0, port: null }, status: 'dry', flow: 0 }), []);
+  useFrame(() => {
+    const c = view.cursor, show = game.tool === 'pump' && !!c;
+    group.current.visible = show;
+    if (!show) return;
+    const site = game.pumpPreview(c.x, c.y);
+    // The group carries the cursor's place; the model hangs at its own (0, 0) inside it.
+    group.current.position.set(site.x, site.y, 0);
+    pump.intake.len = Math.max(0.05, site.reach);
+    tint.value.set(site.error ? '#ff4a3a' : site.wet ? '#5aff7a' : '#5fe3ff');
+  });
+  return <group ref={group} visible={false} renderOrder={15}><PumpModel pump={pump} material={material} /></group>;
 }
 
 /**

@@ -621,6 +621,26 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
   background: rgba(18, 40, 70, 0.6); box-shadow: 0 0 18px rgba(0, 0, 0, 0.4);
 }
 .sheet .stamp small { display: block; font-size: 11px; letter-spacing: 0.05em; text-transform: none; font-weight: normal; }
+/* An invalid design: a reject stamp in the sheet's corner, clear of the drawing, saying what's wrong */
+.sheet .stamp.reject { top: 14px; left: auto; right: 14px; transform: rotate(4deg); max-width: 330px; font-size: 18px; color: #ff6a4a; border-color: #ff6a4a; background: rgba(40, 14, 10, 0.72); }
+.sheet .stamp.reject small { margin-top: 5px; line-height: 1.35; color: #ffc0b0; letter-spacing: 0; }
+.blueprint .part.bad, .blueprint .part.bad .thin { stroke: #ff6a4a; filter: drop-shadow(0 0 3px rgba(255, 80, 50, 0.75)); }
+.blueprint .callout.bad line, .blueprint .callout.bad circle { stroke: #ff6a4a; }
+.blueprint .callout.bad text { fill: #ff8a6a; }
+.parts .choices button.on.bad { border-color: #ff6a4a; box-shadow: 0 0 0 1px #ff6a4a, 0 0 10px rgba(255, 90, 60, 0.4); background: linear-gradient(#3a1c16, #24120e); }
+.parts .choices button.on.bad strong { color: #ffc0b0; }
+/* The Build lever: brass when it will go; dead iron, with why beneath, when it won't */
+.designer-act button.go {
+  display: flex; flex-direction: column; align-items: center; min-width: 120px; padding: 7px 18px; border-radius: 6px; font-weight: bold; letter-spacing: 0.15em; text-transform: uppercase;
+  color: #2a1a08; border: 1px solid #5a4220; background: linear-gradient(#e6c272, #b08840 55%, #8a6526);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.6), 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+.designer-act button.go:hover:not(:disabled) { filter: brightness(1.1); }
+.designer-act button.go:disabled {
+  cursor: not-allowed; color: #7a6a58; border-color: #3a2e22; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+  background: repeating-linear-gradient(-45deg, #2a231c 0 6px, #221c16 6px 12px);
+}
+.designer-act button.go small { font-size: 10px; font-weight: normal; letter-spacing: 0.04em; text-transform: none; color: #ff8a6a; margin-top: 2px; }
 /* The parts list: a slot per heading, its callout letter matching the drawing */
 .parts { display: flex; flex-direction: column; gap: 7px; }
 .parts section { padding: 6px 8px 7px; border: 1px solid #5a4630; border-radius: 6px; background: linear-gradient(#241c14, #17120d); box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5); }

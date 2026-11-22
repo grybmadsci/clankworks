@@ -66,8 +66,10 @@ research while a project runs. When the base asks for more than the boiler makes
 those works at the same fraction of its speed. Dry, the boiler falls back to 5 kW from the core
 alone, so nothing stops, but everything crawls. The base warns as its water runs down (half, a
 quarter, nearly dry, dry). The top bar's boiler gauge shows the water left and the power made
-against the power asked for; the Info card on the base says the same. Outposts' pads and
-vehicles' drone bays charge without it, for now.
+against the power asked for; the Info card on the base says the same, and a tall sight window
+in the boiler's side shows its water at its level, simmering with bubbles while there's water to
+boil (`src/render/sightGlass.tsx`). Outposts' pads and vehicles' drone bays charge without it,
+for now.
 
 **Its face.** Left of the pad, the base wears K.O.I.'s face on a widescreen green phosphor scope in a
 flat-fronted, round-cornered riveted iron box, its talk lamp, knobs, buttons and nameplate evenly
@@ -180,7 +182,8 @@ pump lifts water about 4m: water has to climb from the lowest intake to the pipe
 and every powered pump on the pipe adds its lift, so a long climb needs relay pumps along it. A
 pipe carries at most 3 cells a second. The Info card says what a pump is doing, or why not
 (unpowered, no pipe, not reaching the boiler, dry, too high, the boiler full); the boiler gauge's
-tooltip shows what the pumps are pouring in.
+tooltip shows what the pumps are pouring in. While placing one, its hologram drops its intake as
+far as it would reach and turns green when that's into water (`Game.pumpPreview`).
 
 **Buildings hang off the wall.** Like the main base, the furnace, the vehicle depot and outposts
 are hung off the cavern's back wall rather than standing on the floor: a riveted plate bolted to
@@ -268,8 +271,10 @@ hidden until their research is done.
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
 vehicle for 8 plates. Building takes the depot 5s (drawing 20 kW from the boiler; slower when
-power is short), shown as a hologram of the vehicle firming up on its deck; the vehicle then
-phases in out of it. With its vehicle parked on its deck, the depot's panel refits it instead:
+power is short), shown as a hologram of the vehicle built up from the ground on its deck: a
+bright line rises through it as the job goes, solid below, a faint outline above. The hologram is
+the real model's shape (`VehicleShape`, every part at rest, merged into one mesh per design,
+`mergeShape` in `batching.tsx`); the vehicle then phases in out of it. With its vehicle parked on its deck, the depot's panel refits it instead:
 change its parts, paying for what's added and getting back what comes off (4s, the same name).
 
 **Parking brake.** Letting off the throttle eases the brake on rather than stopping dead: over
@@ -319,10 +324,16 @@ stretch (8m at most) before pulling over.
 hose from the reel at the back of the tank: it pays out straight down until it meets the ground
 or its 1.5m reach, and its nozzle draws water out of the fluid simulation (a fluid port; see
 Architecture) until the tank's 3,000 litres are full, or there's nothing left within reach, when
-it reels itself in. Parked on the main base's depot, the tank empties into the boiler. Water
-weighs on it like rock in a bin. A scrapped tank pours its water back out where it stands. A design whose fittings outweigh its frame's rating, whose bin and bay
+it reels itself in. Parked on the main base's depot, the tank empties into the boiler. A sight
+window in the tank's side shows the water aboard, sloshing as it drives: the surface leans against
+the vehicle's acceleration, swings back past level and settles, with waves, foam and bubbles as it's
+stirred up (`sloshing` in `sightGlass.tsx`; the water shader, `sightWaterMaterial`, keeps it level
+in the world however the vehicle tilts). Water weighs on it like rock in a bin. A scrapped tank pours its water back out where it stands. A design whose fittings outweigh its frame's rating, whose bin and bay
 need more deck than its chassis has, with a large bin on the short chassis, or with a drill and
-no bin, can't be built.
+no bin, can't be built: the design panel stamps the sheet *Won't build* with what's wrong, marks
+the parts at fault in red on the drawing and in the list (`VehicleStats.faults`), and greys out the
+Build lever with the reason under it (as it does for a busy depot, a vehicle out, a refit that
+changes nothing, or too few materials).
 The heavy-duty frame's bigger rear tyres swap ends as it turns round (`wheelRadii` in `tech.ts`),
 each axle set so every tyre stands on the same line; a bigger wheel turns slower and its motor
 gets more torque, so it keeps pace and pushes as hard at the ground. Torque is real: the engine caps the wheel
@@ -459,7 +470,7 @@ The toolbar has three sections:
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
-| Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler |
+| Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler. A hologram shows it with its intake dropped as far as it would reach: green into water, cyan dry, red where it can't hang |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre, crossing struts. A hologram and a label show its length and price |
 | Buildings | `K` Ramp | Press on the floor and drag sideways: a hinged girder that swings down or up until it meets rock; click it to raise or lower it. 1 plate a metre + 2 |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |

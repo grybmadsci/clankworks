@@ -25,7 +25,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
   `face.tsx` (the base's face: a kaomoji acting out each mood on a widescreen scope), `stockpile.tsx` (the pallet
-  racks), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
+  racks), `sightGlass.tsx` (sight windows into the boiler and a tank: water level and slosh), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
   `input.ts`, `mount.tsx` (WallMount).
 - `src/config.ts`: world size, `CELL` (0.25m of terrain, 0.25 / `MODEL_SCALE` world units), `DEPTH` 2,
   z planes (`BAY_Z`, `Z_ACTORS`, `Z_LANE`).
@@ -129,8 +129,11 @@ architecture; read its sections only when a task needs them. This file is the ma
   `_pipelines.programs.fragment` count before and after.
 - **Buildings hang off the back wall** via `WallMount`, and use the base's kit
   (baseModel.tsx). Keep their depth clear of the strut plane (the depot runs z −1.18 to −0.08).
-- Holograms reuse the building's `*Body` component with `material={holo}`; lights and glow
-  materials are skipped when `material` is passed.
+- Holograms reuse the building's `*Body` component with `material={holo}` (the pump's is
+  `PumpModel` with `material`); lights and glow materials are skipped when `material` is passed.
+  A vehicle's hologram is `VehicleShape` (the kit parts drawn in place at rest, plus `HullParts`)
+  merged once per design: place a new fitting in it as well as in VehicleModel. `holo.cut(y)` builds
+  a hologram up to a world height (a depot job's progress).
 - Dig orders: cells whose centres are inside the brush; a dug cell is zeroed once it gives way
   (terrain.ts `carve`).
 

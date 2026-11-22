@@ -249,3 +249,38 @@ export function InstanceBatches({ parts, preview = false }: { parts: Record<stri
     </>
   );
 }
+
+/**
+ * Every shown mesh under `root` (its own visibility aside) as one geometry in its frame, positions
+ * and normals only: a whole model's shape in one draw, for a hologram of it.
+ */
+export function mergeShape(root: THREE.Object3D) {
+  root.updateWorldMatrix(true, true);
+  inv.copy(root.matrixWorld).invert();
+  const parts: THREE.BufferGeometry[] = [];
+  const visit = (o: THREE.Object3D) => {
+    for (const c of o.children) {
+      if (!c.visible) continue;
+      const m = c as THREE.Mesh;
+      if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && m.geometry.attributes.position) {
+        const src = m.geometry;
+        let g = new THREE.BufferGeometry();
+        g.setAttribute('position', src.attributes.position.clone());
+        if (src.attributes.normal) g.setAttribute('normal', src.attributes.normal.clone());
+        if (src.index) g.setIndex(src.index.clone());
+        if (g.index) { const flat = g.toNonIndexed(); g.dispose(); g = flat; }
+        if (!g.attributes.normal) g.computeVertexNormals();
+        rel.multiplyMatrices(inv, m.matrixWorld);
+        g.applyMatrix4(rel);
+        if (rel.determinant() < 0) flipWinding(g);
+        parts.push(g);
+      }
+      visit(c);
+    }
+  };
+  visit(root);
+  const merged = mergeGeometries(parts) ?? new THREE.BufferGeometry();
+  parts.forEach((g) => g.dispose());
+  merged.computeBoundingBox();
+  return merged;
+}

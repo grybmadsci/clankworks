@@ -10,6 +10,8 @@ import { rustMaterial } from './materials';
 import { WallMount } from './mount';
 import { PoolLight, type PooledLight } from './lightPool';
 import { DECK_HALF, HUB, PAD_X } from '../game/base';
+import { BOILER } from '../game/tech';
+import { SightFrame, SightWater, type Slosh } from './sightGlass';
 
 /**
  * The base's model — a steam boiler powered by quantum energy, a bit worse for wear — and the kit
@@ -612,12 +614,35 @@ export function BaseModel({ game, at }: { game: Game; at: { x: number; y: number
       <SteamEngine game={game} position={engine} side={-1} cog={0.13} rod={0.24} cylLen={0.24} pistonRod={0.22} onTurn={turn} />
       <Circuit paths={traces} every={1.8} />
       <GaugeOnStalk x={0.38} y={0.74} cracked />
+      <BoilerSight game={game} />
       <PadDeck />
       {/* The brain, behind its service door hanging open */}
       <mesh position={[-0.56, 0.6, KZ + KR - 0.01]} material={M.ironDark}><boxGeometry args={[0.28, 0.32, 0.06]} /></mesh>
       <BrainPanel position={[-0.56, 0.6, KZ + KR + 0.025]} w={0.24} h={0.28} seed={5} door density={3} />
       <NixieRow position={[-0.56, 0.1, -0.36]} scale={1.25} />
     </>
+  );
+}
+
+/** The boiler's sight window, on its right between the field coils and over the engine: the opening and its centre. */
+const SIGHT = { x: 0.365, y: 0.52, w: 0.1, h: 0.22, f: 0.02 };
+
+/**
+ * A tall sight window in the boiler's shell, its water at the boiler's level: simmering, with
+ * bubbles rising from the core's heat while there's water to boil, and a ripple across the top.
+ */
+function BoilerSight({ game }: { game: Game }) {
+  const out = useMemo<Slosh>(() => ({ level: 0, slope: 0, amp: 0.0012, churn: 0.12, boil: 0 }), []);
+  const read = () => {
+    out.level = Math.min(1, game.boiler.water / BOILER.capacity);
+    out.boil = out.level > 0.002 ? 0.7 : 0;
+    return out;
+  };
+  return (
+    <group position={[SIGHT.x, SIGHT.y, KZ + KR + 0.01]}>
+      <SightFrame w={SIGHT.w} h={SIGHT.h} f={SIGHT.f} depth={0.09} body={M.ironDark} trim={COG} />
+      <SightWater w={SIGHT.w} h={SIGHT.h} read={read} />
+    </group>
   );
 }
 

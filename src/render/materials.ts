@@ -367,11 +367,16 @@ export function hologramMaterial() {
   // rustGraph does), so they all share one shader. `tint.value` is that colour, for callers to
   // set; `fade` sets how faint it is.
   const tint = { value: new THREE.Color('#5fe3ff') };
-  Object.assign(m, { hologramTint: tint.value, hologramFade: 1 });
+  Object.assign(m, { hologramTint: tint.value, hologramFade: 1, hologramCut: 1e6 });
   hologram ??= hologramGraph();
   m.colorNode = hologram.color;
   m.opacityNode = hologram.opacity;
-  return { material: m, tint, fade: (f: number) => { (m as unknown as { hologramFade: number }).hologramFade = f; } };
+  const own = m as unknown as { hologramFade: number; hologramCut: number };
+  return {
+    material: m, tint, fade: (f: number) => { own.hologramFade = f; },
+    /** Built up to world height `y`: solid below it with a bright line along it, a faint outline above (Infinity: all built). */
+    cut: (y: number) => { own.hologramCut = Number.isFinite(y) ? y : 1e6; },
+  };
 }
 let hologram: { color: Node; opacity: Node } | null = null;
 function hologramGraph() {
@@ -379,7 +384,15 @@ function hologramGraph() {
   const scan = smoothstep(0.55, 0.95, sin(positionWorld.y.mul(60).sub(time.mul(6))).mul(0.5).add(0.5));
   const rim = float(1).sub(abs(dot(normalView, positionViewDirection))).pow(2);
   const flicker = sin(time.mul(37)).mul(sin(time.mul(11))).mul(0.08).add(0.92);
-  return { color: materialReference('hologramTint', 'color').mul(1.4), opacity: scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(flicker).mul(materialReference('hologramFade', 'float')) };
+  // Building up (hologramCut, a world height): what's built so far below it, a bright welding line
+  // along it, and only a faint outline of the rest above.
+  const below = materialReference('hologramCut', 'float').sub(positionWorld.y);
+  const built = smoothstep(-0.004, 0.004, below).mul(0.88).add(0.12);
+  const edge = smoothstep(0.025, 0, abs(below)).mul(0.9);
+  return {
+    color: materialReference('hologramTint', 'color').mul(edge.mul(0.8).add(1.4)),
+    opacity: scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(built).add(edge).mul(flicker).mul(materialReference('hologramFade', 'float')),
+  };
 }
 
 export function particleMaterial(gpu: GpuSim) {
@@ -394,4 +407,52 @@ export function particleMaterial(gpu: GpuSim) {
   m.positionNode = positionLocal.mul(size).add(pos.xyz);
   m.colorNode = uniformArray(PARTICLE_COLORS, 'color').element(kind);
   return m;
+}
+
+/**
+ * The water seen through a sight window (see sightGlass.tsx): an unlit quad across the window that
+ * works out the water's surface itself, in world space, so it stays level however its tank tilts
+ * or faces. Below the surface it's water, darker with depth, with a bright meniscus line, a slow
+ * shimmer, foam and stirred-up bubbles while it sloshes (`sightChurn`), and rising bubbles in a
+ * boiler (`sightBoil`); above, the tank's dim, empty inside. Every value is read off the material
+ * (as rustGraph does), so every sight window shares one shader. `sightX`/`sightY` are the window's
+ * centre in the world and `sightH` its height, `sightLevel` how full it is (0 to 1),
+ * `sightSlope` the surface's tilt (dy/dx) and `sightAmp` its waves' height, in world units.
+ */
+export function sightWaterMaterial() {
+  const m = new THREE.MeshBasicNodeMaterial();
+  Object.assign(m, { sightX: 0, sightY: 0, sightH: 1, sightLevel: 0, sightSlope: 0, sightAmp: 0, sightChurn: 0, sightBoil: 0 });
+  sightWater ??= sightWaterGraph();
+  m.colorNode = sightWater;
+  return m;
+}
+let sightWater: Node | null = null;
+function sightWaterGraph() {
+  const { materialReference } = TSL as any;
+  const ref = (name: string) => materialReference(name, 'float');
+  const X = ref('sightX'), Y = ref('sightY'), Hh = ref('sightH'), level = ref('sightLevel');
+  const slope = ref('sightSlope'), amp = ref('sightAmp'), churn = ref('sightChurn'), boil = ref('sightBoil');
+  const p = positionWorld, dx = p.x.sub(X);
+  const n01 = (q: Node) => noise(q).mul(0.5).add(0.5);
+  // The surface: level across the window, tilted, with two trains of waves running across it.
+  const wave = sin(dx.mul(90).sub(time.mul(7))).mul(0.6).add(sin(dx.mul(53).add(time.mul(4.3))).mul(0.4)).mul(amp);
+  const surface = Y.add(level.sub(0.5).mul(Hh)).add(dx.mul(slope)).add(wave);
+  const d = surface.sub(p.y);
+  const wet = smoothstep(-0.0008, 0.0008, d).mul(smoothstep(0.002, 0.01, level));
+  // Water: pale under the surface, deep blue lower down, a slow shimmer that quickens as it's stirred.
+  const deep = clamp(d.div(Hh.mul(0.9)), 0, 1);
+  const shimmer = n01(vec2(p.x.mul(55).add(time.mul(churn.mul(2.5).add(0.15))), p.y.mul(80).sub(time.mul(0.25))));
+  const water = mix(vec3(0.2, 0.55, 0.72), vec3(0.015, 0.08, 0.17), deep).mul(shimmer.sub(0.5).mul(churn.mul(0.5).add(0.25)).add(1));
+  const meniscus = smoothstep(0.005, 0, d).mul(0.7);
+  const foam = smoothstep(0.6, 0.85, n01(p.xy.mul(240).add(vec2(time.mul(2.2), time.mul(-0.7))))).mul(smoothstep(0.03, 0, d)).mul(churn);
+  // Bubbles: dots rising in columns, each column at its own pace, most cells empty.
+  const bx = p.x.mul(130), col = floor(bx), rise = p.y.mul(65).sub(time.mul(2.6)).add(n01(vec2(col.mul(1.37).add(0.5), 0.25)).mul(9));
+  const cell = vec2(fract(bx).sub(0.5), fract(rise).sub(0.5));
+  const dots = smoothstep(0.3, 0.16, length(cell)).mul(smoothstep(0.58, 0.62, n01(vec2(col.mul(3.1).add(0.3), floor(rise).mul(1.3).add(0.7)))));
+  const bubbles = dots.mul(max(boil, churn.mul(0.7))).mul(smoothstep(0, 0.01, d));
+  const lit = water.add(vec3(0.5, 0.8, 0.9).mul(meniscus.add(foam.mul(0.6)).add(bubbles.mul(0.4))));
+  // The empty tank above: dim iron, with a faint drift of steam in a boiler.
+  const steam = n01(vec2(p.x.mul(30).add(time.mul(0.2)), p.y.mul(24).sub(time.mul(0.5)))).mul(boil).mul(0.06);
+  const air = vec3(0.03, 0.032, 0.036).add(steam);
+  return mix(air, lit, wet);
 }

@@ -50,7 +50,17 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
   const stats = vehicleStats(design, game.bucketSize);
   const change = refit ? refitCost(vehicleStats(refit.design, game.bucketSize).cost, stats.cost) : null;
   const same = !!refit && JSON.stringify(refit.design) === JSON.stringify(design);
-  const can = !job && !stats.errors.length && (refit ? !same && !refit.unloading && affords(game, change!.pay) : !info.out && affords(game, stats.cost));
+  // Why the Build (or Refit) lever won't go, if it won't: shown beside it, so it never looks live when it isn't.
+  const blocked = job ? 'Depot busy'
+    : refit?.unloading ? 'Still unloading'
+    : info.out && !refit ? `${info.out} is out`
+    : stats.errors.length ? 'Design not valid'
+    : refit && same ? 'Nothing changed'
+    : !affords(game, refit ? change!.pay : stats.cost) ? 'Not enough materials'
+    : null;
+  const can = !blocked;
+  // The parts a fault is between, marked on the drawing and in the list.
+  const bad = new Set(stats.faults.flatMap((f) => f.slots));
   const pick = (slot: Slot, value: VehicleDesign[Slot]) => setDesign((d) => ({ ...d, [slot]: value }));
   const build = () => {
     if (!can) return;
@@ -68,7 +78,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
       </div>
       <div className="designer-body">
         <div className="sheet">
-          <Blueprint design={design} stats={stats} hover={hover} />
+          <Blueprint design={design} stats={stats} hover={hover} bad={bad} />
           <p className="note">{note ?? (stats.errors[0] ? <b>{stats.errors[0]}</b> : 'Pick the parts from the list. Hover one to see it on the drawing.')}</p>
           <div className="title-block">
             <div className="tb-firm">Clankworks · Rustbucket Logistics<small>Vehicle division</small></div>
@@ -81,7 +91,12 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
             <div><small>Sheet</small>1 of 1</div>
           </div>
           {job ? <div className="stamp">{job.kind === 'build' ? 'Building' : job.kind === 'refit' ? 'Refitting' : 'Recovering'} {job.name}<small>{Math.floor(job.progress * 100)}% done</small></div>
-            : info.out && !refit && <div className="stamp">{info.out} is out<small>One vehicle per depot: park it here to refit it, recover it, or scrap it to build another</small></div>}
+            : info.out && !refit ? <div className="stamp">{info.out} is out<small>One vehicle per depot: park it here to refit it, recover it, or scrap it to build another</small></div>
+            : stats.faults.length > 0 && (
+              <div className="stamp reject">Won't build
+                {stats.faults.map((f) => <small key={f.text}>{f.text}</small>)}
+              </div>
+            )}
         </div>
         <div className="parts">
           {SLOTS.map(({ slot, label, tag, choices }) => (
@@ -89,7 +104,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
               <h4><i>{tag}</i>{label}</h4>
               <div className="choices">
                 {choices.filter(({ value }) => offered(game, slot, value)).map(({ value, part }) => (
-                  <button key={String(value)} className={design[slot] === value ? 'on' : ''} onClick={() => pick(slot, value)}
+                  <button key={String(value)} className={design[slot] === value ? (bad.has(slot) ? 'on bad' : 'on') : ''} onClick={() => pick(slot, value)}
                     onMouseEnter={() => setNote(`${part.name}: ${part.blurb}`)}>
                     <strong>{part.name}</strong>
                     <span className="part-cost">{Object.keys(part.cost).length ? <Chips game={game} cost={part.cost} /> : <em>—</em>}</span>
@@ -108,7 +123,10 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
           <p>{job ? `The depot is ${job.kind === 'build' ? 'building' : job.kind === 'refit' ? 'refitting' : 'recovering'} ${job.name}.`
             : refit?.unloading ? `${refit.name} is still unloading.`
             : info.out && !refit ? `${info.out} is out from this depot.`
-            : stats.errors.length ? stats.errors.join(' ') : climbNote(stats)}</p>
+            : stats.errors.length ? stats.errors.join(' ')
+            : refit && same ? `Pick the parts to change on ${refit.name}.`
+            : blocked ? `Not enough materials: the ${refit ? 'refit' : 'vehicle'} needs what's marked red.`
+            : climbNote(stats)}</p>
         </div>
         <div className="act">
           {change ? (
@@ -121,7 +139,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
             <button title={`Bring ${info.out} home: whatever it's carrying is dumped where it stands`}
               onClick={() => { sim.call('recoverVehicle', info.depotId); onClose(); }}>Recover {info.out}</button>
           )}
-          <button disabled={!can} onClick={build}>{refit ? 'Refit' : 'Build'}</button>
+          <button className="go" disabled={!can} title={blocked ?? undefined} onClick={build}>{refit ? 'Refit' : 'Build'}{blocked && <small>{blocked}</small>}</button>
         </div>
       </div>
     </div>
@@ -188,7 +206,7 @@ function Truss({ hw }: { hw: number }) {
  * parts list can highlight, with callout letters and dimension lines. Each group is keyed by
  * its part, so a changed part is redrawn (its lines ink in again).
  */
-function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null }) {
+function Blueprint({ design: d, stats, hover, bad }: { design: VehicleDesign; stats: VehicleStats; hover: Slot | null; bad: Set<Slot> }) {
   const g = vehicleGeom(d), hw = g.hw, radii = wheelRadii(g, 1);
   const heavyEngine = d.engine === 'heavy';
   const grow = d.cargo === 'large' ? 1.3 : 1, tank = d.cargo === 'tank';
@@ -202,7 +220,10 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
   const stacks = g.stacks;
   const ground = g.wheelY - g.wheelR, back = Math.min(tub[3][0], -hw - 0.01);
   const bw = heavyEngine ? 0.216 : 0.175, br = 0.09 * (heavyEngine ? 1.2 : 1);
-  const cls = (slot: Slot | Slot[]) => ((Array.isArray(slot) ? slot : [slot]).includes(hover!) ? 'part hot' : 'part');
+  const cls = (slot: Slot | Slot[]) => {
+    const slots = Array.isArray(slot) ? slot : [slot];
+    return `part${slots.includes(hover!) ? ' hot' : ''}${slots.some((s) => bad.has(s)) ? ' bad' : ''}`;
+  };
   const pts = (p: number[][]) => p.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(' ');
   // Callout balloons: a letter in a circle, with a leader line to the part.
   const callouts: { tag: string; slot: Slot; at: [number, number]; to: [number, number] }[] = [
@@ -316,6 +337,9 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
             {/* The water tank: a riveted drum on its side, its hose coiled on a reel at the back */}
             <rect x={bx - 0.15} y={-(by + 0.2)} width={0.26} height={0.19} rx={0.07} />
             {[-0.08, 0.04].map((x) => <line key={x} className="thin" x1={bx + x} y1={-(by + 0.195)} x2={bx + x} y2={-(by + 0.015)} />)}
+            {/* Its sight window, and the water line in it */}
+            <rect className="thin" x={bx - 0.05} y={-(by + 0.16)} width={0.06} height={0.11} />
+            <line className="thin dashed" x1={bx - 0.05} y1={-(by + 0.12)} x2={bx + 0.01} y2={-(by + 0.12)} />
             <circle className="thin" cx={bx - 0.19} cy={-(by + 0.09)} r={0.045} />
             <circle className="thin dashed" cx={bx - 0.19} cy={-(by + 0.09)} r={0.028} />
           </>
@@ -351,7 +375,7 @@ function Blueprint({ design: d, stats, hover }: { design: VehicleDesign; stats: 
         <text x={1.15} y={-(ground + (d.droneBay ? g.bayY : 0.405)) / 2} className="side">{metres((d.droneBay ? g.bayY + 0.007 : 0.405) - ground).toFixed(2)} m</text>
       </g>
       {callouts.map((c) => (
-        <g key={c.tag} className={`callout${hover === c.slot ? ' hot' : ''}`}>
+        <g key={c.tag} className={`callout${hover === c.slot ? ' hot' : ''}${bad.has(c.slot) ? ' bad' : ''}`}>
           <line x1={c.at[0]} y1={-c.at[1]} x2={c.to[0]} y2={-c.to[1]} />
           <circle cx={c.at[0]} cy={-c.at[1]} r={0.045} />
           <text x={c.at[0]} y={-c.at[1] + 0.017}>{c.tag}</text>

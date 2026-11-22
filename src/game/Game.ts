@@ -1624,6 +1624,32 @@ export class Game {
     return null;
   }
 
+  /**
+   * How far a pump hung at (x, y) drops its intake: straight down to the ground, or as far as it
+   * reaches (PUMP.reach), measured from just under the pump.
+   */
+  private intakeReach(x: number, y: number) {
+    const t = this.terrain, i = toCell(x);
+    for (let dd = 0.2; dd <= PUMP.reach; dd += CELL / 2) if (!t.isOpen(i, toCell(y - dd))) return dd - CELL / 2;
+    return PUMP.reach;
+  }
+
+  /** Whether there's water where an intake of length `len` under a pump at (x, y) ends. */
+  private intakeWet(x: number, y: number, len: number) {
+    const f = this.gpu?.fluidSnapshot, k = cellIndex(toCell(x), toCell(y - 0.2 - len));
+    return !!f && f[k * 4] > 0.15;
+  }
+
+  /**
+   * The Pump tool's preview at (x, y): where it would hang (snapped to a cell), how far its intake
+   * would reach, whether that's into water, and why it can't hang there, if it can't.
+   */
+  pumpPreview(x: number, y: number) {
+    const i = toCell(x), j = toCell(y), px = (i + 0.5) * CELL, py = (j + 0.5) * CELL;
+    const error = this.pumpSite(px, py), reach = error ? 0 : this.intakeReach(px, py);
+    return { x: px, y: py, reach, wet: !error && this.intakeWet(px, py, reach), error };
+  }
+
   placePump(x: number, y: number) {
     const i = toCell(x), j = toCell(y), px = (i + 0.5) * CELL, py = (j + 0.5) * CELL;
     const error = this.pumpSite(px, py);
@@ -1665,9 +1691,7 @@ export class Game {
     let inflow = 0;
     for (const p of this.pumps) {
       // The intake drops straight down from the pump to the ground, or as far as it reaches.
-      const i = toCell(p.x);
-      let reach = PUMP.reach;
-      for (let dd = 0.2; dd <= PUMP.reach; dd += CELL / 2) if (!t.isOpen(i, toCell(p.y - dd))) { reach = dd - CELL / 2; break; }
+      const reach = this.intakeReach(p.x, p.y);
       p.intake.len += Math.max(-dt, Math.min(dt, reach - p.intake.len));
       const cells = this.pumpCells(p);
       const pipe = cells.map((k) => nets.id.pipe[k]).find((n) => n > 0) ?? 0;
@@ -1677,7 +1701,7 @@ export class Game {
     }
     for (const [net, pumps] of byNet) {
       const tip = (p: Pump) => ({ x: p.x, y: p.y - 0.2 - p.intake.len });
-      const wet = (p: Pump) => { const q = tip(p), k = cellIndex(toCell(q.x), toCell(q.y)); return !!f && f[k * 4] > 0.15; };
+      const wet = (p: Pump) => this.intakeWet(p.x, p.y, p.intake.len);
       const intakes = pumps.filter(wet);
       // The climb: from the lowest intake up to the pipe's highest cell; each powered pump on it lifts some.
       const top = Math.max(...nets.cells.pipe[net].map((k) => (Math.floor(k / W) + 1) * CELL));

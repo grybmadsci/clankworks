@@ -128,27 +128,30 @@ export function ServiceLines({ game, sample }: { game: Game; sample?: boolean })
 /**
  * A pump hung on the back wall: a riveted iron barrel with a brass motor on top, bolted to the
  * rock by a bracket, its copper intake pipe dropping straight down as far as it reaches, and a
- * pilot lamp: green pumping, amber with power but nothing to do, red without power.
+ * pilot lamp: green pumping, amber with power but nothing to do, red without power. With
+ * `material` it's the Pump tool's hologram: all of it in that, and no lamp.
  */
-export function PumpModel({ pump }: { pump: Pump }) {
+export function PumpModel({ pump, material }: { pump: Pump; material?: THREE.Material }) {
   const intake = useRef<THREE.Group>(null!);
-  const lamp = useRef<THREE.MeshBasicMaterial>(null!);
+  const lamp = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(({ clock }) => {
     intake.current.scale.y = Math.max(0.001, pump.intake.len);
+    if (!lamp.current) return;
     const s = pump.status, blink = Math.sin(clock.elapsedTime * 4) > 0 ? 1 : 0.35;
     if (s === 'pumping' || s === 'relay') lamp.current.color.setRGB(0.3, 2.4, 0.5);
     else if (s === 'unpowered') lamp.current.color.setRGB(2.4 * blink, 0.25, 0.15);
     else lamp.current.color.setRGB(2.4, 1.3, 0.1);
   });
+  const m = (own: THREE.Material) => material ?? own;
   return (
     <group position={[pump.x, pump.y, Z_PIPE]}>
-      <mesh position={[0, 0, (-2 - Z_PIPE) / 2]} material={MATS.bracket}><boxGeometry args={[0.16, 0.12, -2 - Z_PIPE + 0.02]} /></mesh>
-      <mesh position={[0, -0.02, 0.02]} material={MATS.bracket}><cylinderGeometry args={[0.085, 0.085, 0.2, 14]} /></mesh>
-      {[-0.08, 0.04].map((y) => <mesh key={y} position={[0, y, 0.02]} material={MATS.clip}><cylinderGeometry args={[0.09, 0.09, 0.016, 14]} /></mesh>)}
-      <mesh position={[0, 0.12, 0.02]} material={MATS.clip}><boxGeometry args={[0.12, 0.08, 0.12]} /></mesh>
-      <mesh position={[0.07, 0.12, 0.09]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={lamp} /></mesh>
+      <mesh position={[0, 0, (-2 - Z_PIPE) / 2]} material={m(MATS.bracket)}><boxGeometry args={[0.16, 0.12, -2 - Z_PIPE + 0.02]} /></mesh>
+      <mesh position={[0, -0.02, 0.02]} material={m(MATS.bracket)}><cylinderGeometry args={[0.085, 0.085, 0.2, 14]} /></mesh>
+      {[-0.08, 0.04].map((y) => <mesh key={y} position={[0, y, 0.02]} material={m(MATS.clip)}><cylinderGeometry args={[0.09, 0.09, 0.016, 14]} /></mesh>)}
+      <mesh position={[0, 0.12, 0.02]} material={m(MATS.clip)}><boxGeometry args={[0.12, 0.08, 0.12]} /></mesh>
+      {!material && <mesh position={[0.07, 0.12, 0.09]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={lamp} /></mesh>}
       <group ref={intake} position={[0, -0.12, 0.02]}>
-        <mesh position={[0, -0.5, 0]} material={MATS.pipe}><cylinderGeometry args={[0.02, 0.02, 1, 8]} /></mesh>
+        <mesh position={[0, -0.5, 0]} material={m(MATS.pipe)}><cylinderGeometry args={[0.02, 0.02, 1, 8]} /></mesh>
       </group>
     </group>
   );

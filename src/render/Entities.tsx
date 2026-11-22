@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
 import { CELL, DEPTH, ISO, Z_ACTORS, Z_LANE } from '../config';
 import { enabled } from '../debug';
@@ -14,9 +14,10 @@ import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Ramp, Smelt
 import { Base, basePreloadMeshes } from './Base';
 import { BeaconModel, PumpModel, ServiceLines } from './services';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
-import { Baked, Instance, InstanceBatches } from './batching';
+import { Baked, Instance, InstanceBatches, mergeShape } from './batching';
 import { compileScene, renderGate } from './renderGate';
 import { BrainPanel, CLEAN_IRON, COG, Circuit, CoreWindow, LiveGauge, NixieRow, QuantumPort } from './baseModel';
+import { SightFrame, SightWater, sloshing } from './sightGlass';
 
 export { Z_ACTORS };
 const DEBRIS_COLORS = ['#000', '#7a5236', '#6f6c6a', '#9a6440', '#9fc8dc', '#2b2a2e', '#6b5644', '#5f6450', '#7a3f2c', '#3c4250'];
@@ -1570,6 +1571,10 @@ const BAY_Y = vehicleGeom(DEFAULT_DESIGN).bayY;
  */
 /** The water tank's drum: radius and length (world units), on the bin's place. */
 const TANK = { r: 0.095, len: 0.2, y: 0.105 };
+/** The tank's sight window on its near side, between its bands: the opening, bezel, and where its face stands out to. */
+/** What a removed vehicle's tank reads for its velocity (its body is gone). */
+const STILL_WATER = { x: 0, y: 0 };
+const TANK_SIGHT = { w: 0.06, h: 0.11, f: 0.01, z: TANK.r + 0.01 };
 
 const VEHICLE_KIT: Record<string, ReactNode> = {
   // The water tank: a riveted iron drum on its side with domed ends and brass bands, on a cradle,
@@ -1585,6 +1590,10 @@ const VEHICLE_KIT: Record<string, ReactNode> = {
       ))}
       {[-0.07, 0.07].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.03, 0.17]} /></mesh>)}
       <mesh position={[0.03, TANK.y + TANK.r + 0.01, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.02, 0.024, 0.025, 10]} /></mesh>
+      {/* The sight window on its near side, its housing reaching back into the drum (the water is the vehicle's own) */}
+      <group position={[0, TANK.y, TANK_SIGHT.z]}>
+        <SightFrame w={TANK_SIGHT.w} h={TANK_SIGHT.h} f={TANK_SIGHT.f} depth={0.05} body={VEHICLE_MATS.iron} trim={VEHICLE_MATS.brass} />
+      </group>
       {/* The hose reel: a drum between two cheeks, the hose wound on it */}
       <group position={[-0.15, 0.1, 0]}>
         {[-0.035, 0.035].map((z) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.frame}><cylinderGeometry args={[0.045, 0.045, 0.008, 14]} /></mesh>)}
@@ -1784,6 +1793,59 @@ function TrussFrame({ hw }: { hw: number }) {
 }
 
 /**
+ * The hull's parts that depend on the design (see VehicleModel, which bakes them): the frame, the
+ * painted body and its lining, the flywheel's bearing, the saddles under the boiler, the bay's
+ * pilot lamp and, unless `sparks` is off (the hologram's), the sparks along the lining.
+ */
+function HullParts({ design: d, bayLamp, sparks = true }: { design: VehicleDesign; bayLamp?: Ref<THREE.MeshBasicMaterial>; sparks?: boolean }) {
+  const g = vehicleGeom(d), hw = g.hw, fx = g.foreX, heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
+  const boiler = BOILERS[heavyEngine ? 'heavy' : 'light'];
+  const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14), bodyFront = hw - 0.1;
+  // The saddles reach a little into the boiler, so they meet its curve.
+  const saddleTop = 0.19 - boiler.r * boiler.scale + 0.012;
+  return (
+    <>
+      {/* The frame: light duty a welded copper truss, heavy duty solid with a riveted iron
+          I-beam under it, with gusset plates at its ends */}
+      {heavyFrame ? (
+        <>
+          <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
+          <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
+          <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
+          {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
+          {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
+            <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
+          ))}
+        </>
+      ) : <TrussFrame hw={hw} />}
+      <mesh position={[(bodyBack + bodyFront) / 2, BODY_TOP / 2, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[bodyFront - bodyBack, BODY_TOP, 0.3]} /></mesh>
+      {/* Brass lining */}
+      <mesh position={[(bodyBack + hw - 0.1) / 2, BODY_TOP / 2, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[hw - 0.13 - bodyBack - 0.03, 0.006, 0.004]} /></mesh>
+      {/* The flywheel's bearing: an iron pedestal bolted to the frame's side and standing up
+          the body's, a brass cap over the shaft running out through it */}
+      {heavyEngine && (
+        <>
+          <mesh position={[g.flywheelX, FLY_Y - 0.045, 0.166]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.04, 0.11, 0.024]} /></mesh>
+          <mesh position={[g.flywheelX, FLY_Y, 0.18]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.013, 0.013, 0.006, 12]} /></mesh>
+          {[-1, 1].map((sy) => <mesh key={sy} position={[g.flywheelX, FLY_Y - 0.045 + sy * 0.04, 0.179]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.0035, 6, 4]} /></mesh>)}
+        </>
+      )}
+      {[bodyBack + 0.01, hw - 0.11].map((x) => (
+        <mesh key={x} position={[x, BODY_TOP / 2, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
+      ))}
+      {/* Saddles from the body up to the boiler, and a third under the heavy engine's, which runs further back */}
+      {(heavyEngine ? [-0.1, 0.03, 0.22] : [0.03, 0.22]).map((x) => <mesh key={x} position={[x + fx, (BODY_TOP + saddleTop) / 2, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, saddleTop - BODY_TOP, 0.15]} /></mesh>)}
+      {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
+      {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
+      {sparks && <SurfaceSparks every={5} size={0.007} paths={[
+        [[bodyBack + 0.03, BODY_TOP / 2, 0.154], [hw - 0.13, BODY_TOP / 2, 0.154]],
+        arcPath([g.boilerX - 0.005, 0.19, 0], boiler.r * boiler.scale + 0.008, -Math.PI / 2, Math.PI / 2, 'yz', 12),
+      ]} />}
+    </>
+  );
+}
+
+/**
  * A steam-driven mining vehicle: a riveted hull with a brass boiler and stack, a spinning drill on
  * a tilting arm with a cyclops lamp at the front, and a bucket at the back that visibly fills. It
  * turns around as its turn style has it (see turnPoses). The wheels are separate rigid bodies,
@@ -1817,21 +1879,17 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const hull = useRef<THREE.Group>(null!);
   const jack = useRef<THREE.Group>(null!);
   const screw = useRef<THREE.Mesh>(null!);
-  const sight = useRef<THREE.Mesh>(null);
+  const slosh = useMemo(() => sloshing(() => (vehicle.removed ? STILL_WATER : vehicle.body.linvel()), () => Math.min(1, vehicle.water / Math.max(1e-6, vehicle.stats.tank))), [vehicle]);
   const hose = useRef<THREE.Group>(null!);
   const cable = useRef<THREE.Group>(null!);
   const aim = useRef<THREE.Group>(null!);
   const state = useMemo(() => ({ spin: 0, puff: 0, fly: 0, flySpeed: 0 }), []);
   const tank = vehicle.design.cargo === 'tank';
-  const g = vehicle.geom, d = vehicle.design, hw = g.hw, fx = g.foreX, designKey = JSON.stringify(d);
-  const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
+  const g = vehicle.geom, d = vehicle.design, hw = g.hw, designKey = JSON.stringify(d);
+  const heavyEngine = d.engine === 'heavy';
   // The fittings are set out from the front (see vehicleGeom): the boiler, and its stacks clear of
-  // a bay. The painted body runs from there back to the hull's tail, or on the
-  // long chassis to just short of the bucket riding on its frame.
+  // a bay. (The hull's own parts are HullParts.)
   const stacks = g.stacks, boiler = BOILERS[heavyEngine ? 'heavy' : 'light'];
-  const bodyBack = g.binOnDeck ? -0.13 : -(hw - 0.14), bodyFront = hw - 0.1;
-  // The saddles reach a little into the boiler, so they meet its curve.
-  const saddleTop = 0.19 - boiler.r * boiler.scale + 0.012;
   useFrame(({ clock }, dt) => {
     if (vehicle.removed) return;
     const p = vehicle.body.translation();
@@ -1874,10 +1932,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       line.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
       line.scale.set(1, Math.max(0.001, len), 1);
     }
-    // A tank's sight glass shows the water aboard; its hose hangs straight down from the reel.
+    // A tank's hose hangs straight down from the reel.
     if (tank) {
-      const level = vehicle.water / Math.max(1, vehicle.stats.tank);
-      if (sight.current) { sight.current.visible = level > 0.01; sight.current.scale.y = Math.max(0.001, level); sight.current.position.y = TANK.y - TANK.r * 0.8 + level * TANK.r * 0.8; }
       const len = vehicle.hose.len, top = game.hoseTop(vehicle);
       hose.current.visible = len > 0.01;
       hose.current.position.set(top.x, top.y, game.laneZ(vehicle));
@@ -1967,42 +2023,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
               VEHICLE_KIT). */}
           <group ref={hull}>
             <Baked deps={designKey}>
-              {/* The frame: light duty a welded copper truss, heavy duty solid with a riveted iron
-                  I-beam under it, with gusset plates at its ends */}
-              {heavyFrame ? (
-                <>
-                  <mesh position={[0, -0.03, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw + 0.02, 0.08, 0.34]} /></mesh>
-                  <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.iron}><boxGeometry args={[2 * hw - 0.08, 0.03, 0.3]} /></mesh>
-                  <mesh position={[0, -0.085, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[2 * hw - 0.1, 0.014, 0.34]} /></mesh>
-                  {[-1, 1].map((sx) => <mesh key={sx} position={[sx * (hw - 0.06), -0.06, 0.172]} rotation={[0, 0, sx * 0.6]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.06, 0.05, 0.008]} /></mesh>)}
-                  {Array.from({ length: Math.round(hw * 20) }, (_, n) => (
-                    <mesh key={`r${n}`} position={[-hw + 0.06 + (n * (2 * hw - 0.12)) / Math.max(1, Math.round(hw * 20) - 1), -0.03, 0.171]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.008, 6, 4]} /></mesh>
-                  ))}
-                </>
-              ) : <TrussFrame hw={hw} />}
-              <mesh position={[(bodyBack + bodyFront) / 2, BODY_TOP / 2, 0]} material={VEHICLE_MATS.paint}><boxGeometry args={[bodyFront - bodyBack, BODY_TOP, 0.3]} /></mesh>
-              {/* Brass lining */}
-              <mesh position={[(bodyBack + hw - 0.1) / 2, BODY_TOP / 2, 0.151]} material={VEHICLE_MATS.brass}><boxGeometry args={[hw - 0.13 - bodyBack - 0.03, 0.006, 0.004]} /></mesh>
-              {/* The flywheel's bearing: an iron pedestal bolted to the frame's side and standing up
-                  the body's, a brass cap over the shaft running out through it */}
-              {heavyEngine && (
-                <>
-                  <mesh position={[g.flywheelX, FLY_Y - 0.045, 0.166]} material={VEHICLE_MATS.iron}><boxGeometry args={[0.04, 0.11, 0.024]} /></mesh>
-                  <mesh position={[g.flywheelX, FLY_Y, 0.18]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.013, 0.013, 0.006, 12]} /></mesh>
-                  {[-1, 1].map((sy) => <mesh key={sy} position={[g.flywheelX, FLY_Y - 0.045 + sy * 0.04, 0.179]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.0035, 6, 4]} /></mesh>)}
-                </>
-              )}
-              {[bodyBack + 0.01, hw - 0.11].map((x) => (
-                <mesh key={x} position={[x, BODY_TOP / 2, 0.152]} material={VEHICLE_MATS.brass}><sphereGeometry args={[0.011, 8, 6]} /></mesh>
-              ))}
-              {/* Saddles from the body up to the boiler, and a third under the heavy engine's, which runs further back */}
-              {(heavyEngine ? [-0.1, 0.03, 0.22] : [0.03, 0.22]).map((x) => <mesh key={x} position={[x + fx, (BODY_TOP + saddleTop) / 2, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.035, saddleTop - BODY_TOP, 0.15]} /></mesh>)}
-              {/* The bay's pilot lamp (see VEHICLE_KIT.bay for the rest of it) */}
-              {d.droneBay && <mesh position={[g.bayX + 0.13, g.bayY + 0.02, 0.13]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={bayLamp} /></mesh>}
-              <SurfaceSparks every={5} size={0.007} paths={[
-                [[bodyBack + 0.03, BODY_TOP / 2, 0.154], [hw - 0.13, BODY_TOP / 2, 0.154]],
-                arcPath([g.boilerX - 0.005, 0.19, 0], boiler.r * boiler.scale + 0.008, -Math.PI / 2, Math.PI / 2, 'yz', 12),
-              ]} />
+              <HullParts design={d} bayLamp={bayLamp} />
             </Baked>
             {/* The core's glow out of its window in the boiler (the instanced window has no lamp) */}
             <PoolLight position={[g.coreX, 0.19, boiler.r * boiler.scale + 0.1]} color="#b48aff" distance={0.9} decay={1.6} intensity={0.3} />
@@ -2028,8 +2049,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
             {tank ? (
               <>
                 <Instance part="tank" />
-                {/* The sight glass on its near end, filling blue with the water aboard */}
-                <mesh ref={sight} position={[0.06, TANK.y, TANK.r + 0.006]} scale={[1, 0.001, 1]}><boxGeometry args={[0.018, TANK.r * 1.6, 0.004]} /><meshBasicMaterial color={[0.3, 1.1, 2.2]} /></mesh>
+                {/* The water aboard, seen through the sight window, sloshing as it drives */}
+                <group position={[0, TANK.y, TANK_SIGHT.z]}><SightWater w={TANK_SIGHT.w} h={TANK_SIGHT.h} read={slosh} /></group>
               </>
             ) : (
               <>
@@ -2075,7 +2096,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
         {/* Just built (or refitted): its hologram fading as it phases in; being recovered, fading in over it */}
-        <VehicleHologram design={d} fade={() => Math.max(1 - vehicle.age / VEHICLE.phaseIn, vehicle.ghost)} facing={() => vehicle.facing} />
+        <VehicleHologram key={designKey} design={d} fade={() => Math.max(1 - vehicle.age / VEHICLE.phaseIn, vehicle.ghost)} facing={() => vehicle.facing} />
       </group>
       {/* The winch's cable, in the world: `scale.y` long, from the deck stand toward its anchor */}
       <group ref={cable} visible={false}>
@@ -2092,46 +2113,113 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   );
 }
 
+/** Each design's hologram shape (see VehicleShape), merged once and kept. */
+const SHAPES = new Map<string, THREE.BufferGeometry>();
+
+/** A part from VEHICLE_KIT drawn in place, for VehicleShape (the model draws them instanced). */
+const Kit = ({ part, ...props }: { part: string; position?: [number, number, number]; rotation?: [number, number, number]; scale?: number | [number, number, number] }) => (
+  <group {...props}>{VEHICLE_KIT[part]}</group>
+);
+
 /**
- * A vehicle of `design` as a hologram, roughly: hull, boiler and stack, wheels, its bin or tank
- * and its drill. A depot shows one while it builds or refits a vehicle, and a new vehicle fades
- * out of one as it phases in. `fade` (0-1) and `facing` are read every frame.
+ * A vehicle of `design` at rest, every part where VehicleModel puts it (facing right, drill level,
+ * on its wheels), with nothing animated: what its hologram is made from.
  */
-function VehicleHologram({ design, fade, facing }: { design: VehicleDesign; fade: () => number; facing: () => number }) {
+function VehicleShape({ design: d }: { design: VehicleDesign }) {
+  const g = vehicleGeom(d), radii = wheelRadii(g, 1), heavyEngine = d.engine === 'heavy', boiler = BOILERS[heavyEngine ? 'heavy' : 'light'];
+  const grow = d.cargo === 'large' ? 1.3 : 1, bx = g.binOnDeck ? g.bucketX : g.bucketX + (grow - 1) * 0.12;
+  return (
+    <>
+      <HullParts design={d} sparks={false} />
+      <Kit part={heavyEngine ? 'boilerHeavy' : 'boiler'} position={[g.boilerX, 0.19, 0]} scale={boiler.scale} />
+      {g.stacks.map((x) => <Kit key={x} part="stack" position={[x, 0, 0]} />)}
+      {heavyEngine && <Kit part="flywheel" position={[g.flywheelX, FLY_Y, 0.193]} />}
+      {!g.binOnDeck && [-1, 1].map((sz) => <Kit key={sz} part="finial" position={[-(g.hw - 0.16), BODY_TOP, sz * 0.125]} scale={0.05} />)}
+      <Kit part="panel" position={[g.panelX, BODY_TOP, 0]} />
+      <Kit part="bayStand" position={[g.bayX, g.bayY, 0]} />
+      {d.droneBay && <Kit part="bay" position={[g.bayX, g.bayY, 0]} />}
+      {g.wheelXs.map((wx, n) => {
+        const k = radii[n] / g.wheelR, y = axleY(g, radii[n]);
+        return (
+          <group key={n}>
+            <Kit part={g.wheelXs.length > 2 ? 'guardShort' : 'guard'} position={[wx, y, 0]} scale={[k, k, 1]} />
+            <Kit part="wheel" position={[wx, y, 0]} scale={[k, k, 1]} />
+          </group>
+        );
+      })}
+      <Kit part={d.cargo === 'tank' ? 'tank' : d.cargo === 'large' ? 'hopper' : 'bucket'} position={[-bx, g.bucketY, 0]} scale={grow} />
+      <group position={[g.pivotX, g.pivotY, 0]}>
+        <Kit part="boom" />
+        {d.drill !== 'none' && (
+          <group scale={d.drill === 'heavy' ? 1.18 : 1}>
+            <Kit part="arm" />
+            {d.drill === 'heavy' && <Kit part="armCoil" />}
+            <group position={[0.08, 0, 0]}>
+              {d.drill === 'light' && <Kit part="head" />}
+              {d.drill === 'heavy' && <Kit part="bit" />}
+              {d.drill === 'heavy' && [0, 1, 2].map((n) => (
+                <group key={n} rotation={[(n * Math.PI * 2) / 3, 0, 0]}>
+                  <Kit part="cone" position={[0.245, 0.092, 0]} rotation={[0, 0, -(Math.PI / 2 + TRICONE.journal)]} />
+                </group>
+              ))}
+            </group>
+          </group>
+        )}
+      </group>
+    </>
+  );
+}
+
+const holoAt = new THREE.Vector3(), holoScale = new THREE.Vector3();
+
+/**
+ * A vehicle of `design` as a hologram: its real model's shape (see VehicleShape), merged into one
+ * mesh the first time that design is shown. A depot shows one while it builds or refits a
+ * vehicle, built up from the ground as the job goes (`build`, 0-1: a bright line rising through
+ * it, solid below, a faint outline above); a new vehicle fades out of one as it phases in. `fade`
+ * (0-1), `facing` and `build` are read every frame. Key it by the design: its shape is made once.
+ */
+function VehicleHologram({ design, fade, facing, build }: { design: VehicleDesign; fade: () => number; facing: () => number; build?: () => number }) {
   const group = useRef<THREE.Group>(null!);
+  const src = useRef<THREE.Group>(null);
   const holo = useMemo(() => hologramMaterial(), []);
-  const g = vehicleGeom(design), radii = wheelRadii(g, 1);
+  const key = JSON.stringify(design);
+  const [shape, setShape] = useState(() => SHAPES.get(key) ?? null);
+  useLayoutEffect(() => {
+    if (shape || !src.current) return;
+    const merged = mergeShape(src.current);
+    SHAPES.set(key, merged);
+    setShape(merged);
+  }, [shape, key]);
   useFrame(() => {
     const f = Math.max(0, Math.min(1, fade()));
     group.current.visible = f > 0.01;
     group.current.scale.x = facing();
-    holo.fade(f);
+    // The whole model's surfaces add up where they overlap, so it's drawn fainter than a building's.
+    holo.fade(f * 0.4);
+    // The build line, from the bottom of the wheels to the top of the model, in the world.
+    const box = shape?.boundingBox;
+    if (!build || !box) { holo.cut(Infinity); return; }
+    group.current.getWorldPosition(holoAt);
+    group.current.getWorldScale(holoScale);
+    const b = Math.max(0, Math.min(1, build()));
+    holo.cut(b >= 1 ? Infinity : holoAt.y + (box.min.y + b * (box.max.y - box.min.y)) * holoScale.y);
   });
-  const m = holo.material;
   return (
     <group ref={group}>
-      <mesh material={m}><boxGeometry args={[2 * g.hw, 0.13, 0.32]} /></mesh>
-      <mesh position={[g.boilerX, 0.19, 0]} rotation={[0, 0, Math.PI / 2]} material={m}><cylinderGeometry args={[0.09, 0.09, 0.36, 14]} /></mesh>
-      {g.stacks.map((x) => <mesh key={x} position={[x, 0.33, -0.03]} material={m}><cylinderGeometry args={[0.03, 0.026, 0.14, 8]} /></mesh>)}
-      {g.wheelXs.map((x, n) => [-0.2, 0.2].map((z) => (
-        <mesh key={`${n}${z}`} position={[x, axleY(g, radii[n]), z]} rotation={[Math.PI / 2, 0, 0]} material={m}><cylinderGeometry args={[radii[n], radii[n], 0.07, 16]} /></mesh>
-      )))}
-      {design.cargo === 'tank'
-        ? <mesh position={[-g.bucketX, g.bucketY + TANK.y, 0]} rotation={[0, 0, Math.PI / 2]} material={m}><cylinderGeometry args={[TANK.r, TANK.r, TANK.len + 0.06, 14]} /></mesh>
-        : <mesh position={[-g.bucketX, g.bucketY + 0.1, 0]} material={m}><boxGeometry args={[design.cargo === 'large' ? 0.28 : 0.22, design.cargo === 'large' ? 0.26 : 0.2, 0.3]} /></mesh>}
-      {design.drill !== 'none' && (
-        <mesh position={[g.pivotX + 0.2, g.pivotY, 0]} rotation={[0, 0, -Math.PI / 2]} material={m}><coneGeometry args={[design.drill === 'heavy' ? 0.11 : 0.09, 0.32, 12]} /></mesh>
-      )}
+      {shape ? <mesh geometry={shape} material={holo.material} />
+        : <group ref={src} visible={false}><VehicleShape design={design} /></group>}
     </group>
   );
 }
 
-/** A depot at work: the vehicle it's building or refitting, as a hologram on its deck, firming up as it goes. */
+/** A depot at work: the vehicle it's building or refitting, as a hologram on its deck, built up from the ground as it goes. */
 function DepotJob({ depot, game }: { depot: Depot; game: Game }) {
   const job = depot.job!, at = game.depotSpawn(depot, job.design);
   return (
     <group position={[at.x, at.y, Z_LANE]}>
-      <VehicleHologram design={job.design} fade={() => 0.25 + 0.75 * (depot.job?.progress ?? 1)} facing={() => 1} />
+      <VehicleHologram key={JSON.stringify(job.design)} design={job.design} fade={() => 0.8 + 0.2 * (depot.job?.progress ?? 1)} facing={() => 1}
+        build={() => depot.job?.progress ?? 1} />
     </group>
   );
 }
