@@ -161,7 +161,7 @@ costs as a girder of its length plus 2 plates for the hinge, scraps for half, an
 if its hinge's floor is dug away.
 
 **Pipes and wires** are service lines along the back wall (`src/game/services.ts`,
-`src/render/services.tsx`): copper pipes on iron brackets (`Z_PIPE`) carry water, and
+`src/render/services.tsx`): polished copper pipes on rusty iron brackets (`Z_PIPE`) carry water, and
 rubber-sheathed wires pinned flat to the rock with brass clips (`Z_WIRE`) carry power, both
 behind the struts and the drones, so they cross each other and everything else freely. Drag one
 out with the Pipe (`8`) or Wire (`9`) tool: it's routed through open cave from where you press to

@@ -10,7 +10,9 @@ import { hologramMaterial, rustMaterial } from './materials';
 import { usePick } from './pick';
 
 const MATS = {
-  pipe: rustMaterial('#a65c34', 0.3),
+  // Clean, polished copper: the pipes are new runs laid by the player, and the shine sets them
+  // apart from the rusty brackets and the rock behind.
+  pipe: new THREE.MeshStandardMaterial({ color: '#c8774a', metalness: 0.75, roughness: 0.28 }),
   bracket: rustMaterial('#3b3530', 0.6),
   wire: new THREE.MeshStandardMaterial({ color: '#211d1a', roughness: 0.85 }),
   clip: new THREE.MeshStandardMaterial({ color: '#b08d3c', metalness: 0.7, roughness: 0.4 }),
