@@ -109,9 +109,17 @@ canvas.view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action
 .res { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .res i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .res b { color: var(--text); min-width: 28px; }
-.quota { min-width: 160px; color: var(--muted); }
-.quota .bar { height: 6px; background: #2b241d; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+/* The boiler and the quota, stacked at the bar's right end */
+.gauges { display: flex; flex-direction: column; gap: 2px; width: 160px; font-size: 11px; }
+.gauges .row { display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); }
+.gauges .row b { color: var(--text); font-weight: 600; }
+.quota .bar { height: 4px; background: #2b241d; border-radius: 2px; overflow: hidden; margin-top: 2px; }
 .quota .bar div { height: 100%; background: var(--accent); transition: width 0.3s; }
+/* The main boiler's gauge: water left (a blue bar), power made against power asked for */
+.boiler .bar { height: 4px; background: #1d2330; border-radius: 2px; overflow: hidden; margin-top: 2px; }
+.boiler .bar div { height: 100%; background: #4fa3e0; transition: width 0.3s; }
+.boiler.low .bar div { background: #e0874f; }
+.boiler.short .row .kw { color: #ff7a6b; }
 
 .tools { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 24px); }
 .tools button {
@@ -421,6 +429,9 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 .tech .tnode.ready { border-color: var(--accent); }
 .tech .tnode.ready .lamp { animation: tech-pilot 1.1s ease-in-out infinite alternate; }
 .tech .tnode.short .lamp { background: #8a5a1a; }
+.tech .tnode.running { border-color: #73dcff; }
+.tech .tnode.running .lamp { background: #73dcff; box-shadow: 0 0 6px #73dcff, 0 0 0 1px #6b5636; animation: tech-pilot 0.6s ease-in-out infinite alternate; }
+.tech .tnode .progress { position: absolute; left: 0; bottom: 0; height: 3px; background: #73dcff; border-radius: 0 2px 2px 0; }
 .tech .tnode.locked { filter: saturate(0.35) brightness(0.65); }
 .tech .tnode.sel { border-color: #73dcff; box-shadow: 0 0 0 1px #73dcff, 0 0 14px rgba(115, 220, 255, 0.45), 0 3px 6px rgba(0, 0, 0, 0.6); filter: none; }
 @keyframes tech-pilot { from { background: #6a4410; box-shadow: 0 0 2px #ffb040, 0 0 0 1px #6b5636; } to { background: #ffc050; box-shadow: 0 0 8px #ffa020, 0 0 0 1px #6b5636; } }

@@ -42,6 +42,17 @@ one pad on that deck; more drones need more pads, an outpost's or a vehicle's dr
 furnace, depot, outposts, drones and the vehicle share its look: matte brass, weathered copper
 and clean iron, small violet quantum ports, red nixies, gauges and glowing circuit traces.
 
+**Its boiler and power.** The quantum core boils the boiler's water into the steam that powers
+the base (`BOILER` and `POWER_DRAW` in `src/game/tech.ts`, `Game.updatePower`). It holds 7,500
+litres and makes up to 40 kW, and every kilojoule it makes boils some water off. What draws on it:
+its lamps, the main base's drone pad while a drone charges, the furnace while it smelts, and
+research while a project runs. When the base asks for more than the boiler makes, every one of
+those works at the same fraction of its speed. Dry, the boiler falls back to 5 kW from the core
+alone, so nothing stops, but everything crawls. The base warns as its water runs down (half, a
+quarter, nearly dry, dry). The top bar's boiler gauge shows the water left and the power made
+against the power asked for; the Info card on the base says the same. Outposts' pads and
+vehicles' drone bays charge without it, for now.
+
 **Its face.** Left of the pad, the base wears a face on a widescreen green phosphor scope in a
 flat-fronted, round-cornered riveted iron box, its talk lamp, knobs, buttons and nameplate evenly
 spaced down the right
@@ -74,7 +85,9 @@ the start, and deeper. The furnace cooks whichever ore you have most of: copper 
 **outpost** (10 copper plates + 8 iron bars): a satellite base with two more landing pads and its
 own 11m dig range. It needs 2m of flat ground and must be at least 20m from any other base.
 
-**Research** (`R`) is a tree with four trunks, each rooted in a copper-plate project and branching
+**Research** (`R`) takes time: one project at a time, paid for when it starts, 30s for a
+copper-plate project, 60s for an iron one and 90s for a titanium one at full power (slower when
+the boiler can't keep up), and it can be called off for a full refund. It is a tree with four trunks, each rooted in a copper-plate project and branching
 into ones that need iron or titanium. Drones: focused lasers (mine 50% faster), then arc lasers
 (twice as fast, and cut titanium), tuned rotors (fly 25% faster) and bigger cells (batteries last
 50% longer); cargo pods (carry 9) follow the rotors, iron-core cells (twice as long) the cells, and
@@ -287,7 +300,8 @@ Settings (from the main menu) has a master volume slider and switches for each k
 cave-ins, near-collapse warnings, strut warnings, drone status, crew chatter, and invalid
 actions or hints. They are saved in the browser.
 
-Debug tools (from the main menu): *Give resources* adds 1000 of every resource, *Dig straight to
+Debug tools (from the main menu): *Give resources* adds 1000 of every resource, *Fill the boiler*
+(a toggle) keeps the boiler's water topped up, *Dig straight to
 the stockpiles* (a toggle) puts everything drones and vehicles dig into the base's stock as it's
 cut (their cargo and bins stay empty, so they never fill up), and *Drill
 hitboxes* draws what each vehicle's drill cuts over the rock (`Game.boreShape`): the circles

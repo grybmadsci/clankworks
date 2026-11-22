@@ -64,6 +64,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   cavern's struts stand clear of them. `placeDepot` stays for the showroom and tests.
 - Buildings' rust (world-space `rustMaterial`) is light and patchy; vehicles' and drones' (`local`)
   is heavier and streakier. Both are the one `rustGraph` per space, so tune it there.
+- **The boiler powers the base** (`Game.boiler`, `updatePower`; `BOILER`, `POWER_DRAW` in tech.ts):
+  powered machines work at `boiler.ratio` of their speed. Research is timed (`Game.researching`);
+  tests finish a project at once with `researchNow`.
 - **The base talks**: `info`/`warn` also `say` the line through its face (`Game.voice`, a short
   queue, with a `Mood`); the HUD types it out in a bubble pinned over the face (`HudState.voice`).
 - Driving the other way reverses; a vehicle only turns round on `turnVehicle` (Q), or the turn

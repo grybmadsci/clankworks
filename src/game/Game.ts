@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, buildableDesigns, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BOILER, POWER_DRAW, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, buildableDesigns, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { FluidPorts } from './ports';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
@@ -277,6 +277,16 @@ export class Game {
   resources: Record<Resource, number> = { ore: 0, ironOre: 0, tiOre: 0, plates: 0, ironBars: 0, tiBars: 0, scrap: 14 };
   /** Research done (TECHS ids). */
   researched = new Set<string>();
+  /** The project under way, if any: one at a time, and slower when the boiler can't keep up. */
+  researching: { id: string; progress: number } | null = null;
+  /**
+   * The main boiler (see BOILER): its water, what the base asks of it and what it makes (kW), and
+   * `ratio`, the share of its demand it meets, which every powered machine works at. `warned`: the
+   * lowest reserve warning given since it was last topped up.
+   */
+  boiler = { water: BOILER.start, demand: 0, output: 0, ratio: 1, warned: 1 };
+  /** Debug tools: keep the boiler full. */
+  fillBoiler = false;
   /** The main base first, then any outposts. */
   bases: BaseSite[] = [];
   /** Ore drones have brought home over the whole shift. */
@@ -1044,6 +1054,7 @@ export class Game {
   toggleHitboxes() { this.showHitboxes = !this.showHitboxes; }
 
   toggleDirectDeposit() { this.directDeposit = !this.directDeposit; }
+  toggleFillBoiler() { this.fillBoiler = !this.fillBoiler; }
 
   /** `n` of rock of material `m` into the stockpiles, as the depot unloads a bin. */
   private stockRock(m: number, n: number) {
@@ -1051,17 +1062,97 @@ export class Game {
     if (m === Mat.Copper) this.oreDelivered += n;
   }
 
+  /** Start researching a project: paid for up front, it runs for `researchTime` at full power. */
   research(id: string) {
     const tech = TECHS.find((t) => t.id === id);
-    if (!tech || this.researched.has(id)) return false;
+    if (!tech || this.researched.has(id) || this.researching?.id === id) return false;
+    if (this.researching) { this.warn(`${TECHS.find((t) => t.id === this.researching!.id)!.name} is still being researched: one project at a time.`, 'hints'); return false; }
     const missing = (tech.requires ?? []).filter((r) => !this.researched.has(r));
     if (missing.length) { this.warn(`Research ${missing.map((r) => TECHS.find((t) => t.id === r)!.name).join(' and ')} first.`, 'hints'); return false; }
     if (!this.pay(tech.cost)) { this.warn(`Not enough materials for ${tech.name}.`, 'hints'); return false; }
-    this.researched.add(id);
+    this.researching = { id, progress: 0 };
+    this.info(`Researching ${tech.name}.`);
+    return true;
+  }
+
+  /** Call off the project under way, refunding what it cost. */
+  cancelResearch() {
+    const r = this.researching;
+    if (!r) return;
+    const tech = TECHS.find((t) => t.id === r.id)!;
+    for (const [k, v] of Object.entries(tech.cost)) this.resources[k as Resource] += v ?? 0;
+    this.researching = null;
+    this.info(`Research on ${tech.name} called off; its materials are back in the stockpile.`);
+  }
+
+  /** Research a project and finish it at once (tests and debug levels). */
+  researchNow(id: string) {
+    if (!this.research(id)) return false;
+    this.finishResearch();
+    return true;
+  }
+
+  private finishResearch() {
+    const tech = TECHS.find((t) => t.id === this.researching!.id)!;
+    this.researching = null;
+    this.researched.add(tech.id);
     this.info(`Research complete: ${tech.name}. ${tech.effect}.`, undefined, 'elated');
     chirp(1, 4);
     this.entityVersion++;
-    return true;
+  }
+
+  /**
+   * The main boiler, each frame: what the base asks of it (lamps, charging drones on its pads, the
+   * furnace at work, research), what it can make (full output while it has water, the core's
+   * trickle once dry), and the share of the demand met, which every powered machine works at this
+   * frame. The power it makes boils its water off.
+   */
+  private updatePower(dt: number) {
+    const b = this.boiler;
+    if (this.fillBoiler) b.water = BOILER.capacity;
+    if (this.intro.phase !== 'done') { b.demand = 0; b.output = 0; b.ratio = 1; return; }
+    const charging = this.bots.filter((bot) => !bot.dead && bot.state === 'docked' && bot.battery < 100 && bot.pad.startsWith('main:')).length;
+    b.demand = POWER_DRAW.lamps + charging * POWER_DRAW.pad
+      + this.smelters.filter((sm) => sm.crafting).length * POWER_DRAW.furnace
+      + (this.researching ? POWER_DRAW.research : 0);
+    const supply = b.water > 0 ? BOILER.maxOutput : BOILER.trickle;
+    b.output = Math.min(b.demand, supply);
+    b.ratio = b.demand > 0 ? Math.min(1, supply / b.demand) : 1;
+    if (b.water > 0) b.water = Math.max(0, b.water - b.output * dt * BOILER.waterPerKJ);
+    this.boilerWarnings();
+
+    if (this.researching) {
+      this.researching.progress += (dt * b.ratio) / researchTime(TECHS.find((t) => t.id === this.researching!.id)!);
+      if (this.researching.progress >= 1) this.finishResearch();
+    }
+  }
+
+  /** The base's warnings as the boiler's water runs down, once per threshold until it's topped up again. */
+  private boilerWarnings() {
+    const b = this.boiler, level = b.water / BOILER.capacity;
+    if (level > 0.6) { b.warned = 1; return; }
+    const steps: [number, string, 'happy' | 'worried' | 'alarmed'][] = [
+      [0.5, 'The boiler is down to half its water. We\'ll need to find more before long.', 'worried'],
+      [0.25, 'The boiler is down to a quarter of its water. We need a water supply soon.', 'worried'],
+      [0.1, 'The boiler is nearly dry! Once it is, the core alone can barely keep the lights on.', 'alarmed'],
+      [0, 'The boiler has run dry. Running on the core\'s trickle: everything that needs power has slowed to a crawl.', 'alarmed'],
+    ];
+    for (const [at, text, mood] of steps) {
+      if (b.warned > at && (at === 0 ? b.water <= 0 : level <= at)) {
+        b.warned = at;
+        this.pushLog(text, 'warn');
+        this.say(text, mood);
+        chirp(-1, 2);
+        break;
+      }
+    }
+  }
+
+  /** Pour water (full cells) into the main boiler; returns what it took. */
+  fillBoilerWith(water: number) {
+    const b = this.boiler, before = b.water;
+    b.water = Math.min(BOILER.capacity, b.water + water);
+    return b.water - before;
   }
 
   /** Drone-related multipliers from research. */
@@ -2203,6 +2294,7 @@ export class Game {
     this.physics.timestep = dt;
     this.physics.step();
     this.updateDebris(dt);
+    this.updatePower(dt);
     this.updateSmelters(dt);
     this.updateVoice();
     this.updateFaceDemo();
@@ -2518,7 +2610,7 @@ export class Game {
       }
       if (s.crafting) {
         const recipe = RECIPES[s.recipe];
-        s.smeltTimer += dt * this.smeltBoost;
+        s.smeltTimer += dt * this.smeltBoost * this.boiler.ratio;
         s.hotUntil = this.time + 1.5;
         if (s.smeltTimer >= recipe.time) {
           s.crafting = false;
@@ -2639,7 +2731,9 @@ export class Game {
       // Battery: drains in the air (more with the laser on), charges on the pad. Low drones drop
       // what they're doing and fly home; they won't launch again until they're well charged.
       if (bot.state === 'docked') {
-        bot.battery = Math.min(100, bot.battery + BATTERY.charge * dt);
+        // The main base's pads charge on the boiler's power; outposts' and vehicles' charge freely.
+        const power = bot.pad.startsWith('main:') ? this.boiler.ratio : 1;
+        bot.battery = Math.min(100, bot.battery + BATTERY.charge * power * dt);
         if (bot.battery >= BATTERY.launch) bot.lowBattery = false;
       } else {
         bot.battery = Math.max(0, bot.battery - ((BATTERY.fly + (bot.state === 'digging' ? BATTERY.laser : 0)) / this.batteryBoost) * dt);

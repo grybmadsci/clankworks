@@ -82,6 +82,25 @@ export const DEPOT = {
   ramp: 2.5, rampMin: 0.75, climb: 1.5, slope: 0.6, steepest: 1.1,
 };
 
+/**
+ * The main boiler: its quantum core boils water into steam that drives the base's machinery.
+ * Water is counted in full cells of the fluid field (125 litres each: `BOILER.litres`). It holds
+ * `capacity` and starts with `start`; making power boils water off at `waterPerKJ`, so the more
+ * the base draws, the faster it runs dry. Dry, it falls back to `trickle` kW from the core alone.
+ */
+export const BOILER = { capacity: 60, start: 60, maxOutput: 40, trickle: 5, waterPerKJ: 1 / 600, litres: 125 };
+
+/**
+ * What each machine draws from the boiler while it works (kW). Short of power, every machine runs
+ * at the same fraction of its speed: the supply over the demand.
+ */
+export const POWER_DRAW = { lamps: 2, pad: 8, furnace: 15, research: 10 };
+
+/** How long a research project takes at full power (s): longer for the metals from further afield. */
+export function researchTime(t: Tech) {
+  return t.cost.tiBars ? 90 : t.cost.ironBars ? 60 : 30;
+}
+
 /** The wheeled mining vehicle: a drill on the front, a bucket on the back. */
 export const VEHICLE = {
   /** What the default design costs (see vehicleStats). */

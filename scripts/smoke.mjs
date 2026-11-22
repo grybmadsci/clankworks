@@ -728,6 +728,33 @@ try {
   check(paused.menu && paused.frozen, 'Esc opens the main menu from a building tool and pauses the game');
   check(silenced.hints === false && !silenced.logged && silenced.saved === false && !resumed.menu && !resumed.paused, 'Settings switch an alert category off (and Esc backs out of the dialogs)');
 
+  // The main boiler: it boils its water off making power, research takes time, and dry, the base
+  // runs on the core's trickle, so research (and every other powered machine) slows.
+  const power = await sim(async () => {
+    const g = window.__game, b = g.boiler, paused = g.paused;
+    g.paused = true;
+    const step = (s) => { for (let n = 0; n < s * 30; n++) g.update(1 / 30); };
+    g.fillBoilerWith(1e3);
+    const full = b.water;
+    g.resources.plates += 6;
+    const started = g.research('bellows'), second = g.research('girder1');
+    step(5);
+    const used = full - b.water, demand = b.demand, ratioFull = b.ratio, p1 = g.researching.progress;
+    b.water = 0;
+    step(5);
+    const p2 = g.researching.progress - p1, ratioDry = b.ratio, outputDry = b.output;
+    const warned = g.log.some((l) => /run dry/.test(l.text));
+    g.fillBoilerWith(1e3);
+    step(30);
+    g.paused = paused;
+    return { started, second, used, demand, ratioFull, p1, p2, ratioDry, outputDry, warned, done: g.researched.has('bellows') && !g.researching };
+  });
+  console.log('power', JSON.stringify(power));
+  check(power.used > 0 && power.demand >= 12 && power.ratioFull === 1, `the boiler boils its water off making power (${power.demand.toFixed(0)} kW asked, ${(power.used * 125).toFixed(0)} L used in 5s)`);
+  check(power.started && !power.second && Math.abs(power.p1 - 5 / 30) < 0.02 && power.done, `research takes time, one project at a time (${(power.p1 * 100).toFixed(0)}% after 5s of 30)`);
+  check(power.ratioDry < 1 && power.outputDry <= 5.01 && power.p2 < power.p1 * 0.7 && power.warned,
+    `dry, the boiler gives only the core's trickle and research slows (${(power.ratioDry * 100).toFixed(0)}% power, ${(power.p2 * 100).toFixed(1)}% research in 5s)`);
+
   // Expansion: ores by distance, research, smelting every ore, and outposts.
   const expand = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
@@ -735,9 +762,9 @@ try {
     const iron = far(8), ti = far(9);
     // Research: faster lasers; titanium can't be cut until Arc lasers.
     const boost0 = g.laserBoost;
-    g.resources.plates += 8; g.research('laser1');
+    g.resources.plates += 8; g.researchNow('laser1');
     const boost1 = g.laserBoost, cut1 = g.canCutTitanium;
-    g.resources.ironBars += 6; g.research('laser2');
+    g.resources.ironBars += 6; g.researchNow('laser2');
     const cut2 = g.canCutTitanium;
     // Smelting: the free smelter picks whichever ore is most plentiful, so clear out the copper
     // the drones have been bringing in, and any batch it's partway through.
@@ -805,7 +832,7 @@ try {
     g.placeGirder(c(ci + S(-6)), c(cj - 1), c(ci + 2));
     const gd = g.girders.at(-1);
     const girder = { span: [gd.i0 - ci, gd.i1 - ci, gd.j - cj], paid: plates0 - g.resources.plates, floor: t.isFloor(ci + S(-6) + 1, cj - 1), pitShut: !g.route(c(ci), c(cj + 2), c(ci + S(-4)), c(cj - S(3) + 0.5), 0.3), pit: [S(-6), S(-3)] };
-    g.resources.plates += 8; g.research('girder1');
+    g.resources.plates += 8; g.researchNow('girder1');
     const noRange = g.depotSite(c(ci), c(pj + 1)).error ?? 'ok';
     g.placeDepot(c(ci + S(-6)), c(cj + 1));
     const second = g.depotSite(c(ci + S(4)), c(cj + 1)).error ?? 'ok';

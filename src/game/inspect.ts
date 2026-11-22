@@ -1,7 +1,7 @@
 import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex, metres } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
-import { DEPOT, OUTPOST, RECIPES, VEHICLE, designSummary } from './tech';
+import { BOILER, DEPOT, OUTPOST, RECIPES, VEHICLE, designSummary } from './tech';
 
 /** Where the cursor ray crosses depth z (the scene's things sit at different depths). */
 export type RayAt = (z: number) => { x: number; y: number };
@@ -100,7 +100,10 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
     return {
       kind: 'base',
       title: 'Base (boiler house)',
-      lines: [`${dockedAt('main')} of ${game.padsAt(main)} drones docked on its landing pad`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${metres(DIG_RADIUS).toFixed(0)}m`],
+      lines: [
+        `Boiler water ${Math.round(game.boiler.water * BOILER.litres).toLocaleString()} of ${(BOILER.capacity * BOILER.litres).toLocaleString()} L`,
+        `Power ${game.boiler.output.toFixed(0)} of ${game.boiler.demand.toFixed(0)} kW asked${game.boiler.water > 0 ? ` (${BOILER.maxOutput} kW at most)` : ` (dry: ${BOILER.trickle} kW from the core)`}`,
+        `${dockedAt('main')} of ${game.padsAt(main)} drones docked on its landing pad`, `Drone capacity ${game.droneCapacity} across ${game.bases.length} base${game.bases.length > 1 ? 's' : ''}`, `Dig range ${metres(DIG_RADIUS).toFixed(0)}m`],
     };
   }
   for (const b of game.bases) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
-import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, techTier, type Cost, type Tech } from '../game/tech';
+import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, researchTime, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
@@ -116,9 +116,12 @@ export function Hud() {
         {RESOURCES.map((res) => <Res key={res.key} res={res.key} label={res.short} value={fmt(r[res.key])} />)}
         <Res res="drone" label="Drones" value={`${game.drones.alive}/${game.drones.capacity}`} />
         <i className="sep push" aria-hidden="true" />
-        <div className="quota">
-          <div>Quota {game.platesMade}/{game.quota} plates</div>
-          <div className="bar"><div style={{ width: `${Math.min(100, (game.platesMade / game.quota) * 100)}%` }} /></div>
+        <div className="gauges">
+          <BoilerGauge boiler={game.boiler} />
+          <div className="quota">
+            <div className="row"><span>Quota</span><b>{game.platesMade}/{game.quota} plates</b></div>
+            <div className="bar"><div style={{ width: `${Math.min(100, (game.platesMade / game.quota) * 100)}%` }} /></div>
+          </div>
         </div>
       </header>
 
@@ -218,7 +221,7 @@ export function Hud() {
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
       {game.designer && !tech && <Designer game={game} onClose={() => { sim.set({ designing: null }); force((n) => n + 1); }} />}
       {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} onDebug={() => setMenu('debug')} />}
-      {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} directDeposit={game.directDeposit} onBack={() => setMenu('main')} />}
+      {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} directDeposit={game.directDeposit} fillBoiler={game.fillBoiler} onBack={() => setMenu('main')} />}
       {menuState === 'settings' && <Settings onBack={() => setMenu('main')} />}
 
       {/* Top left: the hitbox key while the debug hitboxes are drawn, over the tutorial */}
@@ -395,7 +398,7 @@ function HitboxKey() {
 }
 
 /** Debug tools: a stock of everything, the drill hitboxes drawn over the rock, and digging straight into the stockpiles. */
-function DebugTools({ hitboxes, directDeposit, onBack }: { hitboxes: boolean; directDeposit: boolean; onBack: () => void }) {
+function DebugTools({ hitboxes, directDeposit, fillBoiler, onBack }: { hitboxes: boolean; directDeposit: boolean; fillBoiler: boolean; onBack: () => void }) {
   return (
     <div className="modal-backdrop">
       <div className="modal panel menu">
@@ -403,6 +406,7 @@ function DebugTools({ hitboxes, directDeposit, onBack }: { hitboxes: boolean; di
         <button autoFocus onClick={() => sim.call('giveResources')}>Give resources (+1000 each)</button>
         <button onClick={() => sim.call('toggleHitboxes')}>Drill hitboxes: {hitboxes ? 'on' : 'off'}</button>
         <button onClick={() => sim.call('toggleDirectDeposit')}>Dig straight to the stockpiles: {directDeposit ? 'on' : 'off'}</button>
+        <button onClick={() => sim.call('toggleFillBoiler')}>Fill the boiler: {fillBoiler ? 'on' : 'off'}</button>
         <button className="quiet" onClick={onBack}>Back</button>
       </div>
     </div>
@@ -468,11 +472,8 @@ function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
   })).sort((a, b) => PIPE_ORDER.indexOf(a.state) - PIPE_ORDER.indexOf(b.state));
   const count = String(game.researched.length).padStart(2, '0') + '/' + String(TECHS.length).padStart(2, '0');
   const selDone = has(sel.id), selReady = isReady(sel);
-  // Shown researched at once; the worker's state confirms it (or not, if it couldn't) next frame.
-  const research = (t: Tech) => {
-    sim.call('research', t.id);
-    if (!has(t.id) && isReady(t) && affords(game, t.cost)) game.researched.push(t.id);
-  };
+  const busy = game.researching, selBusy = busy?.id === sel.id;
+  const research = (t: Tech) => sim.call('research', t.id);
   return (
     <div className="tech panel">
       <div className="tech-head">
@@ -490,13 +491,14 @@ function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
           </svg>
           {TECHS.map((t) => {
             const { x, y } = nodeAt(t);
-            const state = has(t.id) ? 'done' : isReady(t) ? (affords(game, t.cost) ? 'ready' : 'short') : 'locked';
+            const state = has(t.id) ? 'done' : busy?.id === t.id ? 'running' : isReady(t) ? (affords(game, t.cost) && !busy ? 'ready' : 'short') : 'locked';
             return (
               <button key={t.id} className={`tnode ${state}${t.id === selId ? ' sel' : ''}`} style={{ left: x, top: y, width: TREE.nodeW, height: TREE.nodeH }}
                 onClick={() => setSel(t.id)} onDoubleClick={() => { research(t); force((k) => k + 1); }}>
                 <i className="lamp" />
                 <strong>{t.name}</strong>
-                <span className="cost">{has(t.id) ? <em>Researched</em> : <Chips game={game} cost={t.cost} />}</span>
+                <span className="cost">{has(t.id) ? <em>Researched</em> : busy?.id === t.id ? <em>{Math.floor(busy.progress * 100)}%</em> : <Chips game={game} cost={t.cost} />}</span>
+                {busy?.id === t.id && <i className="progress" style={{ width: `${busy.progress * 100}%` }} />}
               </button>
             );
           })}
@@ -514,11 +516,17 @@ function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
           )}
         </div>
         <div className="act">
-          {selDone ? <em>✓ Researched</em> : (
+          {selDone ? <em>✓ Researched</em> : selBusy ? (
             <>
-              <span className="cost"><Chips game={game} cost={sel.cost} /></span>
-              <button disabled={!selReady || !affords(game, sel.cost)} onClick={() => { research(sel); force((k) => k + 1); }}>
-                {selReady ? 'Research' : 'Locked'}
+              <span className="cost">{Math.floor(busy.progress * 100)}% · {Math.ceil((1 - busy.progress) * busy.time / Math.max(game.boiler.ratio, 0.01))}s left{game.boiler.ratio < 0.999 ? ' (short of power)' : ''}</span>
+              <button className="quiet" onClick={() => { sim.call('cancelResearch'); force((k) => k + 1); }}>Call off</button>
+            </>
+          ) : (
+            <>
+              <span className="cost"><Chips game={game} cost={sel.cost} /> · {researchTime(sel)}s</span>
+              <button disabled={!selReady || !affords(game, sel.cost) || !!busy} onClick={() => { research(sel); force((k) => k + 1); }}
+                title={busy ? `${TECHS.find((t) => t.id === busy.id)!.name} is under way: one project at a time` : undefined}>
+                {!selReady ? 'Locked' : busy ? 'Busy' : 'Research'}
               </button>
             </>
           )}
@@ -699,6 +707,24 @@ function BucketContents({ bucket }: { bucket: Record<number, number> }) {
           <b key={res} style={{ color: RESOURCE_COLOR[res] }}><Icon name={RESOURCE_ICON[res]} size={13} />+{n.toFixed(1)} {RESOURCE_NAME[res]?.toLowerCase()}</b>
         )) : <span>nothing worth keeping: spoil only</span>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The main boiler: a water gauge (litres left, the bar its share of a full boiler) and the power
+ * it's making against what the base asks of it, red while it can't keep up.
+ */
+function BoilerGauge({ boiler: b }: { boiler: HudState['boiler'] }) {
+  const level = b.water / b.capacity, short = b.ratio < 0.999;
+  const litres = Math.round(b.water * b.litres);
+  const title = `Main boiler: ${litres.toLocaleString()} of ${(b.capacity * b.litres).toLocaleString()} litres of water. `
+    + `Making ${b.output.toFixed(0)} kW of the ${b.demand.toFixed(0)} kW the base asks for (${b.water > 0 ? `${b.maxOutput} kW at most` : 'dry: the core\'s trickle only'}).`
+    + (short ? ` Every powered machine is running at ${Math.round(b.ratio * 100)}% speed.` : '');
+  return (
+    <div className={`boiler${level < 0.25 ? ' low' : ''}${short ? ' short' : ''}`} title={title}>
+      <div className="row"><span>Boiler</span><b>{litres.toLocaleString()} L · <span className="kw">{b.output.toFixed(0)}/{b.demand.toFixed(0)} kW</span></b></div>
+      <div className="bar"><div style={{ width: `${Math.min(100, level * 100)}%` }} /></div>
     </div>
   );
 }

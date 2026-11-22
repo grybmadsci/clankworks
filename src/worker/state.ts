@@ -4,7 +4,7 @@ import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
 import { bucketTotal, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
-import { TURN_STYLES, designParts } from '../game/tech';
+import { BOILER, TECHS, TURN_STYLES, designParts, researchTime } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -74,6 +74,8 @@ export function hudState(game: Game, now: number): HudState {
     quota: game.quota,
     hitboxes: game.showHitboxes,
     directDeposit: game.directDeposit,
+    fillBoiler: game.fillBoiler,
+    boiler: { water: game.boiler.water, capacity: BOILER.capacity, litres: BOILER.litres, demand: game.boiler.demand, output: game.boiler.output, maxOutput: BOILER.maxOutput, ratio: game.boiler.ratio },
     intro: { phase: game.intro.phase, offset: game.intro.offset },
     tool: game.tool,
     overlay: game.overlay,
@@ -95,6 +97,7 @@ export function hudState(game: Game, now: number): HudState {
       progress: step ? step.items.map((item) => item.progress?.(game) ?? null) : [],
     },
     researched: [...game.researched],
+    researching: game.researching && { ...game.researching, time: researchTime(TECHS.find((t) => t.id === game.researching!.id)!) },
     strutCost: game.strutCost,
     girderMax: game.girderMax,
     girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },

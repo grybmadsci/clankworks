@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -58,6 +58,13 @@ export interface HudState {
   hitboxes: boolean;
   /** Debug tools: digging goes straight into the stockpiles. */
   directDeposit: boolean;
+  /** Debug tools: the boiler is kept full. */
+  fillBoiler: boolean;
+  /**
+   * The main boiler: its water and what it holds (full cells of the fluid field; `litres` each),
+   * what the base asks of it and what it makes (kW), its full output, and the share of the demand met.
+   */
+  boiler: { water: number; capacity: number; litres: number; demand: number; output: number; maxOutput: number; ratio: number };
   intro: { phase: 'drill' | 'deploy' | 'done'; offset: number };
   tool: Tool;
   overlay: Overlay;
@@ -82,6 +89,8 @@ export interface HudState {
   strutConfirm: Ndc | null;
   tutorial: { step: number; checked: boolean[]; doneAt: number | null; progress: (string | null)[] };
   researched: string[];
+  /** The project under way: its progress (0-1) and how long it takes at full power (s). */
+  researching: null | { id: string; progress: number; time: number };
   strutCost: Cost;
   girderMax: number;
   /** The girder being dragged out, if any: its length and price, or why it can't go there. */
