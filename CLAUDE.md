@@ -90,6 +90,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   `finishDepotJobs`); a new vehicle phases in from `VehicleHologram` (`Vehicle.age`). A tank's
   water and hose are `Vehicle.water`/`hose`; the hose's nozzle is a fluid port (`ports.ts`, one
   port per cell: the first keeps a shared cell). `releaseWater` pours water back into the world.
+- Stuck vehicles (`checkStuck`) get K.O.I.'s offer of help; the winch is `Vehicle.winch`
+  (`toggleWinch`, `fireWinch`, `updateWinch`, a spring capped at `VEHICLE.winch.pull` times its
+  weight); `recoverVehicle` plays a sequence (`Game.recovery`, `Game.focus` steers the camera,
+  `Vehicle.ghost` fades it into its hologram) ending in a `recover` depot job.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of

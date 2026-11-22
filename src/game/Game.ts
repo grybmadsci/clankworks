@@ -44,6 +44,13 @@ const MIN_WARNED_COLLAPSE = 4;
 const G_TERRAIN = 1, G_BOT = 2, G_DEBRIS = 4, G_VEHICLE = 8;
 const groups = (member: number, filter: number) => (member << 16) | filter;
 
+/** K.O.I.'s walk through recovering a stuck vehicle, when the player takes up its offer of help. */
+const RECOVERY_TALK: { text: string; mood: Mood }[] = [
+  { text: 'Right, two ways out. First, the winch every vehicle carries: press H to ready it, then click where to anchor the cable, in any direction. Rock, a strut or a girder will hold it.', mood: 'happy' },
+  { text: 'W winds the cable in and S lets it out. It pulls harder than the engine, but it only reaches about six metres, and an anchor in soft dirt can tear out, so pick sound rock.', mood: 'neutral' },
+  { text: 'Winch up to a girder from underneath and it\'ll hop up on top. H again, or a right-click, lets the cable go.', mood: 'happy' },
+  { text: 'If that fails, open the vehicle\'s depot (click it, or press V) and press Recover. I\'ll bring it home, but whatever it\'s carrying gets dumped where it stands, bin or tank.', mood: 'worried' },
+];
 /** What K.O.I. says when a tutorial step is done. */
 const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
 const VEHICLE_NAMES = ['Digby', 'Old Bessie', 'Rumbletum', 'Grindle', 'Mudlark', 'Clodhopper'];
@@ -173,7 +180,7 @@ export interface Depot {
    * A vehicle it's building, or refitting (rebuilding one parked on it to a new design, under the
    * same name), drawn as a hologram on its deck: `progress` 0-1, slower when power is short.
    */
-  job: null | { kind: 'build' | 'refit'; design: VehicleDesign; name?: string; progress: number };
+  job: null | { kind: 'build' | 'refit' | 'recover'; design: VehicleDesign; name?: string; progress: number };
 }
 /** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
 export type DepotSide = { run: number; y: number } | null;
@@ -255,6 +262,15 @@ export interface Vehicle {
   hose: { down: boolean; len: number; port: FluidPort | null; idle: number };
   /** Seconds since it phased in from its hologram (see VEHICLE.phaseIn). */
   age: number;
+  /**
+   * Its winch: readied (`aim`, for a click to fire it) or hooked onto `anchor` (rock, a strut or a
+   * girder) with `len` of cable out. `strain`: seconds it has pulled hard on soft ground.
+   */
+  winch: { aim: boolean; anchor: null | { x: number; y: number; kind: 'rock' | 'strut' | 'girder'; soft: boolean; j: number }; len: number; strain: number };
+  /** Stuck detection while driven: recent samples (time, throttle held, where), and whether K.O.I. has offered help. */
+  stuck: { samples: { t: number; held: boolean; x: number; y: number }[]; offered: boolean; since: Vec | null };
+  /** How far it has faded into its hologram (0-1), while it's being recovered. */
+  ghost: number;
 }
 
 /** Cells of rock in a vehicle's bucket. */
@@ -303,6 +319,12 @@ export class Game {
   boiler = { water: BOILER.start, demand: 0, output: 0, ratio: 1, warned: 1 };
   /** Debug tools: keep the boiler full. */
   fillBoiler = false;
+  /** Where the camera should look, while something plays out (a recovery); null: as usual. */
+  focus: Vec | null = null;
+  /** Where the mouse points in the world (set by the camera rig each frame), for aiming the winch. */
+  pointer: Vec | null = null;
+  /** A vehicle being recovered to its depot: the sequence's clock (see VEHICLE.recover). */
+  recovery: { v: Vehicle; depot: Depot; t: number; dumped: boolean } | null = null;
   /** Water being poured back into the world (a scrapped tank, say): a source port and what's left to give. */
   pours: { port: FluidPort; left: number; stuck: number }[] = [];
   /** The main base first, then any outposts. */
@@ -1062,6 +1084,7 @@ export class Game {
   /** Apply the current tool at a world position. `drag` is true for painting while held. */
   useTool(x: number, y: number, drag: boolean) {
     if (this.intro.phase !== 'done') return;
+    if (this.driving?.winch.aim) { if (!drag) this.fireWinch(this.driving, x, y); return; }
     switch (this.tool) {
       case 'select': if (!drag) this.selectAt(x, y); break;
       case 'dig': this.designate(x, y, BRUSH.dig, true); break;
@@ -1083,6 +1106,9 @@ export class Game {
   /** Right-click: back to the plain Select cursor, dropping any drag and getting out of a vehicle. */
   resetCursor() {
     if (this.intro.phase !== 'done') return;
+    // Right-click lets a readied or hooked winch go, before it gets out of the vehicle.
+    const w = this.driving?.winch;
+    if (w && (w.aim || w.anchor)) { this.releaseWinch(this.driving!); return; }
     this.tool = 'select';
     this.girderDrag = null;
     this.driving = null;
@@ -1838,7 +1864,8 @@ export class Game {
   private updateDepots(dt: number) {
     for (const depot of this.depots) {
       const job = depot.job;
-      if (!job) continue;
+      // A recovery's progress follows its sequence (see updateRecovery).
+      if (!job || job.kind === 'recover') continue;
       const power = depot.baseId === 'main' ? this.boiler.ratio : 1;
       job.progress += (dt * power) / (job.kind === 'build' ? VEHICLE.buildTime : VEHICLE.refitTime);
       if (job.progress < 1) continue;
@@ -1900,6 +1927,170 @@ export class Game {
     if (v === this.driving) this.drive.drill = h.down;
   }
 
+  // ---------------------------------------------------------------- winch and recovery
+
+  /** Where the winch's cable leaves the vehicle: the deck stand over its middle (world units). */
+  winchMount(v: Vehicle) {
+    const p = v.body.translation(), a = v.body.rotation(), ly = v.geom.bayY;
+    return { x: p.x - ly * Math.sin(a), y: p.y + ly * Math.cos(a) };
+  }
+
+  /** H: ready the winch of the vehicle being driven (a click then fires it), or let it go. */
+  toggleWinch() {
+    const v = this.driving;
+    if (!v || this.recovery?.v === v) return;
+    if (v.winch.aim || v.winch.anchor) return this.releaseWinch(v);
+    v.winch.aim = true;
+    this.info('Winch ready: click where to anchor the cable. W winds it in, S lets it out; H or right-click lets go.', 'hints');
+  }
+
+  releaseWinch(v: Vehicle) {
+    v.winch.aim = false;
+    v.winch.anchor = null;
+    v.winch.strain = 0;
+  }
+
+  /** Fire the winch's cable toward (x, y): it hooks onto the first rock, strut or girder it meets within reach. */
+  fireWinch(v: Vehicle, x: number, y: number) {
+    const m = this.winchMount(v), t = this.terrain, d = Math.hypot(x - m.x, y - m.y);
+    if (d < 0.05) return;
+    const ux = (x - m.x) / d, uy = (y - m.y) / d;
+    for (let r = 0.25; r <= VEHICLE.winch.reach; r += CELL / 3) {
+      const px = m.x + ux * r, py = m.y + uy * r, i = Math.floor(px / CELL), j = Math.floor(py / CELL);
+      if (!t.inBounds(i, j)) break;
+      const k = cellIndex(i, j);
+      const kind = t.girder[k] ? 'girder' : t.strut[k] ? 'strut' : t.isSolid(i, j) ? 'rock' : null;
+      if (!kind) continue;
+      // Rock it hooks into is anchored a little short of where it hit; soft ground can tear out.
+      const mat = t.material[k], soft = kind === 'rock' && (mat === Mat.Dirt || mat === Mat.Rubble);
+      v.winch = { aim: false, anchor: { x: px - ux * 0.04, y: py - uy * 0.04, kind, soft, j }, len: r, strain: 0 };
+      chirp(1, 2);
+      return;
+    }
+    this.warn(`Nothing for the winch to anchor to within ${metres(VEHICLE.winch.reach).toFixed(0)}m that way.`, 'hints');
+  }
+
+  /**
+   * The winch at work: W winds the cable in, S lets it out, and it pulls the vehicle toward its
+   * anchor when the cable is taut, harder than the engine can drive it. An anchor in soft ground
+   * pulled hard tears out; winching up to a girder from below hops the vehicle up onto it.
+   */
+  private updateWinch(v: Vehicle, input: { tilt: number }, dt: number) {
+    const w = v.winch, a = w.anchor;
+    if (!a) return;
+    w.len = Math.max(0.3, Math.min(VEHICLE.winch.reach, w.len - input.tilt * VEHICLE.winch.wind * dt));
+    const m = this.winchMount(v), dx = a.x - m.x, dy = a.y - m.y, d = Math.hypot(dx, dy);
+    const ux = dx / d, uy = dy / d, vel = v.body.linvel(), out = -(vel.x * ux + vel.y * uy);
+    const mass = v.body.mass() + v.wheels.reduce((s, b) => s + b.mass(), 0), cap = mass * 9.81 * VEHICLE.winch.pull;
+    const stretch = d - w.len;
+    let pull = 0;
+    if (stretch > 0) {
+      pull = Math.min(cap, mass * (stretch * 40 + Math.max(0, out) * 8));
+      v.body.applyImpulse({ x: ux * pull * dt, y: uy * pull * dt }, true);
+    }
+    // Soft ground gives way under a hard pull.
+    w.strain = a.soft && pull > cap * 0.6 ? w.strain + dt : 0;
+    if (w.strain > VEHICLE.winch.tearAfter) {
+      this.gpu?.burst(a.x, a.y, 30, Mat.Dirt, 1.5, 0.15);
+      this.releaseWinch(v);
+      return this.warn(`The winch's anchor tore out of the soft ground. Try sound rock, a strut or a girder.`, 'hints');
+    }
+    // Up against a girder's underside: hop up onto it.
+    const p = v.body.translation(), under = a.j * CELL, top = p.y + v.geom.hh + 0.12;
+    if (a.kind === 'girder' && p.y < under && top >= under - 0.08 && Math.abs(p.x - a.x) < v.geom.hw + 0.3) {
+      const lift = (a.j + 1) * CELL - (p.y + v.geom.wheelY - v.geom.wheelR) + 0.06;
+      for (const b of [v.body, ...v.wheels]) {
+        const q = b.translation();
+        b.setTranslation({ x: q.x, y: q.y + lift }, true);
+        b.setLinvel({ x: 0, y: 1.2 }, true);
+      }
+      this.releaseWinch(v);
+      chirp(1, 3);
+      this.info(`${v.name} hops up onto the girder.`, 'hints');
+    }
+  }
+
+  /**
+   * Is the vehicle being driven stuck? Completely under water, or the throttle held for most of
+   * the last few seconds while it hardly moved. K.O.I. offers help once, until it gets going again.
+   */
+  private checkStuck(v: Vehicle, input: { throttle: number }) {
+    const st = v.stuck, p = v.body.translation(), cfg = VEHICLE.stuck;
+    st.samples.push({ t: this.time, held: input.throttle !== 0, x: p.x, y: p.y });
+    while (st.samples.length && st.samples[0].t < this.time - cfg.window) st.samples.shift();
+    // Moving freely again (well away from where help was offered): it can be offered again.
+    if (st.offered && st.since && Math.hypot(p.x - st.since.x, p.y - st.since.y) > 2) { st.offered = false; st.since = null; }
+    if (st.offered || this.koiOffer || this.koiTalk) return;
+    let held = 0;
+    for (let n = 1; n < st.samples.length; n++) if (st.samples[n].held) held += st.samples[n].t - st.samples[n - 1].t;
+    const xs = st.samples.map((s) => s.x), ys = st.samples.map((s) => s.y);
+    const moved = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const f = this.gpu?.fluidSnapshot, wet = (x: number, y: number) => {
+      const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
+      return !!f && this.terrain.inBounds(i, j) && f[cellIndex(i, j) * 4] > 0.8;
+    };
+    const top = this.winchMount(v), submerged = wet(p.x, p.y) && wet(top.x, top.y);
+    if (!submerged && !(held > cfg.held && moved < cfg.moved)) return;
+    st.offered = true;
+    st.since = { x: p.x, y: p.y };
+    this.makeKoiOffer('stuck', 'Uh oh, looks like you\'re stuck! Let me know if you want a hand!', () => RECOVERY_TALK, 40);
+  }
+
+  /**
+   * Recover a depot's vehicle, wherever it is: the camera goes to it, it fades into its hologram
+   * and dumps what it carries where it stands (a bin's load spills, a tank's water pours out), then
+   * the camera comes back to the depot, where it phases back in. Free, but it takes a moment.
+   */
+  recoverVehicle(depotId: number) {
+    const depot = this.depots.find((d) => d.id === depotId), v = depot && this.vehicleOf(depot);
+    if (!depot || !v) return this.warn('That depot has no vehicle out to recover.', 'hints');
+    if (this.parkedAt(depot)) return this.warn(`${v.name} is already home.`, 'hints');
+    if (depot.job || this.recovery) return this.warn('Busy: one thing at a time.', 'hints');
+    this.releaseWinch(v);
+    if (this.driving === v) this.driving = null;
+    this.designing = null;
+    this.recovery = { v, depot, t: 0, dumped: false };
+    this.info(`Recovering ${v.name}.`);
+  }
+
+  private updateRecovery(dt: number) {
+    const r = this.recovery;
+    if (!r) return;
+    const { to, fade, back } = VEHICLE.recover, v = r.v;
+    r.t += dt;
+    if (!v.removed) {
+      const p = v.body.translation();
+      this.focus = { x: p.x, y: p.y + 0.6 };
+      v.ghost = Math.max(0, Math.min(1, (r.t - to) / fade));
+      // Halfway faded, it lets go of its load.
+      if (!r.dumped && v.ghost > 0.5) {
+        r.dumped = true;
+        const spilled = this.spill(p.x, p.y, v.bucket, 0);
+        v.bucket = {};
+        if (v.water > 0.01) this.releaseWater(p.x, p.y + 0.1, v.water);
+        if (spilled || v.water > 0.01) this.pushLog(`${v.name} dumped its load where it stood.`, 'info');
+        v.water = 0;
+      }
+      if (r.t >= to + fade) {
+        this.removeVehicle(v);
+        r.depot.job = { kind: 'recover', design: v.design, name: v.name, progress: 0 };
+        this.entityVersion++;
+      }
+      return;
+    }
+    const job = r.depot.job!;
+    this.focus = { x: r.depot.x, y: r.depot.y + 1 };
+    job.progress = Math.min(1, (r.t - to - fade) / back);
+    if (job.progress < 1) return;
+    r.depot.job = null;
+    this.entityVersion++;
+    const nv = this.spawnVehicle(this.depotSpawn(r.depot, job.design), r.depot.id, job.design, job.name);
+    this.recovery = null;
+    this.focus = null;
+    this.info(`${nv.name} is back at the depot.`);
+    chirp(1, 4);
+  }
+
   /** Where a vehicle of `design` stands on a depot's deck: centred by its drawn length. */
   depotSpawn(depot: Depot, design: VehicleDesign) {
     const g = vehicleGeom(design), front = g.pivotX + (design.drill === 'none' ? 0.05 : g.drillLen), back = g.binOnDeck ? g.hw : g.bucketX + 0.12;
@@ -1937,6 +2128,7 @@ export class Game {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
+      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -2353,7 +2545,8 @@ export class Game {
         v.wheels[n].wakeUp();
       });
       if (throttle) for (const w of v.wheels) w.wakeUp();
-      v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));
+      // With the winch hooked on, W/S wind its cable instead of aiming the drill.
+      if (!v.winch.anchor) v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));
       const p = v.body.translation();
       if (p.y < -2) { this.removeVehicle(v); continue; }
 
@@ -2367,6 +2560,8 @@ export class Game {
       }
       v.age += dt;
       if (v.design.cargo === 'tank') this.updateHose(v, dt);
+      if (v.winch.anchor) this.updateWinch(v, input, dt);
+      if (v === this.driving) this.checkStuck(v, input);
       v.drilling = input.drill && !v.turn && load < cap && v.design.drill !== 'none';
       if (input.drill && load >= cap && v.design.drill !== 'none') {
         // The drill is a toggle: a full bucket switches it off.
@@ -2547,6 +2742,7 @@ export class Game {
     this.updateDebris(dt);
     this.updatePower(dt);
     this.updateDepots(dt);
+    this.updateRecovery(dt);
     this.updatePours(dt);
     this.updateSmelters(dt);
     this.updateVoice();

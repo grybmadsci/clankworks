@@ -145,6 +145,19 @@ export const VEHICLE = {
   refitTime: 4,
   /** How long a new vehicle takes to phase in from its hologram (s). */
   phaseIn: 1,
+  /**
+   * The winch every vehicle carries (world units): its cable's reach, how fast it winds, and how
+   * hard it pulls, as a multiple of the vehicle's weight (more than the engine can). An anchor in
+   * soft ground tears out after pulling hard for `tearAfter` seconds.
+   */
+  winch: { reach: 5, wind: 0.7, pull: 2.5, tearAfter: 1.2 },
+  /**
+   * When a driven vehicle counts as stuck: the throttle held for more than `held` seconds of any
+   * `window`, while it moved less than `moved` (world units; half a metre of terrain).
+   */
+  stuck: { window: 5, held: 4, moved: 0.42 },
+  /** How long recovering a vehicle to its depot takes, as its stages play out (s): to it, fading and dumping, back. */
+  recover: { to: 1.2, fade: 1.4, back: 1.4 },
   /** Steepest pitch (radians) the wheels keep their grip at while driving uphill (see updateVehicles). */
   grip: 0.6,
 };

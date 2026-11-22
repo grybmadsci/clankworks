@@ -92,6 +92,7 @@ export function Hud() {
       if (e.key === 'b') sim.call('buildBot');
       if (e.key === 'v') sim.call('openDesigner');
       if (game.driving && e.key === 'g') sim.call('callDrone');
+      if (game.driving && e.key === 'h') sim.call('toggleWinch');
       if (game.driving && e.key === 'e') sim.call('dumpBucket');
       // Q turns the vehicle round (F too, as it used to); driving the other way reverses.
       if (game.driving && (e.key === 'q' || e.key === 'f')) sim.call('turnVehicle');
@@ -228,6 +229,9 @@ export function Hud() {
             {game.driving.hasDrill && <> · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'}</>}
             {game.driving.tank && <> · <kbd>Space</kbd> hose {game.driving.tank.hose === 'up' ? 'up' : <b className="on">{game.driving.tank.hose}</b>}</>}
             {game.driving.canTip && <> · <kbd>E</kbd> tip out the bin</>}
+            {' '}· <kbd>H</kbd> winch {game.driving.winch.state === 'off' ? '' : game.driving.winch.state === 'aim'
+              ? <b className="on">ready: click to fire</b>
+              : <b className="on">on a {game.driving.winch.anchor}: <kbd>W</kbd><kbd>S</kbd> wind</b>}
             {!game.driving.tank && <> · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'}</>}
             {' '}· <kbd>Q</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out
           </p>

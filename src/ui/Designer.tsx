@@ -79,8 +79,8 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
             <div><small>Scale</small>1 : 20</div>
             <div><small>Sheet</small>1 of 1</div>
           </div>
-          {job ? <div className="stamp">{job.kind === 'build' ? 'Building' : 'Refitting'} {job.name}<small>{Math.floor(job.progress * 100)}% done</small></div>
-            : info.out && !refit && <div className="stamp">{info.out} is out<small>One vehicle per depot: park it here to refit it, or scrap it to build another</small></div>}
+          {job ? <div className="stamp">{job.kind === 'build' ? 'Building' : job.kind === 'refit' ? 'Refitting' : 'Recovering'} {job.name}<small>{Math.floor(job.progress * 100)}% done</small></div>
+            : info.out && !refit && <div className="stamp">{info.out} is out<small>One vehicle per depot: park it here to refit it, recover it, or scrap it to build another</small></div>}
         </div>
         <div className="parts">
           {SLOTS.map(({ slot, label, tag, choices }) => (
@@ -104,7 +104,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
       <div className="tech-detail designer-act">
         <div>
           <h4>{refit?.name ?? (name.trim() || info.nextName)} <small>{stats.wheels} axles · {stats.mass.toFixed(1)} t</small></h4>
-          <p>{job ? `The depot is ${job.kind === 'build' ? 'building' : 'refitting'} ${job.name}.`
+          <p>{job ? `The depot is ${job.kind === 'build' ? 'building' : job.kind === 'refit' ? 'refitting' : 'recovering'} ${job.name}.`
             : refit?.unloading ? `${refit.name} is still unloading.`
             : info.out && !refit ? `${info.out} is out from this depot.`
             : stats.errors.length ? stats.errors.join(' ') : climbNote(stats)}</p>
@@ -116,6 +116,10 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
               {Object.keys(change.back).length > 0 && <span className="refund">back <Chips game={game} cost={change.back} /></span>}
             </span>
           ) : <span className="cost"><Chips game={game} cost={stats.cost} /></span>}
+          {info.recoverable && info.out && (
+            <button title={`Bring ${info.out} home: whatever it's carrying is dumped where it stands`}
+              onClick={() => { sim.call('recoverVehicle', info.depotId); onClose(); }}>Recover {info.out}</button>
+          )}
           <button disabled={!can} onClick={build}>{refit ? 'Refit' : 'Build'}</button>
         </div>
       </div>

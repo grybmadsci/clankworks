@@ -137,6 +137,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null, turnStyle: 'turntable',
       drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: { 1: 30 }, braceAt: 0, crawl: Infinity, slipping: false,
       upset: 0, unloading: false, fullWarned: false, removed: false, water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
+      winch: { aim: true, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0,
     } as unknown as Vehicle;
     // A tank hauler too, its hose paid out, as it phases in from its hologram.
     const tankDesign: VehicleDesign = { ...DEFAULT_DESIGN, cargo: 'tank', drill: 'none' };
@@ -144,6 +145,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       ...vehicle, id: -2, design: tankDesign, geom: vehicleGeom(tankDesign), stats: vehicleStats(tankDesign, 40), axles: vehicleGeom(tankDesign).wheelXs,
       wheelRs: wheelRadii(vehicleGeom(tankDesign), 1), body: still(-2.2, 0.3), wheels: [still(-2.45, 0.18), still(-1.95, 0.18)],
       water: 12, hose: { down: true, len: 0.4, port: null, idle: 0 },
+      winch: { aim: false, anchor: { x: -3, y: 1.5, kind: 'rock', soft: false, j: 0 }, len: 1, strain: 0 },
     } as unknown as Vehicle;
     const debris = { id: -1, cells: [{ x: 0, y: 0, mat: 2 }, { x: CELL, y: 0, mat: 3 }], removed: false, body: still(-0.5, 1.5) } as unknown as Debris;
     // The base's stockpiles and decorations once deployed, and a strut's grout footing (struts
@@ -1770,6 +1772,8 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const screw = useRef<THREE.Mesh>(null!);
   const sight = useRef<THREE.Mesh>(null);
   const hose = useRef<THREE.Group>(null!);
+  const cable = useRef<THREE.Group>(null!);
+  const aim = useRef<THREE.Group>(null!);
   const state = useMemo(() => ({ spin: 0, puff: 0, fly: 0, flySpeed: 0 }), []);
   const tank = vehicle.design.cargo === 'tank';
   const g = vehicle.geom, d = vehicle.design, hw = g.hw, fx = g.foreX, designKey = JSON.stringify(d);
@@ -1807,6 +1811,22 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     bit.current.rotation.x = state.spin;
     // Each cone rolls on its journal against the rock, a little faster than the bit and the other way.
     for (const c of cones.current) c.rotation.y = -state.spin * 1.4;
+    // Being recovered, it fades into its hologram (drawn over it); most of the way, it's gone.
+    body.current.visible = vehicle.ghost < 0.65;
+    // The winch's cable, from the deck stand to its anchor; readied, a faint line toward the mouse.
+    const w = vehicle.winch, mount = game.winchMount(vehicle);
+    // (Preload's stand-ins aim theirs off to one side, so its line compiles with the rest.)
+    const to = w.anchor ?? (w.aim && game.driving === vehicle ? game.pointer : w.aim && vehicle.id < 0 ? { x: mount.x + 1, y: mount.y } : null);
+    const line = w.anchor ? cable.current : aim.current;
+    cable.current.visible = !!w.anchor;
+    aim.current.visible = !w.anchor && !!to;
+    if (to) {
+      let dx = to.x - mount.x, dy = to.y - mount.y, len = Math.hypot(dx, dy);
+      if (!w.anchor && len > VEHICLE.winch.reach) { dx *= VEHICLE.winch.reach / len; dy *= VEHICLE.winch.reach / len; len = VEHICLE.winch.reach; }
+      line.position.set(mount.x, mount.y, Z_LANE);
+      line.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+      line.scale.set(1, Math.max(0.001, len), 1);
+    }
     // A tank's sight glass shows the water aboard; its hose hangs straight down from the reel.
     if (tank) {
       const level = vehicle.water / Math.max(1, vehicle.stats.tank);
@@ -2007,8 +2027,15 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         </group>
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
-        {/* Just built (or refitted): its hologram fading as it phases in */}
-        {vehicle.age < VEHICLE.phaseIn && <VehicleHologram design={d} fade={() => 1 - vehicle.age / VEHICLE.phaseIn} facing={() => vehicle.facing} />}
+        {/* Just built (or refitted): its hologram fading as it phases in; being recovered, fading in over it */}
+        <VehicleHologram design={d} fade={() => Math.max(1 - vehicle.age / VEHICLE.phaseIn, vehicle.ghost)} facing={() => vehicle.facing} />
+      </group>
+      {/* The winch's cable, in the world: `scale.y` long, from the deck stand toward its anchor */}
+      <group ref={cable} visible={false}>
+        <mesh position={[0, 0.5, 0]} material={VEHICLE_MATS.tyre}><cylinderGeometry args={[0.007, 0.007, 1, 6]} /></mesh>
+      </group>
+      <group ref={aim} visible={false}>
+        <mesh position={[0, 0.5, 0]}><cylinderGeometry args={[0.005, 0.005, 1, 6]} /><meshBasicMaterial color={[2.4, 1.5, 0.4]} transparent opacity={0.6} /></mesh>
       </group>
       {/* A tank's hose, in the world: hanging from its reel, `scale.y` paid out */}
       <group ref={hose} visible={false}>

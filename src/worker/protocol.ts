@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -80,6 +80,8 @@ export interface HudState {
     hasDrill: boolean; canTip: boolean;
     /** Its tank, if it has one: water aboard and what it holds (full cells; `litres` each), and its hose. */
     tank: null | { water: number; cap: number; litres: number; hose: 'up' | 'lowering' | 'down' | 'reeling' };
+    /** Its winch: off, readied (a click fires it), or hooked on with this much cable out (world units). */
+    winch: { state: 'off' | 'aim' | 'hooked'; len: number; anchor: string | null };
     bay: null | { drone: string | null; aboard: boolean };
   };
   /** What a small bin holds, with the bucket research done so far. */
@@ -94,7 +96,9 @@ export interface HudState {
     /** The vehicle parked on the depot, which the panel refits rather than builds: its name and design. */
     refit: null | { name: string; design: VehicleDesign; unloading: boolean };
     /** What the depot is building or refitting, and how far along it is (0-1). */
-    job: null | { kind: 'build' | 'refit'; name: string; progress: number };
+    job: null | { kind: 'build' | 'refit' | 'recover'; name: string; progress: number };
+    /** Its vehicle is out (not parked here) and can be recovered to it. */
+    recoverable: boolean;
   };
   strutConfirm: Ndc | null;
   tutorial: { step: number; checked: boolean[]; doneAt: number | null; progress: (string | null)[] };

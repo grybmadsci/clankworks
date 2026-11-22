@@ -324,6 +324,68 @@ try {
   check(tanker.unloaded.parked && tanker.unloaded.tank === 0 && tanker.unloaded.boiler > 29.5 && tanker.unloaded.boiler <= 30, `parked on the depot, a tank empties into the boiler (${JSON.stringify(tanker.unloaded)})`);
   check(tanker.job === 'refit' && tanker.refit?.name === tanker.name && tanker.refit.design.cargo === 'small' && tanker.refit.design.drill === 'light' && tanker.refit.plates === -1,
     `a vehicle parked on its depot is refitted under the same name, paying only for what's added (${JSON.stringify(tanker.refit)})`);
+  // A fresh debug level for these: the checks above leave the ground round the depot dug about.
+  await page.keyboard.press('Escape');
+  await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Load debug level' }).click()]);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  await waitSim(() => !!window.__game?.debug && window.__game.time > 1, null, { timeout: 60000 });
+  // Stuck, winch and recovery: a vehicle held fast while the throttle is down gets K.O.I.'s offer
+  // of help (taken up, it walks through recovery); its winch hooked onto the ceiling hauls it up;
+  // and Recover brings it home to the depot, dumping its load where it stood.
+  const rescue = await sim(async () => {
+    const g = window.__game, d = g.layout.depot, paused = g.paused;
+    g.paused = true;
+    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    const depot = g.depots.find((o) => o.baseId === 'main');
+    for (const o of [...g.vehicles]) g.removeVehicle(o);
+    g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
+    const v = g.vehicles.find((o) => o.depotId === depot.id);
+    await step(1);
+    g.koiOffer = null; g.koiTalk = null;
+    // Off the depot, then held fast with the throttle down.
+    for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + 2.2, y: q.y }, true); }
+    await step(1.5);
+    g.driving = v;
+    v.body.lockTranslations(true, true);
+    g.drive = { throttle: 1, tilt: 0, drill: false };
+    await step(5);
+    const offer = g.koiOffer?.id ?? null;
+    g.koiClick();
+    const talk = g.koiTalk?.lines.length ?? 0;
+    for (let n = 0; n < 4; n++) g.koiNext();
+    g.drive = { throttle: 0, tilt: 0, drill: false };
+    v.body.lockTranslations(false, true);
+    await step(1);
+    // The winch, fired at the ceiling overhead and wound in.
+    const p0 = v.body.translation(), m = g.winchMount(v);
+    g.toggleWinch();
+    g.fireWinch(v, m.x, m.y + 6);
+    const hooked = v.winch.anchor?.kind ?? null, len0 = v.winch.len;
+    g.drive = { throttle: 0, tilt: 1, drill: false };
+    await step(2.5);
+    const lifted = v.body.translation().y - p0.y, len1 = v.winch.len;
+    g.resetCursor();
+    const released = !v.winch.anchor && g.driving === v;
+    g.drive = { throttle: 0, tilt: 0, drill: false };
+    await step(2);
+    // Recover, with something in the bin.
+    v.bucket = { 1: 5 };
+    const away = !g.parkedAt(depot), solid = () => { let n = 0; for (let k = 0; k < g.terrain.density.length; k++) if (g.terrain.density[k] > 0.5) n++; return n; };
+    const s0 = solid();
+    g.recoverVehicle(depot.id);
+    const focused = [];
+    for (let n = 0; n < 12; n++) { await step(0.5); focused.push(!!g.focus); }
+    const home = g.vehicles.find((o) => o.depotId === depot.id);
+    await step(1.5);
+    g.paused = paused;
+    return { offer, talk, hooked, len0, len1, lifted, released, away, spilled: solid() - s0, focused: focused.filter(Boolean).length, home: !!home && !!g.parkedAt(depot), name: home?.name === v.name, empty: home && Object.keys(home.bucket).length === 0, focusAfter: g.focus };
+  });
+  console.log('rescue', JSON.stringify(rescue));
+  check(rescue.offer === 'stuck' && rescue.talk === 4, `a vehicle that won't budge with the throttle down gets K.O.I.'s offer of help, which walks through recovery (${rescue.offer}, ${rescue.talk} lines)`);
+  check(rescue.hooked === 'rock' && rescue.len1 < rescue.len0 - 0.5 && rescue.lifted > 0.3 && rescue.released,
+    `the winch hooks onto the rock overhead and winds the vehicle up toward it; right-click lets it go (${rescue.lifted.toFixed(2)} up, cable ${rescue.len0.toFixed(2)} → ${rescue.len1.toFixed(2)})`);
+  check(rescue.away && rescue.home && rescue.name && rescue.empty && rescue.spilled === 5 && rescue.focused >= 6 && rescue.focusAfter === null,
+    `Recover brings a vehicle home to its depot, dumping its load where it stood, the camera following along (${JSON.stringify(rescue)})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

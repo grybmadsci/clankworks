@@ -211,6 +211,19 @@ power is short), shown as a hologram of the vehicle firming up on its deck; the 
 phases in out of it. With its vehicle parked on its deck, the depot's panel refits it instead:
 change its parts, paying for what's added and getting back what comes off (4s, the same name).
 
+**Stuck, winch and recovery.** Being stuck never disables a vehicle. When the one being driven
+is completely under water, or the throttle has been held for more than 4s of any 5s while it
+moved less than half a metre, K.O.I. offers help once ("Uh oh, looks like you're stuck!");
+taking it up walks through the two ways out. Every vehicle carries a **winch**: `H` readies it,
+a click fires its cable toward the mouse in any direction, and it hooks onto the first rock,
+strut or girder within about 6m; `W`/`S` then wind it in and out (instead of aiming the drill),
+and `H` or a right-click lets go. It pulls harder than the engine, but an anchor in soft dirt or
+rubble pulled hard tears out, and winching up to a girder from underneath hops the vehicle up onto
+it. Failing that, the depot's panel offers **Recover**: free, but it plays out over a few seconds:
+the camera goes to the vehicle, which fades into its hologram and dumps whatever it carries where
+it stands (a bin's load spills, a tank's water pours out), then comes back to the depot, where
+the vehicle phases in again.
+
 **Water tank.** Fitted with the tank (and no drill), a vehicle hauls water. `Space` lowers its
 hose from the reel at the back of the tank: it pays out straight down until it meets the ground
 or its 1.5m reach, and its nozzle draws water out of the fluid simulation (a fluid port; see
@@ -359,7 +372,7 @@ The toolbar has three sections:
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
-| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `Q`, right-click | Drive (forward or in reverse), aim the drill, toggle the drill, tip out the bin (Tipping bin research), request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
+| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `H`, `Q`, right-click | Drive (forward or in reverse), aim the drill (or wind the winch), toggle the drill (or a tank's hose), ready or release the winch (`H`; a click fires it), tip out the bin (Tipping bin research), request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 

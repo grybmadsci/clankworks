@@ -65,6 +65,7 @@ function designerState(game: Game, depot: Depot): NonNullable<HudState['designer
     depotId: depot.id, design: { ...depot.design }, out: out?.name ?? null, nextName: game.nextVehicleName,
     refit: parked ? { name: parked.name, design: { ...parked.design }, unloading: bucketTotal(parked) > 0.01 || parked.water > 0.01 } : null,
     job: depot.job && { kind: depot.job.kind, name: depot.job.name ?? game.nextVehicleName, progress: depot.job.progress },
+    recoverable: !!out && !parked && !depot.job && !game.recovery,
   };
 }
 
@@ -97,6 +98,7 @@ export function hudState(game: Game, now: number): HudState {
       id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), cap: game.bucketCap(d), pickup: d.pickup,
       pickupDrones: game.bots.filter((b) => !b.dead && b.pickup === d.id).length, drill: game.drive.drill,
       bay: d.design.droneBay ? { drone: bay?.name ?? null, aboard: bay?.state === 'docked' } : null,
+      winch: { state: d.winch.anchor ? 'hooked' : d.winch.aim ? 'aim' : 'off', len: d.winch.len, anchor: d.winch.anchor?.kind ?? null },
       hasDrill: d.design.drill !== 'none', canTip: d.design.cargo !== 'tank' && game.researched.has('tipper'),
       tank: d.design.cargo === 'tank' ? {
         water: d.water, cap: d.stats.tank, litres: BOILER.litres,

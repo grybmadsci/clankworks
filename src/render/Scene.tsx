@@ -173,7 +173,11 @@ function CameraRig({ game }: { game: Game }) {
     }
     const k = (...names: string[]) => names.some((n) => s.keys.has(n)) ? 1 : 0;
     const v = game.driving;
-    if (v) {
+    if (game.focus) {
+      // Something is playing out (a recovery): the camera goes where the game says.
+      s.x += (game.focus.x - s.x) * Math.min(1, dt * 3.5);
+      s.y += (game.focus.y - s.y) * Math.min(1, dt * 3.5);
+    } else if (v) {
       // Driving: the keys steer the vehicle (see `key`) and the camera keeps it in view.
       const p = v.body.translation();
       s.x += (p.x - s.x) * Math.min(1, dt * 3);
@@ -194,6 +198,7 @@ function CameraRig({ game }: { game: Game }) {
     camera.lookAt(s.x + sx * 0.5, s.y + sy * 0.5, -0.6);
     camera.updateMatrixWorld();
     s.recast?.();
+    game.pointer = view.cursor;
     // Tell the game what is on screen, so it can stream the chunks in.
     const cam = camera as THREE.PerspectiveCamera;
     const halfH = (s.dist + 0.6) * Math.tan((cam.fov * Math.PI) / 360);
