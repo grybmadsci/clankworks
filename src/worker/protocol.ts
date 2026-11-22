@@ -116,8 +116,8 @@ export interface HudState {
   /** The girder being dragged out, if any: its length and price, or why it can't go there. */
   /** A girder (or ramp, `title`) being dragged out: its length and price, and for a ramp, where it'll rest. */
   girder: null | { length: number; cost: number; error?: string; title?: string; note?: string };
-  /** The pipe or wire being dragged out: its length (world units) and price, or why it can't go there. */
-  line: null | { kind: 'pipe' | 'wire'; length: number; cost: number; error?: string };
+  /** The pipe or wire being dragged out: its length (world units), price, why it can't go there, and the building whose port it meets. */
+  line: null | { kind: 'pipe' | 'wire'; length: number; cost: number; error?: string; to?: 'base' | 'pump' };
   /** What the Info tool is pointing at. */
   inspect: Inspection | null;
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];

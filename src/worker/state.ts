@@ -140,8 +140,10 @@ export function hudState(game: Game, now: number): HudState {
       },
     inspect: inspection(game, now),
     line: game.serviceDrag && {
-      kind: game.serviceDrag.kind, length: (game.serviceDrag.path?.length ?? 0) * CELL, cost: game.serviceDrag.cost,
-      error: game.serviceDrag.path ? (game.serviceDrag.cost > game.resources.plates ? 'Not enough copper plates' : undefined) : 'No way through: only along open cave',
+      kind: game.serviceDrag.kind, length: game.serviceDrag.length, cost: game.serviceDrag.cost,
+      // Only once it's been dragged out: a press alone has nothing to say yet.
+      error: game.serviceDrag.length >= CELL ? game.serviceDrag.error ?? undefined : undefined,
+      to: game.serviceDrag.b.port?.owner ?? game.serviceDrag.a.port?.owner,
     },
     beacons: game.beacons.map((b) => ({ id: b.id, n: b.n, ...ndc(b.x, b.y + 0.7, -0.95) })),
     program: programState(game),

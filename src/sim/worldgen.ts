@@ -22,7 +22,7 @@ type Feature =
    * Open a flat-floored room (inclusive cell bounds) whose sides curve over into the roof with
    * radius `round` cells, lined with a granite shell `shell` cells thick.
    */
-  | { kind: 'room'; i0: number; i1: number; j0: number; j1: number; round: number; shell: number }
+  | { kind: 'room'; i0: number; i1: number; j0: number; j1: number; round: number; shell: number; shellMat?: Mat }
   /** Tiers of open floor `tierRows` tall between bedrock shelves `shelfRows` thick, in a bedrock shell. */
   | { kind: 'gallery'; i0: number; i1: number; j0: number; j1: number; tierRows: number; shelfRows: number; shell: number };
 
@@ -76,10 +76,11 @@ export class WorldGen {
    * `level` 'debug' builds the debug level's start: a bigger cavern with a flat roof (see Game's
    * debug setup). 'vehicles' adds the vehicle showroom: a gallery right of the start cavern with
    * a tier of sixteen bays for each row of designs (see showroomRows), cut in bedrock so its long roofs hold without struts. 'turns' adds
-   * the turn demo's: two tiers of seven wide bays.
+   * the turn demo's: two tiers of seven wide bays. 'lines' is the debug cavern, 5.5m tall.
    */
-  constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' | 'turns' = 'normal') {
-    const debug = level === 'debug';
+  constructor(seed = 1337, level: 'normal' | 'debug' | 'vehicles' | 'turns' | 'lines' = 'normal') {
+    // The lines demo is the debug level's cavern, taller, for room to hang lines over the buildings.
+    const debug = level === 'debug' || level === 'lines', roomH = level === 'lines' ? S(22) : S(12);
     const rand = mulberry32(seed);
     this.nA = makeNoise2(seed + 1); this.nB = makeNoise2(seed + 2); this.nC = makeNoise2(seed + 3); this.nD = makeNoise2(seed + 4);
     const surfaceRow = H - SKY_ROWS - 2;
@@ -103,8 +104,10 @@ export class WorldGen {
     ellipse(i0, startJ, S(24), S(7), Mat.Granite);
     this.add({ kind: 'floor', i0: i0 - S(21), i1: i0 + S(21), j0: startJ - S(9), floorJ, openI0: i0 - S(20), openI1: i0 + S(20) });
     // The debug level widens it to 17m, 3m tall over most of the floor, its ends rounded over.
-    this.roofJ = debug ? floorJ + S(12) : 0;
-    if (debug) this.add({ kind: 'room', i0: i0 - S(32), i1: i0 + S(36), j0: floorJ, j1: floorJ + S(12) - 1, round: S(8), shell: 3 });
+    this.roofJ = debug ? floorJ + roomH : 0;
+    // The lines demo's is too tall for struts, so it's cut in bedrock, which holds without them.
+    const lines = level === 'lines';
+    if (debug) this.add({ kind: 'room', i0: i0 - S(32), i1: i0 + S(36), j0: floorJ, j1: floorJ + roomH - 1, round: S(8), shell: 3, shellMat: lines ? Mat.Bedrock : undefined });
     // Carl's alcove opens off the cavern's left end, under its own granite roof.
     ellipse(i0 - S(27), startJ - S(2), S(4), S(3), Mat.Granite);
     this.add({ kind: 'ore', i0: i0 + S(22), i1: i0 + S(36), j0: startJ - S(10), j1: startJ + S(8), threshold: 0.45, mat: Mat.Copper });
@@ -192,7 +195,7 @@ export class WorldGen {
       grotto: { x: wx(i0 - S(42)), y: (terrJ - S(5)) * CELL, w: 2.8, h: 2.2 },
       // Clear of the base's wings (see WINGS): the left one between the stockpile racks and the
       // furnace, the right ones either side of the depot's shed, one just right of the boiler.
-      strutCols: (debug ? [-28, -13, 7, 18, 28] : [-13, 7, 18]).map((c) => i0 + S(c)),
+      strutCols: (lines ? [] : debug ? [-28, -13, 7, 18, 28] : [-13, 7, 18]).map((c) => i0 + S(c)),
       emitters,
       pockets,
       deposits,
@@ -284,7 +287,7 @@ export class WorldGen {
             t.density[k] = target; fluid.fill(0, k * 4, k * 4 + 4);
             if (target === 0) t.material[k] = Mat.Air;
           } else if (out < f.shell) {
-            t.density[k] = Math.max(t.density[k], target); t.material[k] = Mat.Granite;
+            t.density[k] = Math.max(t.density[k], target); t.material[k] = f.shellMat ?? Mat.Granite;
           }
         } else if (t.density[k] > 0.5 && t.material[k] !== Mat.Ice && nC(i * 0.3 + f.mat * 17, j * 0.3) > f.threshold) {
           t.material[k] = f.mat;

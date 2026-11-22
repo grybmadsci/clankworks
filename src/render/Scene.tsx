@@ -14,7 +14,7 @@ import { quality } from './quality';
 import { drawFrame, renderGate } from './renderGate';
 import { input, onInput } from './input';
 import { BackWall, Fluids, Foreground, Particles, TerrainMesh } from './World';
-import { PumpModel } from './services';
+import { PumpModel, spanShape } from './services';
 import { pickRay } from './pick';
 import { mergeShape } from './batching';
 
@@ -406,44 +406,36 @@ function GirderHologram({ game }: { game: Game }) {
 
 /**
  * With the Scrap tool, whatever the pointer's ray hits first (view.pick) lights up red: the thing
- * itself, as its model's shape, or for a pipe or wire, the cells of it Scrap would take up.
+ * itself, as its model's shape, or for a pipe or wire, the span of it Scrap would take down.
  */
 function ScrapHighlight({ game }: { game: Game }) {
-  const { mesh, cells } = useMemo(() => {
+  const mesh = useMemo(() => {
     const holo = hologramMaterial();
     holo.tint.value.set('#ff5a2a');
     // A whole model's surfaces add up where they overlap: half strength reads as one red glow.
     holo.fade(0.5);
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), holo.material);
     mesh.matrixAutoUpdate = false;
-    const cells = new THREE.Mesh(new THREE.BoxGeometry(3 * CELL, 3 * CELL, 0.06), holo.material);
-    for (const m of [mesh, cells]) { m.renderOrder = 15; m.frustumCulled = false; m.visible = false; }
-    return { mesh, cells };
+    mesh.renderOrder = 15; mesh.frustumCulled = false; mesh.visible = false;
+    return mesh;
   }, []);
   const seen = useRef('');
   useFrame(() => {
     const p = game.tool === 'scrap' ? view.pick : null;
-    const line = !!p && (p.kind === 'pipe' || p.kind === 'wire');
-    cells.visible = line;
-    if (p && line) cells.position.set((toCell(p.x) + 0.5) * CELL, (toCell(p.y) + 0.5) * CELL, p.kind === 'wire' ? Z_WIRE : Z_PIPE);
-    // Depots can't be scrapped, so they don't light up.
-    const root = p && !line && p.kind !== 'depot' ? p.root : null;
-    const key = root ? `${p!.kind}:${p!.id}:${root.uuid}` : '';
+    // A pipe or wire lights up the span Scrap would take down; depots can't be scrapped, so they don't light up.
+    const span = p && (p.kind === 'pipe' || p.kind === 'wire') ? game.lines.spans.get(p.id) : undefined;
+    const root = p && !span && p.kind !== 'pipe' && p.kind !== 'wire' && p.kind !== 'depot' ? p.root : null;
+    const key = span ? `span:${span.id}:${game.lines.version}` : root ? `${p!.kind}:${p!.id}:${root.uuid}` : '';
     if (key !== seen.current) {
       // A new thing under the pointer: its shape, merged once while it stays there.
       seen.current = key;
       mesh.geometry.dispose();
-      mesh.geometry = root ? mergeShape(root) : new THREE.BufferGeometry();
+      mesh.geometry = span ? spanShape(span.kind, ...game.lines.ends(span)) : root ? mergeShape(root) : new THREE.BufferGeometry();
     }
-    mesh.visible = !!root;
-    if (root) { root.updateWorldMatrix(true, false); mesh.matrix.copy(root.matrixWorld); }
+    mesh.visible = !!(span || root);
+    if (root) { root.updateWorldMatrix(true, false); mesh.matrix.copy(root.matrixWorld); } else mesh.matrix.identity();
   });
-  return (
-    <>
-      <primitive object={mesh} />
-      <primitive object={cells} />
-    </>
-  );
+  return <primitive object={mesh} />;
 }
 
 /** Dashed ring marking how far from the base the drones will dig; brighter with the Dig tools. */

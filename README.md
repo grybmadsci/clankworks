@@ -160,22 +160,35 @@ where it will rest, and warn when it's steeper than 26° (a loaded vehicle may n
 costs as a girder of its length plus 2 plates for the hinge, scraps for half, and falls to pieces
 if its hinge's floor is dug away.
 
-**Pipes and wires** are service lines along the back wall (`src/game/services.ts`,
+**Pipes and wires** are service lines hung on the back wall point to point (`src/game/services.ts`,
 `src/render/services.tsx`): polished copper pipes on rusty iron brackets (`Z_PIPE`) carry water, and
-rubber-sheathed wires pinned flat to the rock with brass clips (`Z_WIRE`) carry power, both
-behind the struts and the drones, so they cross each other and everything else freely. Drag one
-out with the Pipe (`8`) or Wire (`9`) tool: it's routed through open cave from where you press to
-where you let go (straight where it can be; up to 40m at a time), shown as a hologram with its
-length and price, and costs a copper plate a metre (a wire half that). Each connected run of one
-kind is a network. They run only through open cells: rubble settling into a cell cuts whatever
-ran through it, and so does falling rock where it lands; the base warns when a line is cut. The
-Scrap tool takes up the kind it points at (pipe or wire) a cell round where it points at a time, for half their copper back. Laying them, the Pipe and Wire tools (and the Pump) work where the pointer's ray meets their plane on the back wall, not the cutaway face, so a line goes where the pointer shows it. Lines are
-saved with their chunks.
+rubber-sheathed wires on brass-capped stand-offs (`Z_WIRE`) carry power, both behind the struts
+and the drones. Each is a set of spans between nodes (`ServiceLines`): drag one out with the Pipe
+(`8`) or Wire (`9`) tool from where you press to where you let go, at any angle, straight through
+open cave (up to 10m a span), shown as a hologram (red where it can't go) with a label of its
+length and price; it costs a copper plate a metre (a wire half that). Pipes run straight and bend
+smoothly round where two spans meet at an angle, with a tee where more meet; wires sag a little
+between their anchors, more over longer, flatter spans. Either end of a drag snaps to a
+building's port, to a node (drag on from a line's end to bend it there) or onto a span (it's split
+there, for a branch), all of the same kind. Spans sharing a node are one network; spans that only
+cross aren't joined. **Ports** (`PORTS`, `Game.linePorts`) are where lines meet the buildings: on
+the base, a pipe flange and a wire terminal coming out of the wall over its back plate; on a pump,
+a flanged outlet on its barrel's side and a terminal on its bracket. With the Pipe or Wire tool
+out, that kind's ports glow with a pulsing ring, which grows when a drag will snap to it, and a
+dot marks any node or span the pointer would snap to. A line joins a building through any of the
+building's cells, but the ports are where to aim. A span runs only through open cells: rubble
+settling into a cell cuts any span through it there, leaving what's either side, and so does
+falling rock where it lands; the base warns when a line is cut. Scrap takes down the span it
+points at (lit up red), for half its copper back. The Pipe and Wire tools (and the Pump) work
+where the pointer's ray meets their plane on the back wall, not the cutaway face, so a line goes
+where the pointer shows it. Lines stay up while their chunks are unloaded. The **lines demo**
+(`?level=lines`) is the debug level in a taller bedrock cavern, with pipes and wires at all sorts
+of angles over it, joined at bends, tees and a four-way junction, out to two pumps.
 
 **Pumps** (`0`, 4 plates; `PUMP` in `tech.ts`, `Game.updatePumps`) hang on the back wall over
-water, their intake pipe dropping straight down up to 1.5m into it. A pump joins the pipe and the
-wire whose cells it touches (the 3×3 round it). Wired to the base (a wire network touching the
-base's cells) it has power, drawing 10 kW at the boiler's share; on a pipe network that reaches the
+water, their intake pipe dropping straight down up to 1.5m into it. A pump joins the pipes and
+wires through its cells (the 3×3 round it; its ports are in them). Wired to the base (a wire network
+through the base's cells or its ports) it has power, drawing 10 kW at the boiler's share; on a pipe network that reaches the
 base, with its intake in water, it pushes up to 1.5 full cells (190 litres) a second into the
 boiler, through a fluid port at its intake, so what reaches the boiler is what left the pool. One
 pump lifts water about 4m: water has to climb from the lowest intake to the pipe's highest point,
@@ -466,10 +479,10 @@ The toolbar has three sections:
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
-| Orders | `X` Scrap | Take down what the crosshair points at, picked by the pointer's ray against the models themselves (`src/render/pick.ts`) and highlighted red: a strut for 1 scrap back (whatever it held up is re-checked), a girder, ramp or pump for half, a beacon, a pipe or wire, or a vehicle for its full cost (whatever it was built of), spilling its bucket. The plain cursor picks vehicles, ramps and depots the same way |
+| Orders | `X` Scrap | Take down what the crosshair points at, picked by the pointer's ray against the models themselves (`src/render/pick.ts`) and highlighted red: a strut for 1 scrap back (whatever it held up is re-checked), a girder, ramp or pump for half, a beacon, a span of pipe or wire, or a vehicle for its full cost (whatever it was built of), spilling its bucket. The plain cursor picks vehicles, ramps and depots the same way |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
-| Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
+| Buildings | `8` Pipe / `9` Wire | Click and drag: a straight span on the back wall through open cave, 1 plate a metre (wire half that). Ends snap to the base's and pumps' ports (glowing while the tool's out), to line ends (a bend) and onto lines (a branch). A hologram and a label show its length, price and what it connects to |
 | Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler. A hologram shows it with its intake dropped as far as it would reach: green into water, cyan dry, red where it can't hang |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre, crossing struts. A hologram and a label show its length and price |
 | Buildings | `K` Ramp | Press on the floor and drag sideways: a hinged girder that swings down or up until it meets rock; click it to raise or lower it. 1 plate a metre + 2 |

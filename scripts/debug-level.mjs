@@ -397,41 +397,49 @@ try {
     `the winch hooks onto the rock overhead and winds the vehicle up toward it; right-click lets it go (${rescue.lifted.toFixed(2)} up, cable ${rescue.len0.toFixed(2)} → ${rescue.len1.toFixed(2)})`);
   check(rescue.away && rescue.home && rescue.name && rescue.empty && rescue.spilled === 5 && rescue.focused >= 6 && rescue.focusAfter === null,
     `Recover brings a vehicle home to its depot, dumping its load where it stood, the camera following along (${JSON.stringify(rescue)})`);
-  // Pipes and wires: dragged out along open cave, crossing freely; each run is a network;
-  // scrapping the middle of one splits it, and a cell filling in cuts it.
+  // Pipes and wires: spans hung point to point through open cave, crossing without joining;
+  // dragging on from a line's end bends it there; Scrap takes a span down, for some copper back;
+  // a cell filling in cuts a span there, leaving what's either side.
   const lines = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
     g.paused = true;
     const j = Math.floor(d.y / __CELL) + Math.round(1.8 / __CELL), i0 = Math.floor(d.x / __CELL) - 10, i1 = i0 + 20, ic = i0 + 10;
     const at = (i, jj) => [(i + 0.5) * __CELL, (jj + 0.5) * __CELL];
+    const drag = (kind, a, b) => {
+      g.tool = kind; g.useTool(...at(...a), false); g.useTool(...at(...b), true);
+      const s = { cells: +(g.serviceDrag.length / __CELL).toFixed(2), cost: g.serviceDrag.cost, error: g.serviceDrag.error };
+      g.toolUp();
+      return s;
+    };
     const plates0 = g.resources.plates;
-    g.tool = 'pipe';
-    g.useTool(...at(i0, j), false); g.useTool(...at(i1, j), true);
-    const drag = { cells: g.serviceDrag.path?.length, cost: g.serviceDrag.cost };
-    g.toolUp();
-    g.tool = 'wire';
-    g.useTool(...at(ic, j - 4), false); g.useTool(...at(ic, j + 4), true); g.toolUp();
+    const pipe = drag('pipe', [i0, j], [i1, j]), wire = drag('wire', [ic, j - 4], [ic + 3, j + 4]);
     g.update(1 / 30);
-    const nets = { pipe: g.nets.cells.pipe.length - 1, wire: g.nets.cells.wire.length - 1, paid: plates0 - g.resources.plates, crossing: t.service[j * 512 + ic] };
+    const laid = { pipe, wire, pipes: g.lines.nets.pipe.length - 1, wires: g.lines.nets.wire.length - 1, spans: g.lines.spans.size, paid: plates0 - g.resources.plates };
+    drag('pipe', [i1, j], [i1 + 4, j + 4]);
+    g.update(1 / 30);
+    const bent = { pipes: g.lines.nets.pipe.length - 1, spans: g.lines.spans.size, nodes: g.lines.nodes.size };
+    const blocked = drag('pipe', [i0, j], [i0, j - 12]);
     g.tool = 'scrap';
     const p1 = g.resources.plates;
-    g.useTool(...at(i0 + 4, j), false);
+    g.useTool(...at(i1 + 2, j + 2), false);
     g.update(1 / 30);
-    const split = { pipe: g.nets.cells.pipe.length - 1, refund: g.resources.plates - p1 };
-    // Rubble settling into a pipe cell cuts it there.
-    const k = j * 512 + i1 - 2;
-    t.density[k] = 1; t.material[k] = 6; t.markDirty(i1 - 2, j, i1 - 2, j, false);
+    const scrapped = { spans: g.lines.spans.size, refund: g.resources.plates - p1 };
+    const k = j * 512 + i1 - 6;
+    t.density[k] = 1; t.material[k] = 6; t.markDirty(i1 - 6, j, i1 - 6, j, false);
     g.update(1 / 30);
-    const cut = { gone: t.service[k] === 0, warned: g.log.some((l) => /line was cut/.test(l.text)), pipe: g.nets.cells.pipe.length - 1 };
-    t.density[k] = 0; t.material[k] = 0; t.markDirty(i1 - 2, j, i1 - 2, j, false);
+    const cut = { warned: g.log.some((l) => /line was cut/.test(l.text)), pipes: g.lines.nets.pipe.length - 1, through: g.lines.byCell.has(k) };
+    t.density[k] = 0; t.material[k] = 0; t.markDirty(i1 - 6, j, i1 - 6, j, false);
+    for (const id of [...g.lines.spans.keys()]) g.lines.remove(id);
     g.tool = 'select'; g.paused = paused;
-    return { drag, nets, split, cut };
+    return { laid, bent, blocked: blocked.error, scrapped, cut };
   });
   console.log('lines', JSON.stringify(lines));
-  check(lines.drag.cells === 21 && lines.drag.cost === 6 && lines.nets.pipe === 1 && lines.nets.wire === 1 && lines.nets.crossing === 3 && lines.nets.paid === 6 + 2,
-    `a pipe and a wire drag out along open cave, crossing freely, one network each (${JSON.stringify(lines.nets)})`);
-  check(lines.split.pipe === 2 && lines.split.refund > 0, `scrapping the middle of a pipe splits it in two, for some copper back (${JSON.stringify(lines.split)})`);
-  check(lines.cut.gone && lines.cut.warned && lines.cut.pipe === 3, `rubble filling a pipe's cell cuts it there (${JSON.stringify(lines.cut)})`);
+  check(lines.laid.pipe.cells === 20 && lines.laid.pipe.cost === 5 && lines.laid.wire.cost === 2 && lines.laid.paid === 7 && lines.laid.pipes === 1 && lines.laid.wires === 1 && lines.laid.spans === 2,
+    `a pipe and a slanting wire hang point to point, crossing without joining, one network each (${JSON.stringify(lines.laid)})`);
+  check(lines.bent.pipes === 1 && lines.bent.spans === 3 && lines.bent.nodes === 5 && !!lines.blocked,
+    `dragging on from a pipe's end bends it there, one network still; it won't go through rock (${JSON.stringify(lines.bent)}, ${lines.blocked})`);
+  check(lines.scrapped.spans === 2 && lines.scrapped.refund > 0, `Scrap takes a span down, for some copper back (${JSON.stringify(lines.scrapped)})`);
+  check(lines.cut.warned && lines.cut.pipes === 2 && !lines.cut.through, `rubble filling a cell on a pipe cuts it there (${JSON.stringify(lines.cut)})`);
   // Pumps: hung over a pit of water beside the base, piped and wired to it, a pump fills the
   // boiler with what it draws out of the pit. A pipe climbing higher than it can lift stops it,
   // until a second pump along the pipe adds its lift.

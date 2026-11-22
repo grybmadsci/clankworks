@@ -6,7 +6,7 @@ import { type RefObject, useEffect } from 'react';
 import * as THREE from 'three/webgpu';
 
 export type PickKind = 'vehicle' | 'ramp' | 'girder' | 'strut' | 'pump' | 'beacon' | 'depot' | 'pipe' | 'wire';
-/** What the ray hit first: a thing (its kind and id; lines have id 0) and where on it. */
+/** What the ray hit first: a thing (its kind and id; for a pipe or wire, the span's) and where on it. */
 export interface Pick { kind: PickKind; id: number; x: number; y: number; z: number }
 
 const targets = new Map<THREE.Object3D, { kind: PickKind; id: number }>();
@@ -36,6 +36,18 @@ function ownerOf(o: THREE.Object3D) {
   return null;
 }
 
+/**
+ * For a merged mesh of many things (the pipes and wires, see render/services.tsx), which one a hit
+ * is on: `userData.pickIds` lists the first triangle of each and its id.
+ */
+function partId(h: THREE.Intersection) {
+  const ids = (h.object as THREE.Mesh).geometry?.userData.pickIds as { starts: number[]; ids: number[] } | undefined;
+  if (!ids || h.faceIndex == null) return undefined;
+  let lo = 0, hi = ids.starts.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ids.starts[mid] <= h.faceIndex) lo = mid; else hi = mid - 1; }
+  return ids.ids[lo];
+}
+
 const raycaster = new THREE.Raycaster();
 
 /** The first registered thing along `ray`, or null. */
@@ -46,7 +58,7 @@ export function pickRay(ray: THREE.Ray): (Pick & { root: THREE.Object3D }) | nul
   for (const h of hits) {
     if (!(h.object as THREE.Mesh).isMesh) continue;
     const owner = ownerOf(h.object);
-    if (owner) return { ...owner, x: h.point.x, y: h.point.y, z: h.point.z };
+    if (owner) return { ...owner, id: partId(h) ?? owner.id, x: h.point.x, y: h.point.y, z: h.point.z };
   }
   return null;
 }

@@ -1,122 +1,259 @@
-import { CELL, CELLS, H, SERVICE, W, type ServiceKind } from '../config';
+import { CELL, H, W, cellIndex, toCell, type ServiceKind } from '../config';
 import type { Terrain } from '../sim/terrain';
 import { LINE_COST } from './defs';
 
 /**
- * Service lines: fluid pipes and electrical wires laid cell by cell along the back wall (see
- * Terrain.service). They run only through open cells; each connected run of one kind is a
- * network (see ServiceNets), which later machines (pumps, the boiler) join by touching it.
+ * Service lines: fluid pipes and electrical wires hung along the back wall, point to point. Each
+ * line is a span between two nodes (anchor points anywhere in open cave); spans of one kind that
+ * share a node are joined, and each joined set is a network, which machines (pumps, the base)
+ * join where a span runs through their cells. Spans of different kinds, or ones that only cross,
+ * aren't joined. A span runs only through open cells: one that fills in (rubble settling into it)
+ * cuts it there.
  */
 
 /** Copper plates per metre of line (a cell is a quarter metre of terrain). */
 export const SERVICE_COST: Record<ServiceKind, number> = LINE_COST;
-/** Longest run laid in one drag, in cells (40m). */
-export const SERVICE_MAX = 160;
-/** What laying `cells` new cells of a line costs, in plates. */
-export const serviceCost = (kind: ServiceKind, cells: number) => Math.ceil(cells * 0.25 * SERVICE_COST[kind]);
+/** Longest span laid in one drag, in cells (10m). */
+export const SERVICE_MAX = 40;
+/** Shortest span, in world units: anything less is a click, not a drag. */
+const SPAN_MIN = CELL * 0.75;
+/** How close the pointer has to be to a node, port or span to snap to it, in world units. */
+export const SNAP = { port: CELL * 1.6, node: CELL * 1.2, span: CELL * 0.8 };
+/** What a span of `length` world units costs, in plates. */
+export const serviceCost = (kind: ServiceKind, length: number) => Math.ceil((length / CELL) * 0.25 * SERVICE_COST[kind]);
 
+export interface LineNode { id: number; kind: ServiceKind; x: number; y: number }
+export interface Span { id: number; kind: ServiceKind; a: number; b: number }
 /**
- * The route a line takes from cell `from` to cell `to`: the shortest run of open, loaded cells,
- * four-connected, preferring to keep going straight, within a box round both ends. Null when
- * there's no way through (or it would be longer than SERVICE_MAX).
+ * A connection point on a building: where its pipe or wire is meant to be met, and the way out
+ * of it (`dx`, `dy`), for drawing its fitting. Lines snap to these.
  */
-export function routeService(t: Terrain, from: number, to: number): number[] | null {
-  const fi = from % W, fj = Math.floor(from / W), ti = to % W, tj = Math.floor(to / W);
-  const open = (i: number, j: number) => t.isOpen(i, j) && t.isLoadedCell(i, j);
-  if (!open(fi, fj) || !open(ti, tj)) return null;
-  if (from === to) return [from];
-  const m = 12, i0 = Math.max(0, Math.min(fi, ti) - m), i1 = Math.min(W - 1, Math.max(fi, ti) + m);
-  const j0 = Math.max(0, Math.min(fj, tj) - m), j1 = Math.min(H - 1, Math.max(fj, tj) + m);
-  const bw = i1 - i0 + 1, bh = j1 - j0 + 1, n = bw * bh;
-  // Dijkstra on (cell, heading): a step costs 1, a turn a little more, so runs come out straight.
-  const cost = new Float32Array(n * 4).fill(Infinity), prev = new Int32Array(n * 4).fill(-1);
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  const local = (i: number, j: number) => (j - j0) * bw + (i - i0);
-  const heap: [number, number][] = [];
-  const push = (c: number, s: number) => {
-    heap.push([c, s]);
-    for (let a = heap.length - 1; a > 0;) { const b = (a - 1) >> 1; if (heap[b][0] <= heap[a][0]) break; [heap[a], heap[b]] = [heap[b], heap[a]]; a = b; }
-  };
-  const pop = () => {
-    const top = heap[0], last = heap.pop()!;
-    if (heap.length) {
-      heap[0] = last;
-      for (let a = 0; ;) {
-        const l = a * 2 + 1, r = l + 1;
-        let s = a;
-        if (l < heap.length && heap[l][0] < heap[s][0]) s = l;
-        if (r < heap.length && heap[r][0] < heap[s][0]) s = r;
-        if (s === a) break;
-        [heap[a], heap[s]] = [heap[s], heap[a]]; a = s;
-      }
-    }
-    return top;
-  };
-  for (let d = 0; d < 4; d++) { const s = local(fi, fj) * 4 + d; cost[s] = 0; push(0, s); }
-  let end = -1;
-  while (heap.length) {
-    const [c, s] = pop();
-    if (c > cost[s]) continue;
-    const cell = s >> 2, d = s & 3, i = (cell % bw) + i0, j = Math.floor(cell / bw) + j0;
-    if (i === ti && j === tj) { end = s; break; }
-    if (c > SERVICE_MAX) break;
-    for (let nd = 0; nd < 4; nd++) {
-      const ni = i + dirs[nd][0], nj = j + dirs[nd][1];
-      if (ni < i0 || ni > i1 || nj < j0 || nj > j1 || !open(ni, nj)) continue;
-      const ns = local(ni, nj) * 4 + nd, nc = c + 1 + (nd === d ? 0 : 0.3);
-      if (nc < cost[ns]) { cost[ns] = nc; prev[ns] = s; push(nc, ns); }
-    }
-  }
-  if (end < 0) return null;
-  const path: number[] = [];
-  for (let s = end; s >= 0; s = prev[s]) {
-    const cell = s >> 2, k = (Math.floor(cell / bw) + j0) * W + (cell % bw) + i0;
-    if (path[path.length - 1] !== k) path.push(k);
-    if (cost[s] === 0) break;
-  }
-  return path.length > SERVICE_MAX ? null : path.reverse();
+export interface LinePort { kind: ServiceKind; x: number; y: number; dx: number; dy: number; owner: 'base' | 'pump'; id: number }
+/**
+ * Where a drag's end landed: a free point, an existing node, a point along a span (split there
+ * when the line is laid) or a building's port.
+ */
+export interface LineEnd { x: number; y: number; node?: number; span?: number; port?: LinePort }
+
+/** Sample points along a segment, about a quarter cell apart, ends included. */
+function samples(ax: number, ay: number, bx: number, by: number) {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (CELL / 4)));
+  return Array.from({ length: n + 1 }, (_, s) => ({ t: s / n, x: ax + ((bx - ax) * s) / n, y: ay + ((by - ay) * s) / n }));
 }
+const cellAt = (x: number, y: number) => cellIndex(toCell(x), toCell(y));
 
-/**
- * The networks: each connected run of one kind of line, numbered from 1 (0 where there's none),
- * worked out again whenever the lines change (Terrain.serviceVersion).
- */
-export class ServiceNets {
-  readonly id: Record<ServiceKind, Int32Array> = { pipe: new Int32Array(CELLS), wire: new Int32Array(CELLS) };
-  /** Each network's cells, by kind and id. */
-  readonly cells: Record<ServiceKind, number[][]> = { pipe: [], wire: [] };
-  private version = -1;
+export class ServiceLines {
+  readonly nodes = new Map<number, LineNode>();
+  readonly spans = new Map<number, Span>();
+  /** Bumped whenever a span is laid, removed or cut. */
+  version = 0;
+  /** Each network's spans, by kind; index 0 is unused. */
+  readonly nets: Record<ServiceKind, Span[][]> = { pipe: [[]], wire: [[]] };
+  /** Each span's network. */
+  readonly netOf = new Map<number, number>();
+  /** The spans running through each cell. */
+  readonly byCell = new Map<number, number[]>();
+  private built = -1;
+  private nextId = 1;
 
   constructor(private readonly t: Terrain) {}
 
+  /** Work the networks and the cells out again, if the lines changed. */
   update() {
-    if (this.version === this.t.serviceVersion) return false;
-    this.version = this.t.serviceVersion;
-    const s = this.t.service;
+    if (this.built === this.version) return false;
+    this.built = this.version;
+    this.byCell.clear();
+    for (const s of this.spans.values()) for (const k of this.cellsOf(s)) {
+      const list = this.byCell.get(k);
+      if (list) list.push(s.id); else this.byCell.set(k, [s.id]);
+    }
+    this.netOf.clear();
     for (const kind of ['pipe', 'wire'] as ServiceKind[]) {
-      const id = this.id[kind], bit = SERVICE[kind], nets: number[][] = [[]];
-      id.fill(0);
-      for (let k = 0; k < CELLS; k++) {
-        if (!(s[k] & bit) || id[k]) continue;
-        const net: number[] = [], n = nets.length, queue = [k];
-        id[k] = n;
+      const nets: Span[][] = [[]];
+      for (const s of this.spans.values()) {
+        if (s.kind !== kind || this.netOf.has(s.id)) continue;
+        const net: Span[] = [], n = nets.length, queue = [s];
+        this.netOf.set(s.id, n);
         while (queue.length) {
           const c = queue.pop()!;
           net.push(c);
-          const i = c % W;
-          for (const o of [i > 0 ? c - 1 : -1, i < W - 1 ? c + 1 : -1, c - W, c + W]) {
-            if (o < 0 || o >= CELLS || id[o] || !(s[o] & bit)) continue;
-            id[o] = n;
+          for (const o of [...this.spansAt(c.a), ...this.spansAt(c.b)]) {
+            if (this.netOf.has(o.id)) continue;
+            this.netOf.set(o.id, n);
             queue.push(o);
           }
         }
         nets.push(net);
       }
-      this.cells[kind] = nets;
+      this.nets[kind] = nets;
     }
     return true;
   }
+
+  /** The spans meeting at a node. */
+  spansAt(node: number) {
+    const out: Span[] = [];
+    for (const s of this.spans.values()) if (s.a === node || s.b === node) out.push(s);
+    return out;
+  }
+
+  ends(s: Span) { return [this.nodes.get(s.a)!, this.nodes.get(s.b)!] as const; }
+  length(s: Span) { const [a, b] = this.ends(s); return Math.hypot(b.x - a.x, b.y - a.y); }
+
+  /** The cells a span runs through. */
+  cellsOf(s: Span) {
+    const [a, b] = this.ends(s);
+    return [...new Set(samples(a.x, a.y, b.x, b.y).map((p) => cellAt(p.x, p.y)))];
+  }
+
+  /** The networks of `kind` with a span through any of `cells`. */
+  netsAt(kind: ServiceKind, cells: number[]) {
+    const out = new Set<number>();
+    for (const k of cells) for (const id of this.byCell.get(k) ?? []) {
+      const s = this.spans.get(id)!;
+      if (s.kind === kind) out.add(this.netOf.get(id)!);
+    }
+    return out;
+  }
+
+  /** The highest point of a network: where water in a pipe has to climb to. */
+  netTop(kind: ServiceKind, net: number) {
+    let top = -Infinity;
+    for (const s of this.nets[kind][net] ?? []) for (const n of this.ends(s)) top = Math.max(top, n.y);
+    return top;
+  }
+
+  /** The span of `kind` (either, if not given) nearest (x, y), within `r`. */
+  spanNear(x: number, y: number, r: number, kind?: ServiceKind) {
+    let best: Span | undefined, bd = r;
+    for (const s of this.spans.values()) {
+      if (kind && s.kind !== kind) continue;
+      const d = this.project(s, x, y).d;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  /** The nearest point on a span to (x, y), how far along it (0 to 1), and how far off. */
+  project(s: Span, x: number, y: number) {
+    const [a, b] = this.ends(s), dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const px = a.x + dx * t, py = a.y + dy * t;
+    return { t, x: px, y: py, d: Math.hypot(x - px, y - py) };
+  }
+
+  /** Where a drag of `kind` ending at (x, y) lands: a port, a node or a span close by, or right there. */
+  snap(kind: ServiceKind, x: number, y: number, ports: LinePort[]): LineEnd {
+    let port: LinePort | undefined, pd = SNAP.port;
+    for (const p of ports) { const d = Math.hypot(p.x - x, p.y - y); if (p.kind === kind && d < pd) { pd = d; port = p; } }
+    // A node already at the port is the same place: join it rather than stack another on it.
+    if (port) { const n = this.nodeNear(kind, port.x, port.y, 1e-3); return { x: port.x, y: port.y, port, node: n?.id }; }
+    const n = this.nodeNear(kind, x, y, SNAP.node);
+    if (n) return { x: n.x, y: n.y, node: n.id };
+    const s = this.spanNear(x, y, SNAP.span, kind);
+    if (s) {
+      const p = this.project(s, x, y), len = this.length(s);
+      // Not right by either end: those are the nodes, above.
+      if (p.t * len > SNAP.node && (1 - p.t) * len > SNAP.node) return { x: p.x, y: p.y, span: s.id };
+    }
+    return { x, y };
+  }
+
+  private nodeNear(kind: ServiceKind, x: number, y: number, r: number) {
+    let best: LineNode | undefined, bd = r;
+    for (const n of this.nodes.values()) {
+      const d = Math.hypot(n.x - x, n.y - y);
+      if (n.kind === kind && d <= bd && this.spansAt(n.id).length) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  /** Why a span can't run from `a` to `b`, or null if it can: through open, loaded cave only. */
+  check(kind: ServiceKind, a: LineEnd, b: LineEnd): string | null {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < SPAN_MIN) return 'Drag out to where the line goes';
+    if (len > SERVICE_MAX * CELL) return `Too long for one span: ${SERVICE_MAX / 4}m at most`;
+    if (a.node !== undefined && a.node === b.node) return 'Drag out to where the line goes';
+    for (const p of samples(a.x, a.y, b.x, b.y)) {
+      const i = toCell(p.x), j = toCell(p.y);
+      if (i < 0 || j < 0 || i >= W || j >= H || !this.t.isOpen(i, j) || !this.t.isLoadedCell(i, j)) return `No way through for the ${kind} there: it runs only through open cave`;
+    }
+    for (const s of this.spans.values()) if (s.kind === kind && ((s.a === a.node && s.b === b.node) || (s.a === b.node && s.b === a.node))) return `There's a ${kind} there already`;
+    return null;
+  }
+
+  /** Lay a span from `a` to `b` (checked first), joining or splitting what they snapped to. */
+  add(kind: ServiceKind, a: LineEnd, b: LineEnd) {
+    const node = (e: LineEnd) => {
+      if (e.node !== undefined && this.nodes.has(e.node)) return e.node;
+      const n = this.newNode(kind, e.x, e.y);
+      const s = e.span !== undefined ? this.spans.get(e.span) : undefined;
+      if (s) { this.spans.delete(s.id); this.newSpan(kind, s.a, n); this.newSpan(kind, n, s.b); }
+      return n;
+    };
+    const span = this.newSpan(kind, node(a), node(b));
+    this.version++;
+    return span;
+  }
+
+  /** Take a span down, and any node it leaves with nothing on it. */
+  remove(id: number) {
+    const s = this.spans.get(id);
+    if (!s) return;
+    this.spans.delete(id);
+    for (const n of [s.a, s.b]) if (!this.spansAt(n).length) this.nodes.delete(n);
+    this.version++;
+  }
+
+  /**
+   * Cut every span through `cells` there: what's left either side of them stays up, as spans
+   * ending where they were cut. Returns how many spans were cut.
+   */
+  cut(cells: Set<number>) {
+    let cut = 0;
+    for (const s of [...this.spans.values()]) {
+      const [a, b] = this.ends(s), pts = samples(a.x, a.y, b.x, b.y);
+      const keep = pts.map((p) => !cells.has(cellAt(p.x, p.y)));
+      if (keep.every(Boolean)) continue;
+      cut++;
+      this.spans.delete(s.id);
+      for (let i = 0; i < pts.length;) {
+        if (!keep[i]) { i++; continue; }
+        let j = i;
+        while (j + 1 < pts.length && keep[j + 1]) j++;
+        const p = pts[i], q = pts[j];
+        if (Math.hypot(q.x - p.x, q.y - p.y) >= CELL / 2) {
+          const na = i === 0 ? s.a : this.newNode(s.kind, p.x, p.y), nb = j === pts.length - 1 ? s.b : this.newNode(s.kind, q.x, q.y);
+          this.newSpan(s.kind, na, nb);
+        }
+        i = j + 1;
+      }
+      for (const n of [s.a, s.b]) if (!this.spansAt(n).length) this.nodes.delete(n);
+    }
+    if (cut) this.version++;
+    return cut;
+  }
+
+  private newNode(kind: ServiceKind, x: number, y: number) {
+    const id = this.nextId++;
+    this.nodes.set(id, { id, kind, x, y });
+    return id;
+  }
+
+  private newSpan(kind: ServiceKind, a: number, b: number) {
+    const s = { id: this.nextId++, kind, a, b };
+    this.spans.set(s.id, s);
+    return s;
+  }
 }
 
-/** The world position of a cell's centre. */
-export const cellCentre = (k: number) => ({ x: ((k % W) + 0.5) * CELL, y: (Math.floor(k / W) + 0.5) * CELL });
+/**
+ * Where pipes and wires meet the buildings, from the building's origin: the pump's pipe comes out
+ * of its barrel's side and its wire into a terminal on its bracket; the base takes both out of the
+ * wall just over its back plate, over the face's left end and between the drone pad and the stack,
+ * where nothing of the base hides them.
+ */
+export const PORTS: Record<'pump' | 'base', Record<ServiceKind, { x: number; y: number; dx: number; dy: number }>> = {
+  pump: { pipe: { x: 0.15, y: -0.02, dx: 1, dy: 0 }, wire: { x: -0.13, y: 0.1, dx: -1, dy: 0 } },
+  base: { pipe: { x: 0.88, y: 1.78, dx: 0, dy: 1 }, wire: { x: -0.95, y: 1.78, dx: 0, dy: 1 } },
+};

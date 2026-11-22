@@ -26,15 +26,7 @@ export class Terrain {
    * are concerned, but a floor to build and drive on, and a wall to drones.
    */
   readonly girder = new Uint8Array(CELLS);
-  /**
-   * Service lines laid along the back wall, as bits (see SERVICE): fluid pipes and electrical
-   * wires, each in its own plane, so they cross freely. Only in open cells: a cell that fills in
-   * (rubble settling into it) cuts whatever ran through it.
-   */
-  readonly service = new Uint8Array(CELLS);
-  /** Bumped whenever a service line is laid, removed or cut. */
-  serviceVersion = 0;
-  /** Rectangles whose density changed, for cutting service lines through cells that filled in. */
+  /** Rectangles whose density changed, for cutting service lines (game/services.ts) through cells that filled in. */
   readonly serviceRects: Rect[] = [];
   /** 1 for chunks whose real data is resident, by chunkId. */
   readonly loaded = new Uint8Array(CW * CH);

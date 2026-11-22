@@ -16,8 +16,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   `FACE_STYLES`), so the page never loads Game.ts. `tech.ts`: research
   tree and building constants (`DEPOT`, `GIRDER`, ...), and vehicle designs (`VehicleDesign`,
   `VEHICLE_PARTS`, `vehicleStats`, `vehicleGeom`: shared by the game, the model and the HUD's
-  design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards. `services.ts`: pipes and wires (`Terrain.service` bits,
-  routing, `ServiceNets`), drawn by `src/render/services.tsx` at `Z_PIPE`/`Z_WIRE`. `ports.ts`: fluid ports, the built sources and sinks
+  design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards. `services.ts`: pipes and wires (`ServiceLines`, `Game.lines`:
+  spans between nodes, their networks and the cells they run through; `PORTS` on the buildings),
+  drawn by `src/render/services.tsx` at `Z_PIPE`/`Z_WIRE`. `ports.ts`: fluid ports, the built sources and sinks
   of the GPU fluid field (`Game.ports`), credited exactly from GPU flow counters.
 - `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
@@ -57,7 +58,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   bin or a water tank (`design.cargo`, `hasBin`), and `drill` may be `'none'`; a drill needs a
   bin. Parts other than the starting ones need research (`PART_TECH`, `lockedParts`): the design
   panel hides them, `buildVehicle` refuses them; the debug level and showroom unlock them all.
-- Levels: `normal`, `debug`, `vehicles` (the showroom, `?level=vehicles`: the 82 buildable designs, `buildableDesigns`, in a
+- Levels: `normal`, `debug`, `lines` (the lines demo: the debug level in a taller bedrock cavern, with pipes and wires
+  hung over it, `setUpLinesDemo`), `vehicles` (the showroom, `?level=vehicles`: the 82 buildable designs, `buildableDesigns`, in a
   bedrock gallery of rows of 16 (`showroomRows`), `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
   (the face demo: the base talking through a line in each mood).
@@ -95,8 +97,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   `finishDepotJobs`); a new vehicle phases in from `VehicleHologram` (`Vehicle.age`). A tank's
   water and hose are `Vehicle.water`/`hose`; the hose's nozzle is a fluid port (`ports.ts`, one
   port per cell: the first keeps a shared cell). `releaseWater` pours water back into the world.
-- Pumps (`Game.pumps`, `updatePumps`) join the pipe and wire networks touching their 3×3 cells;
-  the base's cells (`baseCells`) are where pipes reach the boiler and wires take its power.
+- Pipes and wires are spans between nodes, not cells (`ServiceLines`): a drag's ends snap to a
+  port, node or span (`snap`), `check` says why a span can't go, `cut` splits spans where cells
+  fill in. Pumps (`Game.pumps`, `updatePumps`) join the networks with a span through their 3×3
+  cells; the base's cells and ports (`baseCells`) are where pipes reach the boiler and wires take
+  its power. The renderer merges each kind's spans into a few meshes with `userData.pickIds`, so
+  `pickRay` gives a pipe or wire pick the span's id.
 - Stuck vehicles (`checkStuck`) get K.O.I.'s offer of help; the winch is `Vehicle.winch`
   (`toggleWinch`, `fireWinch`, `updateWinch`, a spring capped at `VEHICLE.winch.pull` times its
   weight); `recoverVehicle` plays a sequence (`Game.recovery`, `Game.focus` steers the camera,

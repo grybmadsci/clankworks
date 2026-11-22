@@ -30,8 +30,8 @@ const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, in front of the struts (it crosses them). Up to 4m (research for longer); each end must rest on rock or a strut. ${GIRDER.platesPerMetre} copper plate per metre` },
   { id: 'ramp', key: 'K', label: 'Ramp', hint: `Press on the floor and drag sideways: a girder on a hinge that swings fully down or up until it meets rock. Hinge one at a ledge's edge and lower it to the floor below, so a vehicle can take the upper path or the lower one; click it to raise or lower it. ${GIRDER.platesPerMetre} copper plate per metre + ${RAMP.hinge} for the hinge` },
-  { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a copper pipe along the back wall, routed through open cave from where you press to where you let go. It carries water between pumps, tanks and the boiler. ${LINE_COST.pipe} copper plate a metre` },
-  { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire pinned to the back wall, routed through open cave, carrying the boiler's power out to machines. ${LINE_COST.wire} copper plate a metre` },
+  { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a straight copper pipe on the back wall, through open cave, from where you press to where you let go. Its ends snap to the glowing ports on the base and pumps, and to other pipes: drag on from a pipe's end to bend it. It carries water from pumps to the boiler. ${LINE_COST.pipe} copper plate a metre` },
+  { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire hung on the back wall, point to point through open cave, carrying the boiler's power out to machines. Its ends snap to the glowing ports on the base and pumps, and to other wires. ${LINE_COST.wire} copper plate a metre` },
   { id: 'pump', key: '0', label: 'Pump', hint: `Hang a pump on the wall over water: its intake drops straight down into it. Run a pipe from it to the base and a wire from the base to it, and it pumps water into the boiler, drawing ${POWER_DRAW.pump} kW. It lifts water about 4m; a pipe that climbs higher needs another pump along it` },
   { id: 'beacon', key: 'N', label: 'Beacon', hint: `A numbered marker post on the floor, for vehicle programs to drive to (Circuit programming). ${BEACON.cost.plates} copper plate` },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
@@ -649,6 +649,7 @@ function GirderLabel() {
         box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
         box.className = `inspector girder-label${line.error ? ' bad' : ''}`;
         box.innerHTML = `<h4>${metres(line.length).toFixed(2).replace(/\.?0+$/, '')}m of ${line.kind}</h4>` +
+          (line.to ? `<div>Connects to the ${line.to}</div>` : '') +
           `<div><b style="color:${RESOURCE_COLOR.plates}">${iconSvg('plates', 14)}${line.cost}</b> copper plates</div>` +
           (line.error ? `<div class="err">${esc(line.error)}</div>` : '');
         return;

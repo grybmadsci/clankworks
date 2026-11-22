@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
   CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
-  Mat, REACH_BIT, type Resource, SERVICE, Z_LANE, type ServiceKind, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
+  Mat, REACH_BIT, type Resource, Z_LANE, type ServiceKind, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
 } from '../config';
 import { GpuSim, ParticleKind } from '../gpu/GpuSim';
 import { chunkPolylines } from '../sim/contours';
@@ -16,7 +16,7 @@ import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { BEACON, BOILER, RAMP, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
-import { ServiceNets, routeService, serviceCost } from './services';
+import { type LineEnd, type LinePort, PORTS, ServiceLines, serviceCost } from './services';
 import { CHIPS, EMPTY_PROGRAM, RAIL, SIGNAL_NAMES, chipLabel, programError, type Program, type Signal } from './program';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
@@ -80,7 +80,7 @@ const BORE = { reach: 0.65, up: 0.55, r: 0.2, bit: 0.16, margin: 0.08 };
 const DRILL_AIM = 0.45, ARM_SWING = 1.0;
 /** How far past its safe span (as a fraction) a ceiling a vehicle digs gets braced (see braceBore). */
 const AUTO_STRUT = 0.9;
-/** Which level a game loads: the normal shift, the debug level, the vehicle showroom or the turn demo. */
+/** Which level a game loads: the normal shift, the debug level, the vehicle showroom, the turn, face or lines demo. */
 /** The face demo's script: a line in each mood (sleepy: nothing, while it nods off). */
 const FACE_DEMO_LINES: [Mood, string][] = [
   ['happy', 'Good morning! Another glorious shift underground.'],
@@ -92,7 +92,7 @@ const FACE_DEMO_LINES: [Mood, string][] = [
   ['sleepy', ''],
 ];
 
-export type Level = 'normal' | 'debug' | 'vehicles' | 'turns' | 'faces';
+export type Level = 'normal' | 'debug' | 'vehicles' | 'turns' | 'faces' | 'lines';
 /** Seconds a vehicle takes to turn around (see Vehicle.turn), by its turn style. */
 export const turnTime = (v: Vehicle) => TURN_STYLES[v.turnStyle].time;
 const smooth01 = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
@@ -444,12 +444,12 @@ export class Game {
   /** A girder being dragged out with the Girder tool: where the drag started and where it is now. */
   girderDrag: { x0: number; y0: number; x1: number } | null = null;
   /**
-   * A pipe or wire being dragged out (the Pipe and Wire tools): from cell `from` to the cell under
-   * the mouse, routed along open cells (`path`, null where there's no way), and what it costs.
+   * A pipe or wire being dragged out (the Pipe and Wire tools): from `a` to `b` (each snapped to a
+   * port, node or span close by), how long and what it costs, and why it can't be laid, if not.
    */
-  serviceDrag: { kind: ServiceKind; from: number; path: number[] | null; cost: number } | null = null;
-  /** The service lines' networks (see services.ts). */
-  readonly nets: ServiceNets;
+  serviceDrag: { kind: ServiceKind; a: LineEnd; b: LineEnd; length: number; cost: number; error: string | null } | null = null;
+  /** The pipes and wires, and their networks (see services.ts). */
+  readonly lines: ServiceLines;
   bubbles: Bubble[] = [];
   log: LogEntry[] = [];
   /**
@@ -518,7 +518,7 @@ export class Game {
   /**
    * `level` 'debug' loads the debug level: the deployed base in a big, braced cavern with its furnace
    * and vehicle depot already out, and 100 of every resource. 'faces' is the face demo (see
-   * setUpFaceDemo).
+   * setUpFaceDemo); 'lines' the lines demo (see setUpLinesDemo).
    */
   static async create(seed?: number, level: Level = 'normal') {
     await RAPIER.init();
@@ -531,7 +531,7 @@ export class Game {
   private constructor(gen: WorldGen, readonly level: Level = 'normal') {
     this.layout = gen.layout;
     this.terrain = new Terrain();
-    this.nets = new ServiceNets(this.terrain);
+    this.lines = new ServiceLines(this.terrain);
     this.physics = new RAPIER.World({ x: 0, y: -9.81 });
     this.terrainBody = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.chunks = new ChunkStreamer(this.terrain, gen, this.fluidInit, this.tempInit, {
@@ -573,6 +573,7 @@ export class Game {
     if (this.level === 'vehicles') this.setUpShowroom();
     if (this.level === 'turns') this.setUpTurnDemo();
     if (this.level === 'faces') this.setUpFaceDemo();
+    if (this.level === 'lines') this.setUpLinesDemo();
   }
 
   /**
@@ -668,6 +669,50 @@ export class Game {
     for (const ids of Object.values(PART_TECH)) for (const id of Object.values(ids ?? {})) if (id) this.unlockWithPrereqs(id);
     this.unlockWithPrereqs('outposts');
     this.info('Debug level: 100 of everything, every vehicle part unlocked, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
+  }
+
+  /**
+   * The lines demo (level 'lines'): the debug level's start in a taller cavern, with pipes and
+   * wires hung over it at all sorts of angles: runs from the base's ports out to two pumps, with
+   * bends shallow and sharp, a hairpin, junctions of three and four, and wires sagging over long
+   * spans and none on a straight drop.
+   */
+  private setUpLinesDemo() {
+    this.setUpDebug();
+    for (const id of this.wantedChunks()) this.chunks.loadNow(id);
+    const d = this.layout.depot, ports = () => this.linePorts();
+    const P = (x: number, y: number) => ({ x: d.x + x, y: d.y + y });
+    /** A run through `pts` (relative to the base), each point snapping as the tools' drags do. */
+    const run = (kind: ServiceKind, pts: { x: number; y: number }[]) => {
+      for (let n = 1; n < pts.length; n++) {
+        const a = this.lines.snap(kind, pts[n - 1].x, pts[n - 1].y, ports()), b = this.lines.snap(kind, pts[n].x, pts[n].y, ports());
+        const error = this.lines.check(kind, a, b);
+        if (error) console.warn(`lines demo: ${kind} ${n}: ${error}`);
+        else this.lines.add(kind, a, b);
+      }
+    };
+    const base = (kind: ServiceKind) => P(PORTS.base[kind].x, PORTS.base[kind].y);
+    // Two pumps out on either side, piped back to the base and wired from it.
+    for (const [x, y] of [[-6.2, 1.2], [4.4, 1.6]]) this.pumps.push({ id: nextId++, x: d.x + x, y: d.y + y, intake: { len: 0, port: null }, status: 'no pipe', flow: 0 });
+    const port = (n: number, kind: ServiceKind) => ({ x: this.pumps[n].x + PORTS.pump[kind].x, y: this.pumps[n].y + PORTS.pump[kind].y });
+    run('pipe', [base('pipe'), P(0.88, 2.4), P(2.2, 2.4), P(3.1, 3.3), P(5.2, 3.3), P(5.2, 1.58), port(1, 'pipe')]);
+    run('pipe', [P(3.1, 3.3), P(3.1, 4.4), P(1.6, 4.4)]);
+    run('wire', [base('wire'), P(-0.95, 2.6), P(-3.4, 2.9), P(-6.33, 2.9), port(0, 'wire')]);
+    run('wire', [P(-0.95, 2.6), P(1.2, 3.0), P(3.6, 2.2), port(1, 'wire')]);
+    // The left pump's pipe: a long way round, with a hairpin and a zigzag.
+    run('pipe', [port(0, 'pipe'), P(-5.4, 1.18), P(-5.4, 3.6), P(-5.0, 3.6), P(-5.0, 2.2), P(-4.3, 2.8), P(-3.6, 2.2), P(-2.9, 3.4), P(-2.2, 3.4), P(-1.6, 4.0), P(0.5, 4.0), P(0.5, 2.4), P(0.88, 2.4)]);
+    // A junction of four, its branches at odd angles, and a pipe crossing a wire without joining it.
+    run('pipe', [P(-1.6, 4.0), P(-1.2, 4.9)]);
+    run('pipe', [P(-1.6, 4.0), P(-2.3, 4.7)]);
+    run('pipe', [P(-0.6, 2.2), P(-0.6, 3.2)]);
+    // Wires: a long sagging span, a steep one, a straight drop, and a branch.
+    run('wire', [P(-3.4, 2.9), P(-2.6, 4.8), P(2.8, 4.8), P(2.8, 3.8)]);
+    run('wire', [P(-6.33, 2.9), P(-7.2, 4.2)]);
+    this.lines.update();
+    this.entityVersion++;
+    this.voiceQueue = [];
+    this.voice = null;
+    this.info('Lines demo: pipes and wires hung point to point. With the Pipe or Wire tool out, the ports on the base and the pumps light up, and a line\'s ends snap to them, to other lines\' ends, and along them.');
   }
 
   // ---------------------------------------------------------------- chunk streaming
@@ -1292,7 +1337,8 @@ export class Game {
     if (pump) return this.scrapPump(pump);
     const beacon = this.beaconAt(x, y);
     if (beacon) return this.scrapBeacon(beacon);
-    if (this.scrapService(x, y)) return;
+    const span = this.lines.spanNear(x, y, CELL * 1.5);
+    if (span) return this.scrapSpan(span.id);
     this.warn('Nothing there to scrap.', 'hints');
   }
 
@@ -1307,7 +1353,8 @@ export class Game {
     if (s) return this.scrapStrut(pick!.x, pick!.y, s);
     if (pump) return this.scrapPump(pump);
     if (beacon) return this.scrapBeacon(beacon);
-    if ((k === 'pipe' || k === 'wire') && this.scrapService(pick!.x, pick!.y, k)) return;
+    const span = (k === 'pipe' || k === 'wire') && this.lines.spans.get(pick!.id);
+    if (span) return this.scrapSpan(span.id);
     this.warn(k === 'depot' ? 'Depots can\'t be scrapped.' : 'Nothing there to scrap.', 'hints');
   }
 
@@ -1600,29 +1647,56 @@ export class Game {
 
   // ---------------------------------------------------------------- pipes and wires
 
-  /** The Pipe and Wire tools: press where the line starts, drag to where it ends. */
+  /**
+   * The Pipe and Wire tools: press where the span starts, drag to where it ends. Either end snaps
+   * to a building's port, a node or a span of the same kind close by (see ServiceLines.snap):
+   * drag on from the end of a line to bend it there, or from along one to branch off it.
+   */
   private dragService(kind: ServiceKind, x: number, y: number, drag: boolean) {
-    const k = cellIndex(toCell(x), toCell(y));
-    if (!drag) this.serviceDrag = { kind, from: k, path: null, cost: 0 };
+    const ports = this.linePorts();
+    if (!drag) {
+      const a = this.lines.snap(kind, x, y, ports);
+      this.serviceDrag = { kind, a, b: a, length: 0, cost: 0, error: null };
+    }
     const d = this.serviceDrag;
     if (!d || d.kind !== kind) return;
-    d.path = routeService(this.terrain, d.from, k);
-    d.cost = d.path ? serviceCost(kind, d.path.filter((c) => !(this.terrain.service[c] & SERVICE[kind])).length) : 0;
+    d.b = this.lines.snap(kind, x, y, ports);
+    d.length = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y);
+    d.cost = serviceCost(kind, d.length);
+    d.error = this.lines.check(kind, d.a, d.b) ?? (d.cost > this.resources.plates ? 'Not enough copper plates' : null);
   }
 
-  /** Lay the line being dragged out, if it has a route and the plates to pay for it. */
+  /** Lay the span being dragged out, if it can run there and there are the plates to pay for it. */
   private layService() {
     const d = this.serviceDrag;
     this.serviceDrag = null;
     if (!d) return;
-    const name = d.kind === 'pipe' ? 'pipe' : 'wire';
-    if (!d.path) return this.warn(`No way through for the ${name} there: it runs only through open cave, along the back wall.`, 'hints');
-    if (!this.pay({ plates: d.cost })) return this.warn(`Not enough copper plates for that ${name} (${d.cost}).`, 'hints');
-    for (const k of d.path) this.terrain.service[k] |= SERVICE[d.kind];
-    this.terrain.serviceVersion++;
+    const error = this.lines.check(d.kind, d.a, d.b);
+    // A click without a drag just puts nothing down.
+    if (error) return d.length < CELL ? undefined : this.warn(`${error}.`, 'hints');
+    if (!this.pay({ plates: d.cost })) return this.warn(`Not enough copper plates for that ${d.kind} (${d.cost}).`, 'hints');
+    this.lines.add(d.kind, d.a, d.b);
     this.entityVersion++;
     chirp(1, 2);
-    if (d.cost) this.pushLog(`Laid ${metres(d.path.length * CELL).toFixed(1)}m of ${name} (${d.cost} plates).`, 'info');
+    const to = d.b.port ?? d.a.port;
+    this.pushLog(`Laid ${metres(d.length).toFixed(1)}m of ${d.kind} (${d.cost} plates)${to ? ` to the ${to.owner}` : ''}.`, 'info');
+  }
+
+  /**
+   * Where pipes and wires meet the buildings (see PORTS): the base's, and each pump's. Lines snap
+   * to them, and the tools show them.
+   */
+  linePorts(): LinePort[] {
+    const d = this.layout.depot, out: LinePort[] = [];
+    const add = (owner: LinePort['owner'], id: number, x: number, y: number) => {
+      for (const kind of ['pipe', 'wire'] as ServiceKind[]) {
+        const p = PORTS[owner][kind];
+        out.push({ kind, owner, id, x: x + p.x, y: y + p.y, dx: p.dx, dy: p.dy });
+      }
+    };
+    add('base', 0, d.x, d.y);
+    for (const p of this.pumps) add('pump', p.id, p.x, p.y);
+    return out;
   }
 
   // ---------------------------------------------------------------- pumps
@@ -1638,6 +1712,8 @@ export class Game {
   private baseCells() {
     const d = this.layout.depot, out: number[] = [];
     for (let j = toCell(d.y); j <= toCell(d.y + HUB.h); j++) for (let i = toCell(d.x - HUB.w / 2); i <= toCell(d.x + HUB.w / 2); i++) out.push(cellIndex(i, j));
+    // And its ports, high on its back plate (see PORTS).
+    for (const p of Object.values(PORTS.base)) out.push(cellIndex(toCell(d.x + p.x), toCell(d.y + p.y)));
     return out;
   }
 
@@ -1710,9 +1786,8 @@ export class Game {
    * simulation is what reaches the boiler.
    */
   private updatePumps(dt: number) {
-    const t = this.terrain, nets = this.nets, base = this.baseCells();
-    const powerNets = new Set(base.map((k) => nets.id.wire[k]).filter((n) => n > 0));
-    const boilerNets = new Set(base.map((k) => nets.id.pipe[k]).filter((n) => n > 0));
+    const lines = this.lines, base = this.baseCells();
+    const powerNets = lines.netsAt('wire', base), boilerNets = lines.netsAt('pipe', base);
     const f = this.gpu?.fluidSnapshot;
     const byNet = new Map<number, Pump[]>(), drawing = new Set<Pump>();
     let inflow = 0;
@@ -1721,8 +1796,8 @@ export class Game {
       const reach = this.intakeReach(p.x, p.y);
       p.intake.len += Math.max(-dt, Math.min(dt, reach - p.intake.len));
       const cells = this.pumpCells(p);
-      const pipe = cells.map((k) => nets.id.pipe[k]).find((n) => n > 0) ?? 0;
-      const powered = cells.some((k) => powerNets.has(nets.id.wire[k]));
+      const pipe = [...lines.netsAt('pipe', cells)].find((n) => boilerNets.has(n)) ?? [...lines.netsAt('pipe', cells)][0] ?? 0;
+      const powered = [...lines.netsAt('wire', cells)].some((n) => powerNets.has(n));
       p.status = !powered ? 'unpowered' : !pipe ? 'no pipe' : !boilerNets.has(pipe) ? 'not to the boiler' : 'relay';
       if (p.status === 'relay') byNet.set(pipe, [...(byNet.get(pipe) ?? []), p]);
     }
@@ -1730,8 +1805,8 @@ export class Game {
       const tip = (p: Pump) => ({ x: p.x, y: p.y - 0.2 - p.intake.len });
       const wet = (p: Pump) => this.intakeWet(p.x, p.y, p.intake.len);
       const intakes = pumps.filter(wet);
-      // The climb: from the lowest intake up to the pipe's highest cell; each powered pump on it lifts some.
-      const top = Math.max(...nets.cells.pipe[net].map((k) => (Math.floor(k / W) + 1) * CELL));
+      // The climb: from the lowest intake up to the pipe's highest point; each powered pump on it lifts some.
+      const top = lines.netTop('pipe', net) + CELL / 2;
       const low = intakes.length ? Math.min(...intakes.map((p) => tip(p).y)) : 0;
       const short = intakes.length && top - low > pumps.length * PUMP.lift;
       const room = (BOILER.capacity - this.boiler.water) / 0.75;
@@ -1762,25 +1837,15 @@ export class Game {
     this.boilerInflow += (inflow / Math.max(dt, 1e-3) - this.boilerInflow) * Math.min(1, dt * 0.5);
   }
 
-  /** Scrap the lines round (x, y): the cells within a cell of it (only `kind`'s, if given); half their copper comes back. */
-  private scrapService(x: number, y: number, kind?: ServiceKind) {
-    const t = this.terrain, i = toCell(x), j = toCell(y);
-    let pipe = 0, wire = 0;
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      if (!t.inBounds(i + di, j + dj)) continue;
-      const k = cellIndex(i + di, j + dj);
-      const take = kind ? SERVICE[kind] : SERVICE.pipe | SERVICE.wire;
-      if (t.service[k] & take & SERVICE.pipe) pipe++;
-      if (t.service[k] & take & SERVICE.wire) wire++;
-      t.service[k] &= ~take;
-    }
-    if (!pipe && !wire) return false;
-    const back = Math.round((serviceCost('pipe', pipe) + serviceCost('wire', wire)) / 2);
+  /** Scrap a span of pipe or wire: half its copper comes back. */
+  private scrapSpan(id: number) {
+    const s = this.lines.spans.get(id);
+    if (!s) return;
+    const back = Math.round(serviceCost(s.kind, this.lines.length(s)) / 2);
+    this.lines.remove(id);
     this.resources.plates += back;
-    t.serviceVersion++;
     this.entityVersion++;
-    this.info(`Scrapped ${[pipe && 'pipe', wire && 'wire'].filter(Boolean).join(' and ')}${back ? ` (+${back} plates)` : ''}.`);
-    return true;
+    this.info(`Scrapped a ${s.kind}${back ? ` (+${back} plates)` : ''}.`);
   }
 
   /**
@@ -1789,22 +1854,22 @@ export class Game {
    */
   private cutServices() {
     const t = this.terrain;
-    let cut = 0, at: Vec | null = null;
+    const cells = new Set<number>();
+    let at: Vec | null = null;
+    this.lines.update();
     for (const r of t.serviceRects) {
       for (let j = Math.max(0, r.j0); j <= Math.min(H - 1, r.j1); j++) for (let i = Math.max(0, r.i0); i <= Math.min(W - 1, r.i1); i++) {
         const k = cellIndex(i, j);
-        if (!t.service[k] || t.density[k] <= ISO || !t.isLoadedCell(i, j)) continue;
-        t.service[k] = 0;
-        cut++;
+        if (!this.lines.byCell.has(k) || t.density[k] <= ISO || !t.isLoadedCell(i, j)) continue;
+        cells.add(k);
         at ??= { x: (i + 0.5) * CELL, y: (j + 0.5) * CELL };
       }
     }
     t.serviceRects.length = 0;
-    if (cut) this.servicesCut(at!);
+    if (cells.size && this.lines.cut(cells)) this.servicesCut(at!);
   }
 
   private servicesCut(at: Vec) {
-    this.terrain.serviceVersion++;
     this.entityVersion++;
     if (this.time >= this.cutWarnAt) {
       this.cutWarnAt = this.time + 5;
@@ -3699,7 +3764,7 @@ export class Game {
     }
     if (this.terrain.dirtyChunks.size) this.rebuildColliders();
     if (this.terrain.serviceRects.length) this.cutServices();
-    this.nets.update();
+    this.lines.update();
 
     for (const b of this.bubbles) {
       b.ttl -= dt;
@@ -3916,13 +3981,10 @@ export class Game {
     const energy = speed * Math.sqrt(n);
     // Falling rock tears out any pipe or wire where it lands.
     const t = this.terrain, ci = toCell(p.x), cj = toCell(p.y), rc = Math.ceil(radius / CELL);
-    let cut = false;
-    for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
-      if (!t.inBounds(i, j) || !t.service[cellIndex(i, j)]) continue;
-      t.service[cellIndex(i, j)] = 0;
-      cut = true;
-    }
-    if (cut) this.servicesCut(p);
+    const hit = new Set<number>();
+    this.lines.update();
+    for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) if (t.inBounds(i, j) && this.lines.byCell.has(cellIndex(i, j))) hit.add(cellIndex(i, j));
+    if (hit.size && this.lines.cut(hit)) this.servicesCut(p);
     for (const b of this.bots) {
       if (b.dead) continue;
       const bp = b.body.translation();
