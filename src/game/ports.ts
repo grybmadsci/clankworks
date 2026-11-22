@@ -27,6 +27,19 @@ export interface FluidPort {
   closed: boolean;
 }
 
+/** The cells within `radius` (world units) of (x, y), as indices; at least the one it's in. */
+export function discCells(x: number, y: number, radius: number) {
+  const cells: number[] = [];
+  const r = radius / CELL, ci = x / CELL - 0.5, cj = y / CELL - 0.5;
+  for (let j = Math.max(0, Math.floor(cj - r)); j <= Math.min(H - 1, Math.ceil(cj + r)); j++) {
+    for (let i = Math.max(0, Math.floor(ci - r)); i <= Math.min(W - 1, Math.ceil(ci + r)); i++) {
+      if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r) cells.push(j * W + i);
+    }
+  }
+  if (!cells.length) cells.push(Math.floor(y / CELL) * W + Math.floor(x / CELL));
+  return cells;
+}
+
 /**
  * The fluid ports in play, and their GPU slots. A closed port keeps its slot, and keeps being
  * credited, until a couple of readbacks after its cells were cleared: flow counted before then is
@@ -36,6 +49,8 @@ export class FluidPorts {
   private readonly ports: FluidPort[] = [];
   private readonly retiring: { port: FluidPort; until: number }[] = [];
   private readonly free: number[] = [];
+  /** Which port holds each cell: the GPU keeps one port per cell, so where two overlap, the first keeps it. */
+  private readonly owner = new Map<number, FluidPort>();
   private seen = 0;
 
   constructor(private readonly gpu: () => GpuSim | null) {
@@ -59,18 +74,13 @@ export class FluidPorts {
 
   /** Point the port at the cells within `radius` (world units) of (x, y), at `rate` per second per cell. */
   setDisc(port: FluidPort, x: number, y: number, radius: number, rate: number) {
-    const cells: number[] = [];
-    const r = radius / CELL, ci = x / CELL - 0.5, cj = y / CELL - 0.5;
-    for (let j = Math.max(0, Math.floor(cj - r)); j <= Math.min(H - 1, Math.ceil(cj + r)); j++) {
-      for (let i = Math.max(0, Math.floor(ci - r)); i <= Math.min(W - 1, Math.ceil(ci + r)); i++) {
-        if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r) cells.push(j * W + i);
-      }
-    }
-    if (!cells.length) cells.push(Math.floor(y / CELL) * W + Math.floor(x / CELL));
-    this.set(port, cells, rate);
+    this.set(port, discCells(x, y, radius), rate);
   }
 
-  /** Point the port at `cells` (indices) at `rate` per second per cell; 0 stops it. */
+  /**
+   * Point the port at `cells` (indices) at `rate` per second per cell; 0 stops it. Cells another
+   * port already holds stay that port's.
+   */
   set(port: FluidPort, cells: number[], rate: number) {
     if (port.closed) return;
     const gpu = this.gpu();
@@ -78,8 +88,18 @@ export class FluidPorts {
     if (same) return;
     const keep = new Set(cells);
     const perStep = rate / FLUID_STEPS_PER_SECOND;
-    for (const k of port.cells) if (!keep.has(k)) gpu?.setPortCell(k % W, Math.floor(k / W), port.fluid, 0, 0);
-    for (const k of cells) gpu?.setPortCell(k % W, Math.floor(k / W), port.fluid, perStep, port.slot);
+    for (const k of port.cells) {
+      if (keep.has(k) || this.owner.get(k) !== port) continue;
+      this.owner.delete(k);
+      gpu?.setPortCell(k % W, Math.floor(k / W), port.fluid, 0, 0);
+    }
+    for (const k of cells) {
+      const held = this.owner.get(k);
+      if (held && held !== port) continue;
+      if (rate === 0) { if (held) { this.owner.delete(k); gpu?.setPortCell(k % W, Math.floor(k / W), port.fluid, 0, 0); } continue; }
+      this.owner.set(k, port);
+      gpu?.setPortCell(k % W, Math.floor(k / W), port.fluid, perStep, port.slot);
+    }
     port.cells = cells;
     port.rate = rate;
   }

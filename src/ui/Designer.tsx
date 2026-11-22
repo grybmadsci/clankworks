@@ -3,7 +3,7 @@
 // along the bottom and the Build lever.
 import { metres } from '../config';
 import { useEffect, useState } from 'react';
-import { BOILER, DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, partTech, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER, DEFAULT_DESIGN, VEHICLE, VEHICLE_PARTS, type VehicleDesign, type VehiclePart, type VehicleStats, axleY, partTech, refitCost, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import type { HudState } from '../worker/protocol';
 import { Chips, affords } from './resources';
 import { sim } from './sim';
@@ -39,25 +39,30 @@ const startFrom = (game: HudState, d: VehicleDesign): VehicleDesign => {
 
 export function Designer({ game, onClose }: { game: HudState; onClose: () => void }) {
   const info = game.designer!;
-  const [design, setDesign] = useState<VehicleDesign>(() => startFrom(game, info.design));
+  // Parked on the depot, its vehicle is refitted rather than a new one built.
+  const refit = info.refit, job = info.job;
+  const [design, setDesign] = useState<VehicleDesign>(() => startFrom(game, refit?.design ?? info.design));
   const [name, setName] = useState('');
   const [hover, setHover] = useState<Slot | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Another depot clicked while the panel is open: start from that depot's design.
-  useEffect(() => { setDesign(startFrom(game, info.design)); }, [info.depotId]);
+  useEffect(() => { setDesign(startFrom(game, refit?.design ?? info.design)); }, [info.depotId, refit?.name]);
   const stats = vehicleStats(design, game.bucketSize);
-  const can = !info.out && !stats.errors.length && affords(game, stats.cost);
+  const change = refit ? refitCost(vehicleStats(refit.design, game.bucketSize).cost, stats.cost) : null;
+  const same = !!refit && JSON.stringify(refit.design) === JSON.stringify(design);
+  const can = !job && !stats.errors.length && (refit ? !same && !refit.unloading && affords(game, change!.pay) : !info.out && affords(game, stats.cost));
   const pick = (slot: Slot, value: VehicleDesign[Slot]) => setDesign((d) => ({ ...d, [slot]: value }));
   const build = () => {
     if (!can) return;
-    sim.call('buildVehicle', design, info.depotId, name.trim() || undefined);
+    if (refit) sim.call('refitVehicle', design, info.depotId);
+    else sim.call('buildVehicle', design, info.depotId, name.trim() || undefined);
     onClose();
   };
   return (
     <div className="designer panel">
       <div className="tech-head">
         <h3>Vehicle Design Bureau</h3>
-        <span className="sub">Draw up a vehicle, then build it at this depot</span>
+        <span className="sub">{refit ? `Refit ${refit.name}: change its parts, paying for what's added and getting back what comes off` : 'Draw up a vehicle, then build it at this depot'}</span>
         <button className="quiet" onClick={onClose}>Close <kbd>Esc</kbd></button>
       </div>
       <div className="designer-body">
@@ -67,14 +72,15 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
           <div className="title-block">
             <div className="tb-firm">Clankworks · Rustbucket Logistics<small>Vehicle division</small></div>
             <label className="tb-name"><small>Name</small>
-              <input value={name} maxLength={20} placeholder={info.nextName} spellCheck={false} onChange={(e) => setName(e.target.value)}
+              <input value={refit ? refit.name : name} disabled={!!refit} maxLength={20} placeholder={info.nextName} spellCheck={false} onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') build(); if (e.key !== 'Escape') e.stopPropagation(); }} />
             </label>
             <div><small>Dwg no.</small>{drawingNo(design)}</div>
             <div><small>Scale</small>1 : 20</div>
             <div><small>Sheet</small>1 of 1</div>
           </div>
-          {info.out && <div className="stamp">{info.out} is out<small>One vehicle per depot: scrap it to build another</small></div>}
+          {job ? <div className="stamp">{job.kind === 'build' ? 'Building' : 'Refitting'} {job.name}<small>{Math.floor(job.progress * 100)}% done</small></div>
+            : info.out && !refit && <div className="stamp">{info.out} is out<small>One vehicle per depot: park it here to refit it, or scrap it to build another</small></div>}
         </div>
         <div className="parts">
           {SLOTS.map(({ slot, label, tag, choices }) => (
@@ -97,12 +103,20 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
       <Specs stats={stats} />
       <div className="tech-detail designer-act">
         <div>
-          <h4>{name.trim() || info.nextName} <small>{stats.wheels} axles · {stats.mass.toFixed(1)} t</small></h4>
-          <p>{info.out ? `${info.out} is out from this depot.` : stats.errors.length ? stats.errors.join(' ') : climbNote(stats)}</p>
+          <h4>{refit?.name ?? (name.trim() || info.nextName)} <small>{stats.wheels} axles · {stats.mass.toFixed(1)} t</small></h4>
+          <p>{job ? `The depot is ${job.kind === 'build' ? 'building' : 'refitting'} ${job.name}.`
+            : refit?.unloading ? `${refit.name} is still unloading.`
+            : info.out && !refit ? `${info.out} is out from this depot.`
+            : stats.errors.length ? stats.errors.join(' ') : climbNote(stats)}</p>
         </div>
         <div className="act">
-          <span className="cost"><Chips game={game} cost={stats.cost} /></span>
-          <button disabled={!can} onClick={build}>Build</button>
+          {change ? (
+            <span className="cost">
+              {Object.keys(change.pay).length ? <Chips game={game} cost={change.pay} /> : <em>—</em>}
+              {Object.keys(change.back).length > 0 && <span className="refund">back <Chips game={game} cost={change.back} /></span>}
+            </span>
+          ) : <span className="cost"><Chips game={game} cost={stats.cost} /></span>}
+          <button disabled={!can} onClick={build}>{refit ? 'Refit' : 'Build'}</button>
         </div>
       </div>
     </div>

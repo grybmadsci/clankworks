@@ -836,7 +836,7 @@ try {
     const noRange = g.depotSite(c(ci), c(pj + 1)).error ?? 'ok';
     g.placeDepot(c(ci + S(-6)), c(cj + 1));
     const second = g.depotSite(c(ci + S(4)), c(cj + 1)).error ?? 'ok';
-    g.buildVehicle(); g.buildVehicle();
+    g.buildVehicle(); g.buildVehicle(); g.finishDepotJobs();
     for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 15)); }
     const v = g.vehicles[0];
     return { ci, cj, pitOpen, air, longLen: (long.i1 - long.i0 + 1) * 0.25, girder, max: g.girderMax, noRange, second, depots: g.depots.length, vehicles: g.vehicles.length, driving: g.driving === v, y0: v.body.translation().y, floor: cj * __CELL };

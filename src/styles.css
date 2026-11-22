@@ -604,3 +604,6 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .bubble.tag.bad { border-color: #a04030; }
 .bubble.tag.bad span { color: #ffb0a0; }
 .bubble.tag.tier { width: auto; white-space: nowrap; font-size: 12px; text-transform: uppercase; letter-spacing: 0.15em; }
+/* A refit's refund, beside what it costs */
+.designer-act .refund { margin-left: 10px; color: #8fd65a; display: inline-flex; gap: 6px; align-items: center; }
+.driving .bucket.tank .bar div { background: #4fa3e0; }

@@ -202,19 +202,38 @@ export function Hud() {
       {game.driving && (
         <aside className="panel driving">
           <h3>Driving {game.driving.name}</h3>
-          <div className="bucket">
-            <span>Bucket</span>
-            <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.load / game.driving.cap) * 100)}%` }} /></div>
-            <b>{game.driving.load.toFixed(0)}/{game.driving.cap}</b>
-          </div>
-          <BucketContents bucket={game.driving.bucket} />
+          {game.driving.tank ? (
+            <div className="bucket tank">
+              <span>Tank</span>
+              <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.tank.water / game.driving.tank.cap) * 100)}%` }} /></div>
+              <b>{Math.round(game.driving.tank.water * game.driving.tank.litres).toLocaleString()} L</b>
+            </div>
+          ) : (
+            <>
+              <div className="bucket">
+                <span>Bucket</span>
+                <div className="bar"><div style={{ width: `${Math.min(100, (game.driving.load / game.driving.cap) * 100)}%` }} /></div>
+                <b>{game.driving.load.toFixed(0)}/{game.driving.cap}</b>
+              </div>
+              <BucketContents bucket={game.driving.bucket} />
+            </>
+          )}
           {game.driving.pickup && <p className="pickup">Pickup requested: {game.driving.pickupDrones} drones on the way</p>}
           {game.driving.bay && (
             <p className="pickup">Drone bay: {game.driving.bay.drone ? `${game.driving.bay.drone} ${game.driving.bay.aboard ? 'aboard' : 'out working'} · ` : 'empty · '}
               <kbd>G</kbd> {game.driving.bay.drone ? 'send it home to a base' : 'call the nearest drone'}</p>
           )}
-          <p><kbd>A</kbd><kbd>D</kbd> drive (or reverse) · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'} · <kbd>E</kbd> dump bucket · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'} · <kbd>Q</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out</p>
-          <p className="sub">The bucket empties into the stockpiles when you park at the depot, or drones fetch it (P) while you're within a base's range.</p>
+          <p>
+            <kbd>A</kbd><kbd>D</kbd> drive (or reverse)
+            {game.driving.hasDrill && <> · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'}</>}
+            {game.driving.tank && <> · <kbd>Space</kbd> hose {game.driving.tank.hose === 'up' ? 'up' : <b className="on">{game.driving.tank.hose}</b>}</>}
+            {game.driving.canTip && <> · <kbd>E</kbd> tip out the bin</>}
+            {!game.driving.tank && <> · <kbd>P</kbd> {game.driving.pickup ? 'call off pickup' : 'request pickup'}</>}
+            {' '}· <kbd>Q</kbd> turn around · <kbd className="mouse"><MouseRight /></kbd> get out
+          </p>
+          <p className="sub">{game.driving.tank
+            ? 'Back the tank up to water and lower the hose (Space) to fill it. Park on the depot to empty it into the boiler.'
+            : 'The bucket empties into the stockpiles when you park at the depot, or drones fetch it (P) while you\'re within a base\'s range.'}</p>
         </aside>
       )}
       {game.strutConfirm && <StrutConfirm onDone={() => force((n) => n + 1)} />}

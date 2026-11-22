@@ -8,7 +8,7 @@ import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
 import { bucketTotal, cargoTotal, turnLift } from '../game/Game';
-import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, VEHICLE, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
@@ -41,6 +41,7 @@ export function Entities({ game }: { game: Game }) {
       {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
+      {game.depots.filter((d) => d.job).map((d) => <DepotJob key={d.id} depot={d} game={game} />)}
       <InstanceBatches parts={VEHICLE_KIT} />
       <HeadLamps game={game} />
       <StrutLamps game={game} />
@@ -135,7 +136,14 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       id: -1, name: '', depotId: -1, design, geom: vehicleGeom(design), stats: vehicleStats(design, 40), motorCap: [], loadMass: 0, axles: vehicleGeom(design).wheelXs, wheelRs: wheelRadii(vehicleGeom(design), 1),
       body: still(0.6, 0.3), wheels: [still(0.15, 0.18), still(0.49, 0.18), still(1.05, 0.18)], motors: [], facing: 1, turn: null, turnStyle: 'turntable',
       drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: { 1: 30 }, braceAt: 0, crawl: Infinity, slipping: false,
-      upset: 0, unloading: false, fullWarned: false, removed: false,
+      upset: 0, unloading: false, fullWarned: false, removed: false, water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
+    } as unknown as Vehicle;
+    // A tank hauler too, its hose paid out, as it phases in from its hologram.
+    const tankDesign: VehicleDesign = { ...DEFAULT_DESIGN, cargo: 'tank', drill: 'none' };
+    const tanker = {
+      ...vehicle, id: -2, design: tankDesign, geom: vehicleGeom(tankDesign), stats: vehicleStats(tankDesign, 40), axles: vehicleGeom(tankDesign).wheelXs,
+      wheelRs: wheelRadii(vehicleGeom(tankDesign), 1), body: still(-2.2, 0.3), wheels: [still(-2.45, 0.18), still(-1.95, 0.18)],
+      water: 12, hose: { down: true, len: 0.4, port: null, idle: 0 },
     } as unknown as Vehicle;
     const debris = { id: -1, cells: [{ x: 0, y: 0, mat: 2 }, { x: CELL, y: 0, mat: 3 }], removed: false, body: still(-0.5, 1.5) } as unknown as Debris;
     // The base's stockpiles and decorations once deployed, and a strut's grout footing (struts
@@ -146,10 +154,10 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       extras,
       holo: hologramMaterial().material,
       fakes: {
-        vehicle, debris,
+        vehicle, tanker, debris,
         smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0, since: -99 } as unknown as Smelter,
         outpost: { id: 'preload', kind: 'outpost', x: -1.4, y: 0 } as BaseSite,
-        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false } as Depot,
+        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false, job: null } as Depot,
       },
     };
   }, []);
@@ -183,6 +191,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       <OutpostModel base={fakes.outpost} game={game} />
       <DepotModel depot={fakes.depot} game={game} />
       <VehicleModel vehicle={fakes.vehicle} game={game} />
+      <VehicleModel vehicle={fakes.tanker} game={game} />
       <InstanceBatches parts={VEHICLE_KIT} preview />
       <DebrisModel debris={fakes.debris} />
       {extras.map((o, n) => <primitive key={n} object={o} />)}
@@ -1510,7 +1519,31 @@ const BAY_Y = vehicleGeom(DEFAULT_DESIGN).bayY;
  * A design's sizes move and scale them there. The rest of the hull, which depends on the design,
  * is baked per vehicle.
  */
+/** The water tank's drum: radius and length (world units), on the bin's place. */
+const TANK = { r: 0.095, len: 0.2, y: 0.105 };
+
 const VEHICLE_KIT: Record<string, ReactNode> = {
+  // The water tank: a riveted iron drum on its side with domed ends and brass bands, on a cradle,
+  // a filler cap on top and the hose reel at its back end (the hose itself is drawn as it pays out)
+  tank: (
+    <>
+      <mesh position={[0, TANK.y, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.iron}><cylinderGeometry args={[TANK.r, TANK.r, TANK.len, 18]} /></mesh>
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * TANK.len / 2, TANK.y, 0]} scale={[0.35, 1, 1]} material={VEHICLE_MATS.iron}><sphereGeometry args={[TANK.r, 16, 10]} /></mesh>
+      ))}
+      {[-0.065, 0.065].map((x) => (
+        <mesh key={x} position={[x, TANK.y, 0]} rotation={[0, 0, Math.PI / 2]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[TANK.r + 0.004, TANK.r + 0.004, 0.014, 18]} /></mesh>
+      ))}
+      {[-0.07, 0.07].map((x) => <mesh key={x} position={[x, 0.012, 0]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.03, 0.03, 0.17]} /></mesh>)}
+      <mesh position={[0.03, TANK.y + TANK.r + 0.01, 0]} material={VEHICLE_MATS.brass}><cylinderGeometry args={[0.02, 0.024, 0.025, 10]} /></mesh>
+      {/* The hose reel: a drum between two cheeks, the hose wound on it */}
+      <group position={[-0.15, 0.1, 0]}>
+        {[-0.035, 0.035].map((z) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.frame}><cylinderGeometry args={[0.045, 0.045, 0.008, 14]} /></mesh>)}
+        <mesh rotation={[Math.PI / 2, 0, 0]} material={VEHICLE_MATS.tyre}><cylinderGeometry args={[0.033, 0.033, 0.06, 14]} /></mesh>
+        <mesh position={[0.04, -0.03, 0]} rotation={[0, 0, 0.6]} material={VEHICLE_MATS.frame}><boxGeometry args={[0.05, 0.012, 0.012]} /></mesh>
+      </group>
+    </>
+  ),
   // The rusty boilers (see BOILERS), with copper end caps and faint field coils
   boiler: boilerKit(BOILERS.light),
   boilerHeavy: boilerKit(BOILERS.heavy),
@@ -1735,7 +1768,10 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   const hull = useRef<THREE.Group>(null!);
   const jack = useRef<THREE.Group>(null!);
   const screw = useRef<THREE.Mesh>(null!);
+  const sight = useRef<THREE.Mesh>(null);
+  const hose = useRef<THREE.Group>(null!);
   const state = useMemo(() => ({ spin: 0, puff: 0, fly: 0, flySpeed: 0 }), []);
+  const tank = vehicle.design.cargo === 'tank';
   const g = vehicle.geom, d = vehicle.design, hw = g.hw, fx = g.foreX, designKey = JSON.stringify(d);
   const heavyEngine = d.engine === 'heavy', heavyFrame = d.frame === 'heavy';
   // The fittings are set out from the front (see vehicleGeom): the boiler, and its stacks clear of
@@ -1771,23 +1807,34 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     bit.current.rotation.x = state.spin;
     // Each cone rolls on its journal against the rock, a little faster than the bit and the other way.
     for (const c of cones.current) c.rotation.y = -state.spin * 1.4;
-    const load = Math.min(1, bucketTotal(vehicle) / game.bucketCap(vehicle));
-    // The load fills the tub from the floor, shaped to it (see fillGeometry); once it's a third
-    // full a heap mounds up on top, spanning the tub at that height.
-    const step = Math.round(load * FILL_STEPS);
-    fill.current.visible = step > 0;
-    if (step > 0) fill.current.geometry = fillGeometry(step);
-    const level = (step / FILL_STEPS) * (BUCKET.h - 0.025), rear = BUCKET.floor[0] + (BUCKET.mouth[0] - BUCKET.floor[0]) * (level / BUCKET.h) + 0.012;
-    heap.current.visible = load > 0.33;
-    heap.current.scale.set((BUCKET.floor[1] - 0.012 - rear) / 2, 0.015 + 0.045 * (load - 0.33), BUCKET.d / 2 - 0.03);
-    heap.current.position.set((BUCKET.floor[1] - 0.012 + rear) / 2, level, -0.005);
-    let top = 0, most = 0;
-    for (const [m, n] of Object.entries(vehicle.bucket)) if (n > most) { most = n; top = Number(m); }
-    fillMat.current.color.set(SPOIL_COLORS[top] ?? '#5e4c3c');
-    // Down in the tub the load is in its own shadow; a little self-light keeps it readable.
-    fillMat.current.emissive.copy(fillMat.current.color).multiplyScalar(0.35);
-    heapMat.current.color.copy(fillMat.current.color);
-    heapMat.current.emissive.copy(fillMat.current.emissive);
+    // A tank's sight glass shows the water aboard; its hose hangs straight down from the reel.
+    if (tank) {
+      const level = vehicle.water / Math.max(1, vehicle.stats.tank);
+      if (sight.current) { sight.current.visible = level > 0.01; sight.current.scale.y = Math.max(0.001, level); sight.current.position.y = TANK.y - TANK.r * 0.8 + level * TANK.r * 0.8; }
+      const len = vehicle.hose.len, top = game.hoseTop(vehicle);
+      hose.current.visible = len > 0.01;
+      hose.current.position.set(top.x, top.y, Z_LANE);
+      hose.current.scale.set(1, Math.max(0.001, len), 1);
+    }
+    if (!tank) {
+      const load = Math.min(1, bucketTotal(vehicle) / game.bucketCap(vehicle));
+      // The load fills the tub from the floor, shaped to it (see fillGeometry); once it's a third
+      // full a heap mounds up on top, spanning the tub at that height.
+      const step = Math.round(load * FILL_STEPS);
+      fill.current.visible = step > 0;
+      if (step > 0) fill.current.geometry = fillGeometry(step);
+      const level = (step / FILL_STEPS) * (BUCKET.h - 0.025), rear = BUCKET.floor[0] + (BUCKET.mouth[0] - BUCKET.floor[0]) * (level / BUCKET.h) + 0.012;
+      heap.current.visible = load > 0.33;
+      heap.current.scale.set((BUCKET.floor[1] - 0.012 - rear) / 2, 0.015 + 0.045 * (load - 0.33), BUCKET.d / 2 - 0.03);
+      heap.current.position.set((BUCKET.floor[1] - 0.012 + rear) / 2, level, -0.005);
+      let top = 0, most = 0;
+      for (const [m, n] of Object.entries(vehicle.bucket)) if (n > most) { most = n; top = Number(m); }
+      fillMat.current.color.set(SPOIL_COLORS[top] ?? '#5e4c3c');
+      // Down in the tub the load is in its own shadow; a little self-light keeps it readable.
+      fillMat.current.emissive.copy(fillMat.current.color).multiplyScalar(0.35);
+      heapMat.current.color.copy(fillMat.current.color);
+      heapMat.current.emissive.copy(fillMat.current.emissive);
+    }
     const driven = game.driving === vehicle;
     // The lamp lights while it's driven, and always in the showroom, so the gallery isn't dark.
     const lit = driven || game.level === 'vehicles' || game.level === 'turns';
@@ -1911,11 +1958,21 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
           ))}
           {/* Dump bucket at the back, filling with what the drill cuts */}
           <group ref={bucket}>
-            <Instance part={d.cargo === 'large' ? 'hopper' : 'bucket'} />
-            <group position={[0, 0.01, 0]}>
-              <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
-              <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
-            </group>
+            {tank ? (
+              <>
+                <Instance part="tank" />
+                {/* The sight glass on its near end, filling blue with the water aboard */}
+                <mesh ref={sight} position={[0.06, TANK.y, TANK.r + 0.006]} scale={[1, 0.001, 1]}><boxGeometry args={[0.018, TANK.r * 1.6, 0.004]} /><meshBasicMaterial color={[0.3, 1.1, 2.2]} /></mesh>
+              </>
+            ) : (
+              <>
+                <Instance part={d.cargo === 'large' ? 'hopper' : 'bucket'} />
+                <group position={[0, 0.01, 0]}>
+                  <mesh ref={fill} geometry={fillGeometry(1)}><meshStandardMaterial ref={fillMat} roughness={0.95} /></mesh>
+                  <mesh ref={heap}><sphereGeometry args={[1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial ref={heapMat} roughness={0.95} /></mesh>
+                </group>
+              </>
+            )}
           </group>
           {/* The drill: a boom out to the pivot, with the lamp on its side; at the pivot the arm tilts
               the bit (see armAngle), and the bit turns: the light drill's single cone whole, the
@@ -1950,7 +2007,57 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
         </group>
         {/* "You're driving this one" marker */}
         <mesh ref={marker} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.06, 0.1, 3]} /><meshBasicMaterial color={[0.4, 2.4, 3]} /></mesh>
+        {/* Just built (or refitted): its hologram fading as it phases in */}
+        {vehicle.age < VEHICLE.phaseIn && <VehicleHologram design={d} fade={() => 1 - vehicle.age / VEHICLE.phaseIn} facing={() => vehicle.facing} />}
+      </group>
+      {/* A tank's hose, in the world: hanging from its reel, `scale.y` paid out */}
+      <group ref={hose} visible={false}>
+        <mesh position={[0, -0.5, 0]} material={VEHICLE_MATS.tyre}><cylinderGeometry args={[0.012, 0.012, 1, 8]} /></mesh>
       </group>
     </>
+  );
+}
+
+/**
+ * A vehicle of `design` as a hologram, roughly: hull, boiler and stack, wheels, its bin or tank
+ * and its drill. A depot shows one while it builds or refits a vehicle, and a new vehicle fades
+ * out of one as it phases in. `fade` (0-1) and `facing` are read every frame.
+ */
+function VehicleHologram({ design, fade, facing }: { design: VehicleDesign; fade: () => number; facing: () => number }) {
+  const group = useRef<THREE.Group>(null!);
+  const holo = useMemo(() => hologramMaterial(), []);
+  const g = vehicleGeom(design), radii = wheelRadii(g, 1);
+  useFrame(() => {
+    const f = Math.max(0, Math.min(1, fade()));
+    group.current.visible = f > 0.01;
+    group.current.scale.x = facing();
+    holo.fade(f);
+  });
+  const m = holo.material;
+  return (
+    <group ref={group}>
+      <mesh material={m}><boxGeometry args={[2 * g.hw, 0.13, 0.32]} /></mesh>
+      <mesh position={[g.boilerX, 0.19, 0]} rotation={[0, 0, Math.PI / 2]} material={m}><cylinderGeometry args={[0.09, 0.09, 0.36, 14]} /></mesh>
+      {g.stacks.map((x) => <mesh key={x} position={[x, 0.33, -0.03]} material={m}><cylinderGeometry args={[0.03, 0.026, 0.14, 8]} /></mesh>)}
+      {g.wheelXs.map((x, n) => [-0.2, 0.2].map((z) => (
+        <mesh key={`${n}${z}`} position={[x, axleY(g, radii[n]), z]} rotation={[Math.PI / 2, 0, 0]} material={m}><cylinderGeometry args={[radii[n], radii[n], 0.07, 16]} /></mesh>
+      )))}
+      {design.cargo === 'tank'
+        ? <mesh position={[-g.bucketX, g.bucketY + TANK.y, 0]} rotation={[0, 0, Math.PI / 2]} material={m}><cylinderGeometry args={[TANK.r, TANK.r, TANK.len + 0.06, 14]} /></mesh>
+        : <mesh position={[-g.bucketX, g.bucketY + 0.1, 0]} material={m}><boxGeometry args={[design.cargo === 'large' ? 0.28 : 0.22, design.cargo === 'large' ? 0.26 : 0.2, 0.3]} /></mesh>}
+      {design.drill !== 'none' && (
+        <mesh position={[g.pivotX + 0.2, g.pivotY, 0]} rotation={[0, 0, -Math.PI / 2]} material={m}><coneGeometry args={[design.drill === 'heavy' ? 0.11 : 0.09, 0.32, 12]} /></mesh>
+      )}
+    </group>
+  );
+}
+
+/** A depot at work: the vehicle it's building or refitting, as a hologram on its deck, firming up as it goes. */
+function DepotJob({ depot, game }: { depot: Depot; game: Game }) {
+  const job = depot.job!, at = game.depotSpawn(depot, job.design);
+  return (
+    <group position={[at.x, at.y, Z_LANE]}>
+      <VehicleHologram design={job.design} fade={() => 0.25 + 0.75 * (depot.job?.progress ?? 1)} facing={() => 1} />
+    </group>
   );
 }

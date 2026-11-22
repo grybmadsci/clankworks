@@ -65,6 +65,8 @@ try {
   const panel = await page.evaluate(() => ({ cost: document.querySelector('.designer-act .cost')?.textContent, build: !document.querySelector('.designer-act button')?.disabled }));
   await page.screenshot({ path: 'smoke-designer.png' });
   await page.locator('.designer-act button', { hasText: 'Build' }).click();
+  // The depot takes a few seconds to build it: hurry it along.
+  await sim(() => window.__game.finishDepotJobs());
   await fastForward(1);
   const first = await sim(() => { const g = window.__game, v = g.vehicles[0]; return { n: g.vehicles.length, wheels: v?.wheels.length, design: v && JSON.stringify(v.design), open: g.designing }; });
   check(panel.cost === '8' && panel.build && first.n === 1 && first.wheels === 2 && first.open === null && first.design === JSON.stringify({ length: 'short', frame: 'light', cargo: 'small', drill: 'light', engine: 'light', droneBay: false }),
@@ -155,6 +157,7 @@ try {
   // The smelter is still at work, so measure what Build takes right around the click.
   const stock = await sim(() => ({ plates: window.__game.resources.plates, bars: window.__game.resources.ironBars }));
   await page.locator('.designer-act button', { hasText: 'Build' }).click();
+  await sim(() => window.__game.finishDepotJobs());
   await fastForward(0.5);
   const big = await sim((stock) => {
     const g = window.__game, v = g.vehicles[0];
@@ -205,6 +208,7 @@ try {
     const g = window.__game, v = g.vehicles[0];
     v.bucket = {}; g.scrapVehicle(v);
     g.buildVehicle({ ...v.design, engine: 'heavy' });
+    g.finishDepotJobs();
   });
   const heavy = await climb(ramp);
   console.log('ramp', JSON.stringify({ light, heavy }));
@@ -239,7 +243,7 @@ try {
   // over, its wheel following it, while the hull holds level. A fresh one, settled on the depot's
   // flat deck: where the last one ends up on the ramp depends on the drone's timing, and on a
   // slope a turn can let it slide.
-  await sim(() => { const g = window.__game, v = g.vehicles[0]; v.bucket = {}; g.scrapVehicle(v); g.buildVehicle({ ...v.design, droneBay: false }); });
+  await sim(() => { const g = window.__game, v = g.vehicles[0]; v.bucket = {}; g.scrapVehicle(v); g.buildVehicle({ ...v.design, droneBay: false }); g.finishDepotJobs(); });
   await fastForward(1.5);
   const axle = () => sim(() => {
     const g = window.__game, v = g.vehicles[0], p = v.body.translation(), a = v.body.rotation();
@@ -265,6 +269,61 @@ try {
   // It's heavy duty: bigger tyres on the rear pair, the end ones swapping sizes as it turns.
   check(a0.rs.join() === (a0.facing === 1 ? '0.17,0.17,0.14' : '0.14,0.17,0.17') && a2.rs.join() === [...a0.rs].reverse().join(),
     `a heavy-duty frame's rear tyres are bigger, and swap ends as it turns round (${a0.rs} → ${a2.rs})`);
+  // The water tank: a hauler lowers its hose into a pit of water behind it and draws it up (the
+  // GPU counts exactly what it took), reels the hose in once there's nothing left to draw; parked
+  // on the depot, a tank empties into the boiler; and a parked vehicle can be refitted.
+  const tanker = await sim(async () => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
+    g.paused = true;
+    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    // A chamber in the rock under the cavern, with a pit 3 cells wide and 6 deep at its left end.
+    const cx = Math.floor(d.x / __CELL), cj = Math.floor(d.y / __CELL) - 30, px = cx - 10;
+    window.__view.goto(d.x, cj * __CELL + 1);
+    await step(1);
+    for (let j = cj - 10; j <= cj + 12; j++) for (let i = cx - 20; i <= cx + 20; i++) {
+      const k = j * 512 + i, open = (j >= cj && j < cj + 10 && i > cx - 18 && i < cx + 18) || (j >= cj - 6 && j < cj && i >= px - 1 && i <= px + 1);
+      t.density[k] = open ? 0 : 1; t.material[k] = open ? 0 : 2;
+    }
+    t.markDirty(cx - 21, cj - 11, cx + 21, cj + 13, false);
+    await step(1);
+    const pitWater = () => { const f = g.gpu.fluidSnapshot; let w = 0; for (let j = cj - 8; j < cj + 2; j++) for (let i = px - 3; i <= px + 3; i++) w += f[(j * 512 + i) * 4]; return w; };
+    g.releaseWater((px + 0.5) * __CELL, (cj - 3) * __CELL, 14);
+    for (let n = 0; n < 20 && g.pours.length; n++) await step(1);
+    const design = { length: 'short', frame: 'light', cargo: 'tank', drill: 'none', engine: 'light', droneBay: false };
+    const v = g.spawnVehicle({ x: (px + 0.5) * __CELL + 0.61 + 0.06, y: cj * __CELL + 0.32 }, -1, design, 'Tanker');
+    await step(1);
+    const before = pitWater();
+    g.driving = v; g.drive.drill = true;
+    await step(14);
+    const filled = { water: v.water, fell: before - pitWater(), down: v.hose.down, port: v.hose.port?.rate ?? null };
+    for (let n = 0; n < 20 && v.hose.down; n++) await step(1);
+    const raised = { down: v.hose.down, warned: g.log.some((l) => /found no water/.test(l.text)) };
+    g.driving = null; g.removeVehicle(v);
+    // At the base's depot: a tank vehicle built there, holding water, empties into the boiler, then is refitted with a bin and drill.
+    window.__view.goto(d.x, d.y + 1);
+    for (const o of [...g.vehicles]) g.removeVehicle(o);
+    const depot = g.depots.find((o) => o.baseId === 'main');
+    g.buildVehicle(design, depot.id); g.finishDepotJobs();
+    const hauler = g.vehicles.find((o) => o.depotId === depot.id);
+    await step(1);
+    hauler.water = 10; g.boiler.water = 20;
+    await step(4);
+    const unloaded = { boiler: g.boiler.water, tank: hauler.water, parked: !!g.parkedAt(depot) };
+    const res0 = { ...g.resources };
+    g.refitVehicle({ ...design, cargo: 'small', drill: 'light' }, depot.id);
+    const job = depot.job?.kind, paid = g.resources.plates - res0.plates;
+    await step(4.5);
+    const refitted = g.vehicles.find((o) => o.depotId === depot.id);
+    g.paused = paused;
+    return { filled, raised, unloaded, job, refit: refitted && { name: refitted.name, design: refitted.design, plates: paid }, name: hauler.name };
+  });
+  console.log('tanker', JSON.stringify(tanker));
+  check(tanker.filled.water > 11 && Math.abs(tanker.filled.water - tanker.filled.fell) < 0.3,
+    `a tank's hose draws water out of a pit into the tank (${tanker.filled.water.toFixed(1)} cells aboard, the pit fell ${tanker.filled.fell.toFixed(1)})`);
+  check(!tanker.raised.down && tanker.raised.warned, 'the hose reels itself in once there is no water left to draw');
+  check(tanker.unloaded.parked && tanker.unloaded.tank === 0 && tanker.unloaded.boiler > 29.5 && tanker.unloaded.boiler <= 30, `parked on the depot, a tank empties into the boiler (${JSON.stringify(tanker.unloaded)})`);
+  check(tanker.job === 'refit' && tanker.refit?.name === tanker.name && tanker.refit.design.cargo === 'small' && tanker.refit.design.drill === 'light' && tanker.refit.plates === -1,
+    `a vehicle parked on its depot is refitted under the same name, paying only for what's added (${JSON.stringify(tanker.refit)})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

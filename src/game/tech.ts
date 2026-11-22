@@ -104,7 +104,7 @@ export const BOILER = { capacity: 60, start: 60, maxOutput: 40, trickle: 5, wate
  * What each machine draws from the boiler while it works (kW). Short of power, every machine runs
  * at the same fraction of its speed: the supply over the demand.
  */
-export const POWER_DRAW = { lamps: 2, pad: 8, furnace: 15, research: 10 };
+export const POWER_DRAW = { lamps: 2, pad: 8, furnace: 15, research: 10, depot: 20 };
 
 /** How long a research project takes at full power (s): longer for the metals from further afield. */
 export function researchTime(t: Tech) {
@@ -133,6 +133,18 @@ export const VEHICLE = {
   /** Full cells of water the tank holds, and what each weighs (t): a full tank weighs about what a full small bin does. */
   tank: 24,
   waterPerCell: 0.025,
+  /**
+   * The tank's hose (world units): how far down it reaches from its reel, how fast it pays out,
+   * and how fast it fills the tank (full cells a second) with its nozzle under water.
+   */
+  hose: { reach: 1.25, speed: 1.6, fill: 2 },
+  /** How fast a tank empties into the boiler at the depot (full cells a second). */
+  unloadWater: 4,
+  /** How long a depot takes to build a vehicle, and to refit one, at full power (s). */
+  buildTime: 5,
+  refitTime: 4,
+  /** How long a new vehicle takes to phase in from its hologram (s). */
+  phaseIn: 1,
   /** Steepest pitch (radians) the wheels keep their grip at while driving uphill (see updateVehicles). */
   grip: 0.6,
 };
@@ -268,6 +280,20 @@ export const TURN_STYLES: Record<TurnStyle, { name: string; blurb: string; time:
 };
 /** How a vehicle of design `d` turns round: the short light one hops, anything heavier is jacked up and spun. */
 export const turnStyleFor = (d: VehicleDesign): TurnStyle => (d.length === 'short' && d.frame === 'light' ? 'hop' : 'turntable');
+
+/**
+ * What refitting a vehicle costs: for each resource, what the new design needs over the old one
+ * (`pay`), and what comes back where it needs less (`back`).
+ */
+export function refitCost(from: Cost, to: Cost) {
+  const pay: Cost = {}, back: Cost = {};
+  for (const r of new Set([...Object.keys(from), ...Object.keys(to)]) as Set<Resource>) {
+    const d = (to[r] ?? 0) - (from[r] ?? 0);
+    if (d > 0) pay[r] = d;
+    else if (d < 0) back[r] = -d;
+  }
+  return { pay, back };
+}
 
 /** Every design there is: each slot's choices, in VEHICLE_PARTS order, the first slot varying slowest. */
 export function allDesigns(): VehicleDesign[] {

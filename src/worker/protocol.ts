@@ -16,7 +16,7 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'resolveStrutConfirm' | 'refitVehicle' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -76,6 +76,10 @@ export interface HudState {
   /** `cap`: what its bin holds. `bay`: its drone bay, if it has one, and the drone that calls it home. */
   driving: null | {
     id: number; name: string; bucket: Record<number, number>; load: number; cap: number; pickup: boolean; pickupDrones: number; drill: boolean;
+    /** What it's fitted with, and what research has unlocked for it: a drill, a tank, tipping its bin out. */
+    hasDrill: boolean; canTip: boolean;
+    /** Its tank, if it has one: water aboard and what it holds (full cells; `litres` each), and its hose. */
+    tank: null | { water: number; cap: number; litres: number; hose: 'up' | 'lowering' | 'down' | 'reeling' };
     bay: null | { drone: string | null; aboard: boolean };
   };
   /** What a small bin holds, with the bucket research done so far. */
@@ -85,7 +89,13 @@ export interface HudState {
    * vehicle that depot has out (none can be built until it's back or scrapped), and the name the
    * next vehicle gets unless it's named.
    */
-  designer: null | { depotId: number; design: VehicleDesign; out: string | null; nextName: string };
+  designer: null | {
+    depotId: number; design: VehicleDesign; out: string | null; nextName: string;
+    /** The vehicle parked on the depot, which the panel refits rather than builds: its name and design. */
+    refit: null | { name: string; design: VehicleDesign; unloading: boolean };
+    /** What the depot is building or refitting, and how far along it is (0-1). */
+    job: null | { kind: 'build' | 'refit'; name: string; progress: number };
+  };
   strutConfirm: Ndc | null;
   tutorial: { step: number; checked: boolean[]; doneAt: number | null; progress: (string | null)[] };
   researched: string[];

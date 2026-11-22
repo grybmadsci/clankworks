@@ -198,7 +198,17 @@ hidden until their research is done.
 | Drone bay | None, or a landing ring and charging contacts on the deck stand for one drone (3 plates, 1 deck slot) |
 
 The default (short, light duty, small bin, light drill and engine, no bay) is the standard
-vehicle for 8 plates. A design whose fittings outweigh its frame's rating, whose bin and bay
+vehicle for 8 plates. Building takes the depot 5s (drawing 20 kW from the boiler; slower when
+power is short), shown as a hologram of the vehicle firming up on its deck; the vehicle then
+phases in out of it. With its vehicle parked on its deck, the depot's panel refits it instead:
+change its parts, paying for what's added and getting back what comes off (4s, the same name).
+
+**Water tank.** Fitted with the tank (and no drill), a vehicle hauls water. `Space` lowers its
+hose from the reel at the back of the tank: it pays out straight down until it meets the ground
+or its 1.5m reach, and its nozzle draws water out of the fluid simulation (a fluid port; see
+Architecture) until the tank's 3,000 litres are full, or there's nothing left within reach, when
+it reels itself in. Parked on the main base's depot, the tank empties into the boiler. Water
+weighs on it like rock in a bin. A scrapped tank pours its water back out where it stands. A design whose fittings outweigh its frame's rating, whose bin and bay
 need more deck than its chassis has, with a large bin on the short chassis, or with a drill and
 no bin, can't be built.
 The heavy-duty frame's bigger rear tyres swap ends as it turns round (`wheelRadii` in `tech.ts`),

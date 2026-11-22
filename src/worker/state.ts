@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { CELL, Z_ACTORS, Z_LANE } from '../config';
 import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
-import { bucketTotal, type Game } from '../game/Game';
+import { bucketTotal, type Depot, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
 import { BOILER, TECHS, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
 import { view } from '../render/Scene';
@@ -58,6 +58,16 @@ function showroomTags(game: Game): HudState['tags'] {
   })];
 }
 
+/** The design panel's view of a depot: what it has out, whether that's parked there to refit, and its job. */
+function designerState(game: Game, depot: Depot): NonNullable<HudState['designer']> {
+  const out = game.vehicleOf(depot), parked = game.parkedAt(depot);
+  return {
+    depotId: depot.id, design: { ...depot.design }, out: out?.name ?? null, nextName: game.nextVehicleName,
+    refit: parked ? { name: parked.name, design: { ...parked.design }, unloading: bucketTotal(parked) > 0.01 || parked.water > 0.01 } : null,
+    job: depot.job && { kind: depot.job.kind, name: depot.job.name ?? game.nextVehicleName, progress: depot.job.progress },
+  };
+}
+
 /** Everything the HUD shows, as plain data for the page (see HudState). */
 export function hudState(game: Game, now: number): HudState {
   const step = TUTORIAL[game.tutorial.step];
@@ -87,9 +97,14 @@ export function hudState(game: Game, now: number): HudState {
       id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), cap: game.bucketCap(d), pickup: d.pickup,
       pickupDrones: game.bots.filter((b) => !b.dead && b.pickup === d.id).length, drill: game.drive.drill,
       bay: d.design.droneBay ? { drone: bay?.name ?? null, aboard: bay?.state === 'docked' } : null,
+      hasDrill: d.design.drill !== 'none', canTip: d.design.cargo !== 'tank' && game.researched.has('tipper'),
+      tank: d.design.cargo === 'tank' ? {
+        water: d.water, cap: d.stats.tank, litres: BOILER.litres,
+        hose: d.hose.down ? (d.hose.port && d.hose.port.rate !== 0 ? 'down' : 'lowering') : d.hose.len > 0.02 ? 'reeling' : 'up',
+      } : null,
     },
     bucketSize: game.bucketSize,
-    designer: designing ? { depotId: designing.id, design: { ...designing.design }, out: game.vehicleOf(designing)?.name ?? null, nextName: game.nextVehicleName } : null,
+    designer: designing ? designerState(game, designing) : null,
     strutConfirm: game.strutConfirm && ndc(game.strutConfirm.x, game.strutConfirm.y, 0),
     tutorial: {
       step: game.tutorial.step, checked: [...game.tutorial.checked], doneAt: game.tutorial.doneAt,

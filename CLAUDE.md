@@ -84,6 +84,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   `<Instance part=...>` where it sits. Anything that moves or toggles inside either (a ref'd
   mesh, spinning rings) must sit outside `Baked` or be marked `userData={{ live: true }}`, or it
   freezes. Local rust reads `positionGeometry`, since instancing overwrites `positionLocal`.
+- Depots build and refit as timed jobs (`Depot.job`, `updateDepots`; tests call
+  `finishDepotJobs`); a new vehicle phases in from `VehicleHologram` (`Vehicle.age`). A tank's
+  water and hose are `Vehicle.water`/`hose`; the hose's nozzle is a fluid port (`ports.ts`, one
+  port per cell: the first keeps a shared cell). `releaseWater` pours water back into the world.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of

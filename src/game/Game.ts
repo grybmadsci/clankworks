@@ -13,9 +13,9 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BOILER, PART_TECH, POWER_DRAW, lockedParts, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BOILER, PART_TECH, POWER_DRAW, lockedParts, refitCost, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
-import { FluidPorts } from './ports';
+import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
@@ -167,6 +167,11 @@ export interface Depot {
   /** When it went up (game time), for its unfolding; `wing`: unfolded from the main base's side. */
   since: number;
   wing: boolean;
+  /**
+   * A vehicle it's building, or refitting (rebuilding one parked on it to a new design, under the
+   * same name), drawn as a hologram on its deck: `progress` 0-1, slower when power is short.
+   */
+  job: null | { kind: 'build' | 'refit'; design: VehicleDesign; name?: string; progress: number };
 }
 /** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
 export type DepotSide = { run: number; y: number } | null;
@@ -239,6 +244,15 @@ export interface Vehicle {
   unloading: boolean;
   fullWarned: boolean;
   removed: boolean;
+  /** Full cells of water in its tank (a tank's only). */
+  water: number;
+  /**
+   * Its tank's hose: lowered (`down`) or reeled in, how far it's paid out (world units), and the
+   * fluid port at its nozzle while it's down. `idle`: seconds it has drawn next to nothing.
+   */
+  hose: { down: boolean; len: number; port: FluidPort | null; idle: number };
+  /** Seconds since it phased in from its hologram (see VEHICLE.phaseIn). */
+  age: number;
 }
 
 /** Cells of rock in a vehicle's bucket. */
@@ -287,6 +301,8 @@ export class Game {
   boiler = { water: BOILER.start, demand: 0, output: 0, ratio: 1, warned: 1 };
   /** Debug tools: keep the boiler full. */
   fillBoiler = false;
+  /** Water being poured back into the world (a scrapped tank, say): a source port and what's left to give. */
+  pours: { port: FluidPort; left: number; stuck: number }[] = [];
   /** The main base first, then any outposts. */
   bases: BaseSite[] = [];
   /** Ore drones have brought home over the whole shift. */
@@ -1028,7 +1044,8 @@ export class Game {
     this.designing = null;
     if (v === this.driving) return;
     this.driving = v ?? null;
-    this.drive.drill = false;
+    // A tank's hose stays as it was left; Space raises or lowers it.
+    this.drive.drill = v?.design.cargo === 'tank' ? v.hose.down : false;
     if (v) this.info(`Driving ${v.name}. ${this.drivingHint(v)}`, 'hints');
   }
 
@@ -1134,7 +1151,8 @@ export class Game {
     const charging = this.bots.filter((bot) => !bot.dead && bot.state === 'docked' && bot.battery < 100 && bot.pad.startsWith('main:')).length;
     b.demand = POWER_DRAW.lamps + charging * POWER_DRAW.pad
       + this.smelters.filter((sm) => sm.crafting).length * POWER_DRAW.furnace
-      + (this.researching ? POWER_DRAW.research : 0);
+      + (this.researching ? POWER_DRAW.research : 0)
+      + this.depots.filter((d) => d.job && d.baseId === 'main').length * POWER_DRAW.depot;
     const supply = b.water > 0 ? BOILER.maxOutput : BOILER.trickle;
     b.output = Math.min(b.demand, supply);
     b.ratio = b.demand > 0 ? Math.min(1, supply / b.demand) : 1;
@@ -1166,6 +1184,28 @@ export class Game {
         break;
       }
     }
+  }
+
+  /** Pour `cells` of water back into the world around (x, y), a little at a time. */
+  releaseWater(x: number, y: number, cells: number) {
+    const port = this.ports.open(Fluid.Water);
+    if (!port) return;
+    this.ports.setDisc(port, x, y, 3 * CELL, 0);
+    this.ports.set(port, port.cells, 3 / port.cells.length);
+    this.pours.push({ port, left: cells, stuck: 0 });
+  }
+
+  /** Pours under way. One with nowhere to put its water (the space round it is full) gives up after a while. */
+  private updatePours(dt: number) {
+    for (const pour of this.pours) {
+      const given = this.ports.collect(pour.port).given;
+      pour.left -= given;
+      pour.stuck = given > 0.01 ? 0 : pour.stuck + dt;
+      if (pour.left <= 0.05 || pour.stuck > 8) this.ports.close(pour.port);
+      // Near the end, slow down so it doesn't overshoot by much before the next count comes in.
+      else if (pour.left < 1.5) this.ports.set(pour.port, pour.port.cells, Math.max(0.3, pour.left) / pour.port.cells.length);
+    }
+    this.pours = this.pours.filter((p) => !p.port.closed);
   }
 
   /** Pour water (full cells) into the main boiler; returns what it took. */
@@ -1627,7 +1667,7 @@ export class Game {
       colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
       this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
     });
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing });
+    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing, job: null });
     this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
     this.info(`Vehicle depot ${wing ? 'deployed' : 'built'}. Click it (or press Vehicle, V) to design a mining vehicle there.`, undefined, 'elated');
@@ -1645,7 +1685,10 @@ export class Game {
   openDesigner(depotId?: number) {
     if (this.intro.phase !== 'done') return;
     if (!this.depots.length) return this.warn('Deploy the vehicle depot first (7).', 'hints');
-    const depot = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
+    // V: the depot the vehicle being driven is parked on (to refit it), else one without its vehicle out, else any with its vehicle parked.
+    const home = this.driving && this.depots.find((d) => d.id === this.driving!.depotId && this.parkedAt(d));
+    const depot = depotId !== undefined ? this.depots.find((d) => d.id === depotId)
+      : home || this.depots.find((d) => !this.vehicleOf(d)) || this.depots.find((d) => this.parkedAt(d));
     if (!depot) return this.nextVehicle();
     this.designing = depot.id;
     this.tutorialNote('open:designer');
@@ -1661,6 +1704,14 @@ export class Game {
   /** The vehicle a depot has out, if any. */
   vehicleOf(d: Depot) { return this.vehicles.find((v) => v.depotId === d.id); }
 
+  /** The vehicle parked on a depot's deck (it can be refitted there), if any. */
+  parkedAt(d: Depot) {
+    const v = this.vehicleOf(d);
+    if (!v || v.turn) return undefined;
+    const p = v.body.translation();
+    return Math.abs(p.x - d.x) < DEPOT.width / 2 && Math.abs(p.y - (d.y + DEPOT.deck + 0.3)) < 0.35 && Math.abs(v.body.linvel().x) < 0.3 ? v : undefined;
+  }
+
   /** What the next vehicle built will be called, unless the player names it. */
   get nextVehicleName() {
     const n = this.vehiclesBuilt;
@@ -1674,10 +1725,11 @@ export class Game {
   buildVehicle(design: VehicleDesign = DEFAULT_DESIGN, depotId?: number, name?: string) {
     if (this.intro.phase !== 'done') return;
     if (!this.depots.length) return this.warn('Deploy the vehicle depot first (7).', 'hints');
-    const free = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d)) : this.depots.find((d) => d.id === depotId);
+    const free = depotId === undefined ? this.depots.find((d) => !this.vehicleOf(d) && !d.job) : this.depots.find((d) => d.id === depotId);
     if (!free) return this.nextVehicle();
+    if (free.job) return this.warn('That depot is already at work.', 'hints');
     const out = this.vehicleOf(free);
-    if (out) return this.warn(`Each depot keeps one vehicle at a time: ${out.name} is out. Scrap it to build another.`, 'hints');
+    if (out) return this.warn(`Each depot keeps one vehicle at a time: ${out.name} is out. Park it on the depot to refit it, or scrap it to build another.`, 'hints');
     const d = { ...DEFAULT_DESIGN, ...design };
     const stats = vehicleStats(d, this.bucketSize);
     if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
@@ -1685,15 +1737,115 @@ export class Game {
     if (locked.length) return this.warn(`Research ${locked.map((id) => TECHS.find((t) => t.id === id)!.name).join(' and ')} first.`, 'hints');
     if (!this.pay(stats.cost)) return this.warn(`Not enough materials for this vehicle (${costText(stats.cost)}).`, 'hints');
     free.design = d;
-    // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
-    // clears a fence at either end.
-    const g = vehicleGeom(d), front = g.pivotX + g.drillLen, back = g.binOnDeck ? g.hw : g.bucketX + 0.12;
-    const x = free.x + (back - front) / 2;
-    const v = this.spawnVehicle({ x, y: free.y + DEPOT.deck + 0.3 }, free.id, d, name?.trim().slice(0, 20) || undefined);
+    free.job = { kind: 'build', design: d, name: name?.trim().slice(0, 20) || undefined, progress: 0 };
     this.designing = null;
-    this.info(`${v.name} rolls out of the depot.`);
-    chirp(1, 4);
-    this.selectAt(v.body.translation().x, v.body.translation().y);
+    this.entityVersion++;
+    this.info(`The depot is building ${free.job.name ?? this.nextVehicleName}.`);
+  }
+
+  /**
+   * Refit the vehicle parked on a depot to a new design: what's added is paid for, what's taken
+   * off comes back. Its bin or tank has to be empty (it unloads on the deck). It's rebuilt under
+   * the same name, as a depot job, and phases back in when that's done.
+   */
+  refitVehicle(design: VehicleDesign, depotId: number) {
+    const depot = this.depots.find((d) => d.id === depotId);
+    const v = depot && this.parkedAt(depot);
+    if (!depot || !v) return this.warn('Park the vehicle on its depot to refit it.', 'hints');
+    if (depot.job) return this.warn('That depot is already at work.', 'hints');
+    const d = { ...DEFAULT_DESIGN, ...design };
+    const stats = vehicleStats(d, this.bucketSize);
+    if (stats.errors.length) return this.warn(stats.errors[0], 'hints');
+    const locked = lockedParts(d, this.researched);
+    if (locked.length) return this.warn(`Research ${locked.map((id) => TECHS.find((t) => t.id === id)!.name).join(' and ')} first.`, 'hints');
+    if (bucketTotal(v) > 0.01 || v.water > 0.01) return this.warn(`${v.name} is still unloading.`, 'hints');
+    const { pay, back } = refitCost(v.stats.cost, stats.cost);
+    if (!this.pay(pay)) return this.warn(`Not enough materials for the refit (${costText(pay)}).`, 'hints');
+    for (const [k, n] of Object.entries(back) as [Resource, number][]) this.resources[k] += n;
+    depot.design = d;
+    depot.job = { kind: 'refit', design: d, name: v.name, progress: 0 };
+    this.removeVehicle(v);
+    this.entityVersion++;
+    this.designing = null;
+    this.info(`${v.name} is being refitted.`);
+  }
+
+  /** Depots at work: building or refitting a vehicle, which rolls out when it's done. */
+  private updateDepots(dt: number) {
+    for (const depot of this.depots) {
+      const job = depot.job;
+      if (!job) continue;
+      const power = depot.baseId === 'main' ? this.boiler.ratio : 1;
+      job.progress += (dt * power) / (job.kind === 'build' ? VEHICLE.buildTime : VEHICLE.refitTime);
+      if (job.progress < 1) continue;
+      depot.job = null;
+      this.entityVersion++;
+      // Centred on the deck by its whole drawn length, bin to drill tip, so even the long chassis
+      // clears a fence at either end.
+      const v = this.spawnVehicle(this.depotSpawn(depot, job.design), depot.id, job.design, job.name);
+      this.info(job.kind === 'build' ? `${v.name} rolls out of the depot.` : `${v.name} is refitted.`);
+      chirp(1, 4);
+      if (!this.driving) this.selectAt(v.body.translation().x, v.body.translation().y);
+    }
+  }
+
+  /** Where a tank's hose comes off its reel, at the back of the tank (world units). */
+  hoseTop(v: Vehicle) {
+    const p = v.body.translation(), a = v.body.rotation();
+    const lx = -v.facing * (v.geom.bucketX + 0.15), ly = v.geom.bucketY + 0.1;
+    return { x: p.x + lx * Math.cos(a) - ly * Math.sin(a), y: p.y + lx * Math.sin(a) + ly * Math.cos(a) };
+  }
+
+  /**
+   * A tank's hose: lowered (Space, while it's driven), it pays out straight down from its reel
+   * until it meets the ground or runs out, and its nozzle draws water through a fluid port until
+   * the tank is full or there's nothing to draw, when it reels itself in.
+   */
+  private updateHose(v: Vehicle, dt: number) {
+    const h = v.hose, cap = v.stats.tank;
+    if (v === this.driving) h.down = this.drive.drill;
+    const top = this.hoseTop(v), t = this.terrain;
+    let reach = VEHICLE.hose.reach;
+    for (let d = 0; d <= VEHICLE.hose.reach; d += CELL / 2) {
+      const i = Math.floor(top.x / CELL), j = Math.floor((top.y - d) / CELL);
+      if (!t.isOpen(i, j)) { reach = Math.max(0, d - CELL / 2); break; }
+    }
+    const target = h.down ? reach : 0;
+    h.len += Math.max(-VEHICLE.hose.speed * dt, Math.min(VEHICLE.hose.speed * dt, target - h.len));
+    const drawing = h.down && h.len >= target - 0.02 && v.water < cap;
+    if (drawing) {
+      h.port ??= this.ports.open(Fluid.Water);
+      // Near full, it draws no more than the room left over the time the last counts take to come in.
+      const cells = discCells(top.x, top.y - h.len, 2 * CELL), rate = Math.min(VEHICLE.hose.fill, (cap - v.water) / 0.75);
+      if (h.port) this.ports.set(h.port, cells, -rate / cells.length);
+    } else if (h.port) this.ports.set(h.port, h.port.cells, 0);
+    if (h.port) {
+      const took = this.ports.collect(h.port).taken;
+      v.water = Math.min(cap, v.water + took);
+      // Counts come in a couple of times a second, so "nothing drawn" means nothing for a while.
+      h.idle = drawing && took <= 0.01 ? h.idle + dt : 0;
+    }
+    if (h.down && v.water >= cap - 0.05) {
+      h.down = false;
+      this.info(`${v.name}'s tank is full: ${Math.round(v.water * BOILER.litres).toLocaleString()} litres. Take it back to the depot for the boiler.`);
+    } else if (drawing && h.idle > 3) {
+      h.down = false;
+      h.idle = 0;
+      this.warn(`${v.name}'s hose found no water to draw. Lower it into a pool of water.`, 'hints');
+    }
+    if (v === this.driving) this.drive.drill = h.down;
+  }
+
+  /** Where a vehicle of `design` stands on a depot's deck: centred by its drawn length. */
+  depotSpawn(depot: Depot, design: VehicleDesign) {
+    const g = vehicleGeom(design), front = g.pivotX + (design.drill === 'none' ? 0.05 : g.drillLen), back = g.binOnDeck ? g.hw : g.bucketX + 0.12;
+    return { x: depot.x + (back - front) / 2, y: depot.y + DEPOT.deck + 0.3 };
+  }
+
+  /** Finish every depot's job at once (tests). */
+  finishDepotJobs() {
+    for (const d of this.depots) if (d.job) d.job.progress = 1;
+    this.updateDepots(0);
   }
 
   /** A vehicle of `design` with its hull's middle at `at`, belonging to depot `depotId` (-1: none). */
@@ -1720,6 +1872,7 @@ export class Game {
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -1811,6 +1964,7 @@ export class Game {
 
   private removeVehicle(v: Vehicle) {
     v.removed = true;
+    if (v.hose.port) { this.ports.close(v.hose.port); v.hose.port = null; }
     const crew = this.bayDrone(v);
     for (const w of v.wheels) this.physics.removeRigidBody(w);
     this.physics.removeRigidBody(v.body);
@@ -1826,8 +1980,9 @@ export class Game {
     this.removeVehicle(v);
     for (const [res, n] of Object.entries(v.stats.cost) as [Resource, number][]) this.resources[res] += n;
     const spilled = this.spill(p.x, p.y, v.bucket, 0);
+    if (v.water > 0.01) this.releaseWater(p.x, p.y + 0.1, v.water);
     this.gpu?.burst(p.x, p.y, 60, ParticleKind.Spark, 3, 0.3);
-    this.info(`${v.name} scrapped (+${costText(v.stats.cost)})${spilled ? `; ${spilled} cells of rock spilled from the bucket` : ''}.`);
+    this.info(`${v.name} scrapped (+${costText(v.stats.cost)})${spilled ? `; ${spilled} cells of rock spilled from the bucket` : ''}${v.water > 0.01 ? `; ${Math.round(v.water * BOILER.litres)} litres of water poured out` : ''}.`);
   }
 
   /** Tip the bucket out behind the vehicle being driven (once the Tipping bin is researched). */
@@ -2140,12 +2295,14 @@ export class Game {
 
       const load = bucketTotal(v), cap = this.bucketCap(v);
       // What's in the bin weighs on it, shared like the rest of its mass, re-massed every 4 cells.
-      const extra = Math.round(load / 4) * 4 * VEHICLE.loadPerCell * VEHICLE.massScale;
+      const extra = (Math.round(load / 4) * 4 * VEHICLE.loadPerCell + Math.round(v.water / 2) * 2 * VEHICLE.waterPerCell) * VEHICLE.massScale;
       if (extra !== v.loadMass) {
         v.loadMass = extra;
         v.body.setAdditionalMass(extra * (1 - VEHICLE.wheelShare * v.wheels.length), true);
         for (const w of v.wheels) w.setAdditionalMass(extra * VEHICLE.wheelShare, true);
       }
+      v.age += dt;
+      if (v.design.cargo === 'tank') this.updateHose(v, dt);
       v.drilling = input.drill && !v.turn && load < cap && v.design.drill !== 'none';
       if (input.drill && load >= cap && v.design.drill !== 'none') {
         // The drill is a toggle: a full bucket switches it off.
@@ -2192,6 +2349,13 @@ export class Game {
       // Unload at the depot.
       const depot = this.depots.find((d) => d.id === v.depotId);
       v.unloading = !!depot && !v.drilling && load > 0 && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4;
+      // A tank empties into the main boiler, at the main base's depot.
+      if (depot && v.water > 0 && !v.hose.down && depot.baseId === 'main' && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4) {
+        const took = this.fillBoilerWith(Math.min(v.water, VEHICLE.unloadWater * dt));
+        v.water -= took;
+        if (v.water < 1e-3) { v.water = 0; this.info(`${v.name} emptied its tank into the boiler.`); }
+        else if (took === 0 && !v.fullWarned) { v.fullWarned = true; this.info(`The boiler is full; ${v.name} still has ${Math.round(v.water * BOILER.litres)} litres aboard.`); }
+      }
       if (v.unloading) {
         let room = dt * 12;
         for (const [m, n] of Object.entries(v.bucket)) {
@@ -2318,6 +2482,8 @@ export class Game {
     this.physics.step();
     this.updateDebris(dt);
     this.updatePower(dt);
+    this.updateDepots(dt);
+    this.updatePours(dt);
     this.updateSmelters(dt);
     this.updateVoice();
     this.updateFaceDemo();

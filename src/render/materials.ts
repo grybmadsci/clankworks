@@ -363,14 +363,15 @@ export function groutMaterial() {
  */
 export function hologramMaterial() {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  // One graph for every hologram, its tint read off the material (as rustGraph does), so they all
-  // share one shader. `tint.value` is that colour, for callers to set.
+  // One graph for every hologram, its tint and fade (0 gone, 1 full) read off the material (as
+  // rustGraph does), so they all share one shader. `tint.value` is that colour, for callers to
+  // set; `fade` sets how faint it is.
   const tint = { value: new THREE.Color('#5fe3ff') };
-  Object.assign(m, { hologramTint: tint.value });
+  Object.assign(m, { hologramTint: tint.value, hologramFade: 1 });
   hologram ??= hologramGraph();
   m.colorNode = hologram.color;
   m.opacityNode = hologram.opacity;
-  return { material: m, tint };
+  return { material: m, tint, fade: (f: number) => { (m as unknown as { hologramFade: number }).hologramFade = f; } };
 }
 let hologram: { color: Node; opacity: Node } | null = null;
 function hologramGraph() {
@@ -378,7 +379,7 @@ function hologramGraph() {
   const scan = smoothstep(0.55, 0.95, sin(positionWorld.y.mul(60).sub(time.mul(6))).mul(0.5).add(0.5));
   const rim = float(1).sub(abs(dot(normalView, positionViewDirection))).pow(2);
   const flicker = sin(time.mul(37)).mul(sin(time.mul(11))).mul(0.08).add(0.92);
-  return { color: materialReference('hologramTint', 'color').mul(1.4), opacity: scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(flicker) };
+  return { color: materialReference('hologramTint', 'color').mul(1.4), opacity: scan.mul(0.35).add(rim.mul(0.6)).add(0.12).mul(flicker).mul(materialReference('hologramFade', 'float')) };
 }
 
 export function particleMaterial(gpu: GpuSim) {
