@@ -53,6 +53,7 @@ Systems that are working still need attention from time to time: demand grows wi
 * **Water Supply:** The boiler consumes water to keep working. It starts with a limited reserve; once that runs down, it falls back to a trickle of power drawn straight from the core: enough to keep the lights on and slowly run a pump, never enough to run the base. The base can't get permanently stuck, but it can't grow either. Keeping the boiler supplied with water is the base's first and most basic engineering problem.
 * **What Draws Power:** drone charging pads, the furnace's bellows, the depot while it builds a vehicle, pumps, research, and lights. Research takes time and draws power while it runs, so a starved base researches slowly. When demand exceeds supply, every machine on that network slows in proportion.
 * **The First Loop:** pumps run on the boiler's power, and the boiler runs on the water they pump. The starting reserve has to last long enough to get the first pump running.
+* **Power Networks:** power travels along wires, and each connected run of wire is its own power network with its own sources and its own budget. Separate networks can exist within one base, and every outpost runs on its own power. A network short of power slows only the machines on it; joining two networks with wire pools their supply.
 
 ### 3.3 Early Game Arc
 1. **Tutorial:** learn the camera, HUD, digging and building, taught one-on-one by K.O.I., the base's face (see §4.1).
@@ -80,8 +81,8 @@ The first water deposit is reachable from the start but takes some exploring to 
 
 ### 3.5 Per-Base Stockpiles & Logistics
 * **Local Stock:** Each base and outpost keeps its own stockpile. What is mined near a base goes into that base's stock, and a building draws only from the stockpile of the base it belongs to.
-* **Moving Materials:** Materials have to be carried between bases, by drones, by vehicles, and later by fixed transport. The distance and throughput of these supply lines become problems to engineer. The player sets standing orders (e.g. "keep 10 plates at this outpost"), which drones and vehicles fill as hauling jobs.
-* **Outposts:** details (their power, their own generators, cable runs back to the main base) are deferred until the water arc is built.
+* **Moving Materials:** Materials have to be carried between bases, by drones, by vehicles, and later by fixed transport. The distance and throughput of these supply lines become problems to engineer. Supply between bases is manual at first (the player drives the loads), then automated with programmed vehicle lines (see §3.8).
+* **Outposts:** each outpost has its own stockpile and its own power (see §3.2, Power Networks). Further details (its generators, cable runs back to the main base) are still to be designed.
 
 ### 3.6 Service Layers: Pipes and Wires
 The diorama's depth gains two service layers along the back wall, behind the struts and the drones' flight plane, each laid out on the cell grid independently of the terrain and of each other:
@@ -95,6 +96,15 @@ Both are built by the player and can be crossed and branched. Each sits in its o
 
 ### 3.7 Environment Control *(planned)*
 Each base has an operating range for temperature and air composition. Machines shed waste heat and exhaust into their cavern, deeper rock is hotter, and expansion can breach gas pockets or aquifers. Outside the range, machinery loses efficiency and then fails. The player answers with sealing, ventilation, pumping, cooling and insulation.
+
+### 3.8 Vehicle Automation & Traffic
+Driving is the first job the player does by hand, and automating it is a later step in the vehicle tree, following the Manual First theme.
+* **An Unlock:** vehicle automation is a research in the vehicle tree. Once researched, every vehicle can be programmed, through the circuit panel it already carries.
+* **The Breadboard:** a vehicle's program is edited on a breadboard. Components (states, actions, conditions) are plugged into the board and joined with jumper wires, so a program looks like a little circuit rather than a script.
+* **State Machines and Interrupts:** a program is a simple state machine. Each state does one thing (drive to a place, fill the tank, unload at the depot, wait), and its outgoing wires say which condition moves it to which state (arrived, tank full, bin empty, a timer). Interrupt handlers sit beside the states: when their condition fires (stuck, low on power, blocked), they take over from whatever state is running, and they can hand back to it or jump elsewhere.
+* **Rudimentary First:** the first programs are simple loops, such as hauling water from a reservoir to the depot. Richer components unlock later.
+* **Supply Lines:** programmed vehicles running between bases are the automated form of inter-base supply (§3.5).
+* **Passing:** vehicles share one lane along each tunnel. When two meet head on, one pulls over to the inner side of the lane (toward the back wall) and waits for the other to pass. The smaller vehicle pulls over; if they are the same size, the lighter one does. It can't pull over where a building blocks the inner side, so it backs up until it finds a clear spot, then pulls over there.
 
 ---
 
