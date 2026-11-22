@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BEACON, BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BEACON, BOILER, RAMP, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { ServiceNets, routeService, serviceCost } from './services';
@@ -179,6 +179,17 @@ export interface Smelter { id: number; x: number; y: number; hp: number; smeltTi
 /** A horizontal girder filling cells i0..i1 of row j; `cost` is what it cost in plates. */
 export interface Girder { id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider }
 
+/**
+ * A ramp (see RAMP): a girder `len` long hinged at (hx, hy), on the floor of cell (i, j - 1),
+ * running `dir` (1 right, -1 left). It swings toward its resting angle up or down (`rest`, found
+ * by sweeping it until it meets rock) as `raised` says; `angle` is where it is now (radians,
+ * up positive). `cells` are the cells its deck lies in once at rest (marked as girder cells).
+ */
+export interface Ramp {
+  id: number; i: number; j: number; hx: number; hy: number; dir: 1 | -1; len: number; cost: number;
+  raised: boolean; angle: number; rest: { up: number; down: number }; collider: RAPIER.Collider; cells: number[];
+}
+
 /** A vehicle depot, belonging to the base it was built at. It keeps one vehicle at a time. */
 export interface Depot {
   id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[];
@@ -288,6 +299,10 @@ export interface Vehicle {
   auto: AutoState;
   /** How far it has pulled over toward the back wall to let another pass: 0 in the lane, 1 over. */
   lane: number;
+  /** Game time a swinging ramp last carried it (it isn't held parked while one does). */
+  riding: number;
+  /** Where it was brought to rest with no throttle on, so it's held there (see updateVehicles). */
+  parked: Vec | null;
   /**
    * Giving way to vehicle `to` (see updateTraffic): backing up to a clear stretch, pulling over,
    * waiting for it to pass, or pulling back out. `side`: which side of it the other was on;
@@ -406,6 +421,7 @@ export class Game {
   struts: Strut[] = [];
   smelters: Smelter[] = [];
   girders: Girder[] = [];
+  ramps: Ramp[] = [];
   depots: Depot[] = [];
   vehicles: Vehicle[] = [];
   /** The vehicle the player is driving (the camera follows it, and the keys steer it). */
@@ -923,6 +939,22 @@ export class Game {
     this.tutorial.flags.add(flag);
   }
 
+  /**
+   * Where K.O.I.'s scans put the nearest water, while the Find water step is on and none has been
+   * found: the HUD points the way to it from the screen's edge.
+   */
+  get waterHint() {
+    if (this.foundWater || TUTORIAL[this.tutorial.step]?.title !== 'Find water') return null;
+    const d = this.layout.depot;
+    let best: Vec | null = null, bestD = Infinity;
+    for (const p of this.layout.pockets) {
+      if (p.fluid !== Fluid.Water) continue;
+      const at = { x: (p.x + 0.5) * CELL, y: (p.y + 0.5) * CELL }, dd = dist(at, d);
+      if (dd < bestD) { bestD = dd; best = at; }
+    }
+    return best;
+  }
+
   /** Move to the next step (when its checklist is complete, or the player skips it). */
   tutorialNext() {
     const t = this.tutorial;
@@ -1068,8 +1100,9 @@ export class Game {
   private nextLine() {
     const line = this.voiceQueue.shift();
     if (!line) return;
-    const talk = Math.min(6, 0.4 + line.text.length / 30);
-    this.voice = { id: nextId++, ...line, at: this.time, talkUntil: this.time + talk, until: this.time + talk + 2.5 };
+    // Typed out briskly (75 characters a second, 2.5s at most), then left up long enough to read.
+    const talk = Math.min(2.5, 0.25 + line.text.length / 75), read = Math.max(2.5, line.text.length / 40);
+    this.voice = { id: nextId++, ...line, at: this.time, talkUntil: this.time + talk, until: this.time + talk + read };
     this.lastSpoke = this.time;
   }
 
@@ -1165,7 +1198,7 @@ export class Game {
         break;
       case 'cancel': this.designate(x, y, BRUSH.cancel, false); break;
       case 'strut': if (!drag) this.placeStrut(x, y); break;
-      case 'girder':
+      case 'girder': case 'ramp':
         if (!drag) this.girderDrag = { x0: x, y0: y, x1: x };
         else if (this.girderDrag) this.girderDrag.x1 = x;
         break;
@@ -1183,9 +1216,12 @@ export class Game {
     // Right-click lets a readied or hooked winch go, before it gets out of the vehicle.
     const w = this.driving?.winch;
     if (w && (w.aim || w.anchor)) { this.releaseWinch(this.driving!); return; }
+    const tool = this.tool;
     this.tool = 'select';
     this.girderDrag = null;
     this.serviceDrag = null;
+    // With a tool in hand it only puts the tool down (still driving); with the plain cursor, it gets out.
+    if (this.driving && tool !== 'select') return;
     this.driving = null;
     this.designing = null;
     this.drive.drill = false;
@@ -1197,13 +1233,16 @@ export class Game {
     if (this.serviceDrag) { this.layService(); return; }
     const drag = this.girderDrag;
     this.girderDrag = null;
-    if (!drag || this.tool !== 'girder') return;
-    this.placeGirder(drag.x0, drag.y0, x ?? drag.x1);
+    if (!drag) return;
+    if (this.tool === 'girder') this.placeGirder(drag.x0, drag.y0, x ?? drag.x1);
+    else if (this.tool === 'ramp') this.placeRamp(drag.x0, drag.y0, x ?? drag.x1);
   }
 
   /** The plain cursor: click a vehicle to drive it, anywhere else to stop driving. */
   private selectAt(x: number, y: number) {
     const v = this.vehicleAt(x, y);
+    const ramp = v ? undefined : this.rampAt(x, y);
+    if (ramp) return this.toggleRamp(ramp);
     // A depot (anywhere but its vehicle) opens its design panel; anywhere else closes it.
     const depot = v ? undefined : this.depotAt(x, y);
     if (depot) return this.openDesigner(depot.id);
@@ -1228,6 +1267,8 @@ export class Game {
   scrapAt(x: number, y: number) {
     const v = this.vehicleAt(x, y);
     if (v) return this.scrapVehicle(v);
+    const ramp = this.rampAt(x, y);
+    if (ramp) return this.scrapRamp(ramp);
     const g = this.girderAt(x, y);
     if (g) return this.scrapGirder(g);
     if (this.strutAt(x, y)) return this.scrapStrut(x, y);
@@ -2043,12 +2084,13 @@ export class Game {
     const t = this.terrain;
     const i = toCell(x);
     const j = toCell(y);
-    if (!t.isClear(i, j)) return { i, j0: j, j1: j, error: 'Struts must be placed in open space.' };
+    // Struts stand behind girders (GIRDER.depth), so they brace rock to rock straight through them.
+    if (!t.isOpen(i, j)) return { i, j0: j, j1: j, error: 'Struts must be placed in open space.' };
     // Search a little past the limit so an over-tall gap reads as too tall, not as bottomless.
     const search = MAX_STRUT_CELLS * 2;
     let j0 = j, j1 = j;
-    while (j0 > 0 && t.isClear(i, j0 - 1) && j - j0 < search) j0--;
-    while (j1 < H - 1 && t.isClear(i, j1 + 1) && j1 - j < search) j1++;
+    while (j0 > 0 && t.isOpen(i, j0 - 1) && j - j0 < search) j0--;
+    while (j1 < H - 1 && t.isOpen(i, j1 + 1) && j1 - j < search) j1++;
     const site = { i, j0, j1 };
     if (j1 - j0 + 1 > MAX_STRUT_CELLS) return { ...site, error: `Too tall: a strut spans at most ${metres(MAX_STRUT_CELLS * CELL).toFixed(0)}m.` };
     if (!t.isSolid(i, j0 - 1) || !t.isSolid(i, j1 + 1) || j1 >= H - SKY_ROWS - 1) {
@@ -2139,12 +2181,12 @@ export class Game {
 
   /**
    * Whether a girder end at cell (i, j) is held: rock, a strut or another girder beyond it
-   * (`out` is the outward direction), or rock right under or over it.
+   * (`out` is the outward direction), rock right under or over it, or a strut it's bolted to.
    */
   private girderAnchored(i: number, j: number, out: number) {
     const t = this.terrain;
     const beyond = t.isLoadBearing(i + out, j) || (t.inBounds(i + out, j) && t.girder[cellIndex(i + out, j)] === 1);
-    return beyond || t.isSolid(i, j - 1) || t.isSolid(i, j + 1);
+    return beyond || t.isSolid(i, j - 1) || t.isSolid(i, j + 1) || (t.inBounds(i, j) && t.strut[cellIndex(i, j)] === 1);
   }
 
   /**
@@ -2154,7 +2196,8 @@ export class Game {
   girderSite(x0: number, y0: number, x1: number): { i0: number; i1: number; j: number; cost: number; error?: string } {
     const t = this.terrain;
     const j = toCell(y0), start = toCell(x0), want = toCell(x1), dir = want >= start ? 1 : -1;
-    const blocked = (i: number) => !t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1 || t.strut[cellIndex(i, j)] === 1;
+    // Girders run in front of the struts (GIRDER.depth), so they cross them freely.
+    const blocked = (i: number) => !t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1;
     if (!t.inBounds(start, j) || blocked(start)) return { i0: start, i1: start, j, cost: 1, error: 'Girders must be placed in open space.' };
     const max = Math.round(this.girderMax / metres(CELL));
     let end = start;
@@ -2216,6 +2259,167 @@ export class Game {
       this.warn('A girder lost its footing at both ends and fell to pieces.', 'strut');
     }
   }
+
+  // ---------------------------------------------------------------- ramps
+
+  /** Is the point (x, y) in rock, or in a girder (other than ramp `own`'s cells)? */
+  private rampHits(x: number, y: number, own?: Set<number>) {
+    const i = toCell(x), j = toCell(y), t = this.terrain;
+    if (t.isSolid(i, j)) return true;
+    if (!t.inBounds(i, j)) return false;
+    const k = cellIndex(i, j);
+    return t.girder[k] === 1 && !own?.has(k);
+  }
+
+  /**
+   * How far a ramp hinged at (hx, hy), `len` long and running `dir`, swings up (`sign` 1) or down
+   * (-1) before its deck meets rock or a girder: a degree at a time, up to RAMP.maxAngle.
+   */
+  private rampRest(hx: number, hy: number, dir: number, len: number, sign: number, own?: Set<number>) {
+    const hits = (a: number) => {
+      const c = Math.cos(a * sign), s = Math.sin(a * sign);
+      for (let d = CELL * 0.6; d <= len + 1e-6; d += CELL / 4) {
+        // Its deck's top, and its underside when it swings up (which may lift off a ledge's lip).
+        if (this.rampHits(hx + dir * d * c, hy + d * s, own)) return true;
+        if (sign > 0 && this.rampHits(hx + dir * d * c + dir * s * RAMP.thick, hy + d * s - c * RAMP.thick, own)) return true;
+      }
+      return false;
+    };
+    const step = Math.PI / 180;
+    for (let a = step; a <= RAMP.maxAngle + 1e-6; a += step) {
+      if (!hits(a)) continue;
+      // Narrowed down, so it comes to rest right on the rock, with no lip at its tip.
+      let lo = a - step, hi = a;
+      for (let n = 0; n < 8; n++) { const mid = (lo + hi) / 2; if (hits(mid)) hi = mid; else lo = mid; }
+      return lo * sign;
+    }
+    return RAMP.maxAngle * sign;
+  }
+
+  /**
+   * The ramp a drag from (x0, y0) to x1 would build: hinged on the floor of the pressed cell, at
+   * its edge toward the drag, as long as the drag (two cells at least, the girder limit at most).
+   */
+  rampSite(x0: number, y0: number, x1: number) {
+    const t = this.terrain, i = toCell(x0), j = toCell(y0), dir: 1 | -1 = x1 >= x0 ? 1 : -1;
+    const hx = (i + (dir > 0 ? 1 : 0)) * CELL, hy = j * CELL;
+    const max = Math.round(this.girderMax / metres(CELL));
+    const cells = Math.max(2, Math.min(max, Math.round(Math.abs(x1 - hx) / CELL))), len = cells * CELL;
+    const cost = this.girderCost(cells) + RAMP.hinge;
+    const site = { i, j, hx, hy, dir, len, cost, rest: { up: 0, down: 0 } };
+    if (!t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1) return { ...site, error: 'A ramp\'s hinge goes in open space, on the floor.' };
+    if (!t.isFloor(i, j - 1)) return { ...site, error: 'A ramp\'s hinge sits on the floor (or a girder): press just above it.' };
+    site.rest = { up: this.rampRest(hx, hy, dir, len, 1), down: this.rampRest(hx, hy, dir, len, -1) };
+    if (Math.abs(site.rest.up) < 1e-3 && Math.abs(site.rest.down) < 1e-3) return { ...site, error: 'No room for the ramp to swing either way.' };
+    if (!this.canAfford({ plates: cost })) return { ...site, error: `A ${metres(len).toFixed(2).replace(/\.?0+$/, '')}m ramp needs ${cost} copper plates.` };
+    return site as typeof site & { error?: string };
+  }
+
+  placeRamp(x0: number, y0: number, x1: number) {
+    const site = this.rampSite(x0, y0, x1);
+    if (site.error || !this.pay({ plates: site.cost })) return this.warn(site.error ?? 'Not enough copper plates for that ramp.', 'hints');
+    const collider = this.physics.createCollider(
+      RAPIER.ColliderDesc.cuboid(site.len / 2, RAMP.thick / 2).setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE)),
+      this.terrainBody,
+    );
+    const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, cells: [] };
+    this.ramps.push(r);
+    this.poseRamp(r);
+    this.entityVersion++;
+    this.info(`Ramp installed (${metres(r.len).toFixed(2).replace(/\.?0+$/, '')}m). Click it to raise or lower it.`, 'hints');
+  }
+
+  /** Set a ramp's collider where its deck is now: its top flush with the hinge line. */
+  private poseRamp(r: Ramp) {
+    const a = r.angle, c = Math.cos(a), s = Math.sin(a), mid = r.len / 2, h = RAMP.thick / 2;
+    // Relative to the terrain's body (at the origin): an attached collider ignores setTranslation.
+    r.collider.setTranslationWrtParent({ x: r.hx + r.dir * (mid * c + s * h), y: r.hy + mid * s - c * h });
+    r.collider.setRotationWrtParent(r.dir > 0 ? a : Math.PI - a);
+  }
+
+  /** The cells a ramp's deck lies in, at its angle now. */
+  private rampCells(r: Ramp) {
+    const out = new Set<number>(), c = Math.cos(r.angle), s = Math.sin(r.angle), t = this.terrain;
+    for (let d = CELL * 0.5; d <= r.len; d += CELL / 2) {
+      const i = toCell(r.hx + r.dir * d * c), j = toCell(r.hy + d * s - CELL * 0.3);
+      if (t.inBounds(i, j) && !t.isSolid(i, j)) out.add(cellIndex(i, j));
+    }
+    return [...out];
+  }
+
+  /** The ramp under a world position (within a few centimetres of its deck), if any. */
+  rampAt(x: number, y: number) {
+    return this.ramps.find((r) => {
+      // Along its deck, and no further from the deck's line than the girder is deep.
+      const ux = r.dir * Math.cos(r.angle), uy = Math.sin(r.angle), dx = x - r.hx, dy = y - r.hy;
+      const along = dx * ux + dy * uy;
+      return along > -0.05 && along < r.len + 0.05 && Math.abs(dx * uy - dy * ux) < CELL * 0.9;
+    });
+  }
+
+  /** Raise a ramp, or lower it. */
+  toggleRamp(r: Ramp) {
+    r.raised = !r.raised;
+    this.info(r.raised ? 'Ramp raising.' : 'Ramp lowering.');
+    chirp(1, 2);
+  }
+
+  private removeRamp(r: Ramp) {
+    for (const k of r.cells) this.terrain.girder[k] = 0;
+    this.physics.removeCollider(r.collider, true);
+    this.ramps = this.ramps.filter((o) => o !== r);
+    this.reachAt = 0;
+    this.entityVersion++;
+  }
+
+  /** Take a ramp down for half its plates back. */
+  scrapRamp(r: Ramp) {
+    this.removeRamp(r);
+    const back = Math.floor(r.cost / 2);
+    this.resources.plates += back;
+    this.info(`Ramp scrapped (+${back} plates).`);
+  }
+
+  /**
+   * Ramps each frame: swing toward the resting angle for the way they're set, carrying whatever's
+   * on them; the deck's cells count as girder cells once it's at rest (for drones to fly round and
+   * winches to hook). When the ground changes they find their rest again, and one whose floor is
+   * dug out from under its hinge falls to pieces.
+   */
+  private updateRamps(dt: number) {
+    const t = this.terrain;
+    const restChanged = this.rampsVersion !== t.version;
+    this.rampsVersion = t.version;
+    for (const r of [...this.ramps]) {
+      if (restChanged && t.isLoadedCell(r.i, r.j)) {
+        if (!t.isFloor(r.i, r.j - 1) && !r.cells.includes(cellIndex(r.i, r.j - 1))) {
+          this.removeRamp(r);
+          this.warn('A ramp\'s hinge lost its footing and it fell to pieces.', 'strut');
+          continue;
+        }
+        const own = new Set(r.cells);
+        r.rest = { up: this.rampRest(r.hx, r.hy, r.dir, r.len, 1, own), down: this.rampRest(r.hx, r.hy, r.dir, r.len, -1, own) };
+      }
+      const target = r.raised ? r.rest.up : r.rest.down;
+      if (Math.abs(target - r.angle) < 1e-4) {
+        if (!r.cells.length) {
+          r.cells = this.rampCells(r);
+          for (const k of r.cells) t.girder[k] = 1;
+          this.reachAt = 0;
+        }
+        continue;
+      }
+      if (r.cells.length) { for (const k of r.cells) t.girder[k] = 0; r.cells = []; this.reachAt = 0; }
+      r.angle += Math.sign(target - r.angle) * Math.min(Math.abs(target - r.angle), RAMP.speed * dt);
+      this.poseRamp(r);
+      // Whatever's on it rides along rather than sleeping through it.
+      for (const v of this.vehicles) {
+        const p = v.body.translation();
+        if (Math.abs(p.x - (r.hx + r.dir * r.len / 2)) < r.len / 2 + 1 && Math.abs(p.y - r.hy) < r.len + 1) { v.body.wakeUp(); for (const w of v.wheels) w.wakeUp(); v.riding = this.time; }
+      }
+    }
+  }
+  private rampsVersion = -1;
 
   // ---------------------------------------------------------------- vehicle depots and vehicles
 
@@ -2723,7 +2927,7 @@ export class Game {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
-      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null,
+      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -3127,8 +3331,10 @@ export class Game {
       v.motors.forEach((m, n) => {
         const force = !throttle ? 1e6 : (working[n] || pulling === v.wheels.length ? v.stats.torque / pulling : 0.05 * v.stats.torque) * size[n];
         if (force !== v.motorCap[n]) { v.motorCap[n] = force; m.setMotorMaxForce(force); }
+        // With no throttle the brakes are on hard: a velocity motor only damps, so a soft one lets a
+        // parked vehicle creep downhill under its own weight.
         if (rearing) m.configureMotorVelocity(0, 0);
-        else m.configureMotorVelocity(-speed / size[n], throttle ? (30 * want) / Math.abs(speed) : v.turn ? 40 : 12);
+        else m.configureMotorVelocity(-speed / size[n], throttle ? (30 * want) / Math.abs(speed) : VEHICLE.brake);
       });
       // The long chassis's middle axle slides across as it turns round, its wheel rolling along
       // the ground at the pace its joint moves rather than being dragged; and bigger rear tyres
@@ -3145,6 +3351,16 @@ export class Game {
         v.wheels[n].wakeUp();
       });
       if (throttle) for (const w of v.wheels) w.wakeUp();
+      // Parked (no throttle) and all but still: held where it came to rest. Even hard brakes let
+      // a vehicle creep down a slope through the joints' give, so each frame's slip is undone;
+      // anything faster (falling, shoved, a slip of more than a few centimetres) lets it go.
+      const lv = v.body.linvel(), at = v.body.translation();
+      if (!throttle && !v.turn && !v.winch.anchor && this.time - v.riding > 0.5 && Math.hypot(lv.x, lv.y) < 0.05) {
+        if (!v.parked) v.parked = { x: at.x, y: at.y };
+        const dx = v.parked.x - at.x, dy = v.parked.y - at.y;
+        if (Math.hypot(dx, dy) > 0.05) v.parked = { x: at.x, y: at.y };
+        else if (dx || dy) for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, false); }
+      } else v.parked = null;
       // With the winch hooked on, W/S wind its cable instead of aiming the drill.
       if (!v.winch.anchor) v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));
       const p = v.body.translation();
@@ -3338,6 +3554,7 @@ export class Game {
 
     if (this.intro.phase !== 'done' && !this.introHeld) this.updateIntro(dt);
     this.updateBots(dt);
+    this.updateRamps(dt);
     this.updateTraffic();
     this.updateVehicles(dt);
     this.physics.timestep = dt;

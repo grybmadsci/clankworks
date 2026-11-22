@@ -42,7 +42,8 @@ Objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furna
 plates, then save 4 plates and deploy the vehicle depot. Then the water arc, the early game's
 goal: the boiler is drinking its reserve, so **find water** (build a vehicle and explore until a
 pocket of water is revealed: the first, an ice-rimmed aquifer down and to the right of the start,
-is out of the base's sight), **get a water tank** (research it, then refit the vehicle with one),
+is out of the base's sight; K.O.I.'s scans point the way to the nearest water with a blue tag
+pinned to the screen's edge, `Game.waterHint`, until it's found), **get a water tank** (research it, then refit the vehicle with one),
 **haul water** (1,000 litres into the boiler by tank), and finally **pump and pipe** it (hang a
 pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be
 researched until that's done (`Game.waterSupplied`). Objectives draw no pointer lines and can't be skipped.
@@ -134,12 +135,25 @@ and round open barriers, and the quantum core hums in the middle. Drag to pan, s
 (*Whole tree* zooms out to all of it); click a project to read it, and research it from the plaque
 below (or double-click it).
 
-**Girders** are flat steel floors through the whole depth of the cave, one cell thick. Drag one
-out sideways with the Girder tool: it runs along the row you pressed on, stops at rock and at
-the length limit (4m, more with research), and costs a copper plate a metre. Each end has to rest
-on rock, butt against a wall, a strut or another girder, or be bolted under the ceiling; a girder
-dug free at both ends tears loose. Buildings count a girder as flat ground, vehicles drive on it,
-and drones fly around it.
+**Girders** are flat steel floors one cell thick, running from the cutaway face back to just in
+front of the struts (`GIRDER.depth`), so a girder can cross a strut's column and a strut braces
+rock to rock straight through a girder's row. Drag one out sideways with the Girder tool: it runs
+along the row you pressed on, stops at rock and at the length limit (4m, more with research), and
+costs a copper plate a metre. Each end has to rest on rock, butt against a wall, a strut or another
+girder, be bolted to a strut it crosses, or be bolted under the ceiling; a girder dug free at both
+ends tears loose. Buildings count a girder as flat ground, vehicles drive on it, and drones fly
+around it.
+
+**Ramps** (`K`; `RAMP`, `Game.ramps`) are girders on a hinge, for getting a vehicle between two
+paths one above the other. Press on the floor (or a girder) where the hinge goes and drag
+sideways for its length: it swings fully down, or up, until its deck meets rock (75° at most),
+found by sweeping it a degree at a time and then narrowing in, so it rests flush. Hinged at a
+ledge's edge and lowered, it slopes down to the floor below and a vehicle can drive up onto the
+ledge; raised, it's out of the way and the lower path runs on under it. Click one (Select) to
+raise or lower it; it swings slowly, carrying whatever is on it. The hologram and label show
+where it will rest, and warn when it's steeper than 26° (a loaded vehicle may not climb it). It
+costs as a girder of its length plus 2 plates for the hinge, scraps for half, and falls to pieces
+if its hinge's floor is dug away.
 
 **Pipes and wires** are service lines along the back wall (`src/game/services.ts`,
 `src/render/services.tsx`): copper pipes on iron brackets (`Z_PIPE`) carry water, and
@@ -438,7 +452,8 @@ The toolbar has three sections:
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
 | Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler |
-| Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
+| Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre, crossing struts. A hologram and a label show its length and price |
+| Buildings | `K` Ramp | Press on the floor and drag sideways: a hinged girder that swings down or up until it meets rock; click it to raise or lower it. 1 plate a metre + 2 |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
 | Buildings | `N` Beacon | A numbered marker post on the floor (1 plate), for vehicle programs to drive to. Shown once Circuit programming is researched |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |

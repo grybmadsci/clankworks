@@ -24,9 +24,13 @@ export function TerrainMesh({ game }: { game: Game }) {
   return <primitive object={mesh} />;
 }
 
-/** Fluids as translucent slices stacked through the diorama depth, pooling against the back wall. */
+/**
+ * Fluids as translucent slices stacked through the diorama depth, pooling against the back wall.
+ * The front one is just behind the cutaway face, in front of the vehicles' lane, so water a
+ * vehicle drives into covers its wheels (on low quality it's the only one).
+ */
 export function Fluids({ game }: { game: Game }) {
-  const meshes = useMemo(() => (quality.low ? [0.44] : [0.1, 0.44, 0.8]).map((f) => -DEPTH * f).map((z, layer) => {
+  const meshes = useMemo(() => (quality.low ? [0.015] : [0.015, 0.44, 0.8]).map((f) => -DEPTH * f).map((z, layer) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), fluidMaterial(game.gpu!, layer));
     m.position.set(WORLD_W / 2, WORLD_H / 2, z);
     m.renderOrder = 2 + layer;

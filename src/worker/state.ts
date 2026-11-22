@@ -5,7 +5,7 @@ import { FACE } from '../game/base';
 import { bucketTotal, type Depot, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
 import { programError } from '../game/program';
-import { BOILER, CONDITIONS, TECHS, type TechCondition, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
+import { BOILER, CONDITIONS, RAMP, TECHS, type TechCondition, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
 
@@ -87,8 +87,10 @@ export function hudState(game: Game, now: number): HudState {
   const step = TUTORIAL[game.tutorial.step];
   const d = game.driving, bay = d && d.design.droneBay ? game.bayDrone(d) : null;
   const designing = game.depots.find((p) => p.id === game.designing);
-  const drag = game.tool === 'girder' ? game.girderDrag : null;
-  const girder = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : null;
+  const drag = game.tool === 'girder' || game.tool === 'ramp' ? game.girderDrag : null;
+  const girder = drag && game.tool === 'girder' ? game.girderSite(drag.x0, drag.y0, drag.x1) : null;
+  const ramp = drag && game.tool === 'ramp' ? game.rampSite(drag.x0, drag.y0, drag.x1) : null;
+  const deg = (a: number) => Math.round(Math.abs(a) * 180 / Math.PI);
   return {
     time: game.time,
     resources: { ...game.resources },
@@ -130,7 +132,12 @@ export function hudState(game: Game, now: number): HudState {
     researching: game.researching && { ...game.researching, time: researchTime(TECHS.find((t) => t.id === game.researching!.id)!) },
     strutCost: game.strutCost,
     girderMax: game.girderMax,
-    girder: girder && { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error },
+    girder: girder ? { length: (girder.i1 - girder.i0 + 1) * CELL, cost: girder.cost, error: girder.error }
+      : ramp && {
+        length: ramp.len, cost: ramp.cost, error: ramp.error, title: 'ramp',
+        note: `Lowers ${ramp.rest.down < 0 ? `${deg(ramp.rest.down)}° down` : 'flat'}, raises ${deg(ramp.rest.up)}° up`
+          + (Math.max(-ramp.rest.down, ramp.rest.up) > RAMP.steep + 0.01 ? ` · steeper than ${deg(RAMP.steep)}°: a loaded vehicle may not climb it` : ''),
+      },
     inspect: inspection(game, now),
     line: game.serviceDrag && {
       kind: game.serviceDrag.kind, length: (game.serviceDrag.path?.length ?? 0) * CELL, cost: game.serviceDrag.cost,
@@ -138,6 +145,7 @@ export function hudState(game: Game, now: number): HudState {
     },
     beacons: game.beacons.map((b) => ({ id: b.id, n: b.n, ...ndc(b.x, b.y + 0.7, -0.95) })),
     program: programState(game),
+    waterHint: (() => { const w = game.waterHint; return w && { ...w, ...ndc(w.x, w.y, 0) }; })(),
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
     wings: { furnace: game.smelters.length > 0, depot: game.depots.some((p) => p.wing) },
     voice: game.voice && game.intro.phase === 'done' ? {

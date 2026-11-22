@@ -73,14 +73,15 @@ try {
     `V opens the vehicle design panel; its default design costs 8 plates and Build makes the standard vehicle (${JSON.stringify({ panel, first })})`);
 
   // Down the depot's ramp (it's fenced where it meets the base), then drive left: it reverses,
-  // drill still pointing right. Q turns it round in place, and then it drives off drill first.
+  // drill still pointing right (with the throttle off it brakes hard, so it's held down a while).
+  // Q turns it round in place, and then it drives off drill first.
   await page.keyboard.down('d');
   await fastForward(0.8);
   await page.keyboard.up('d');
   await fastForward(2.5);
   const parked = await vehicle();
   await page.keyboard.down('a');
-  await fastForward(0.12);
+  await fastForward(0.5);
   await page.keyboard.up('a');
   await fastForward(1);
   const reversed = await vehicle();
@@ -600,6 +601,104 @@ try {
     `a vehicle running a program pulls over toward the back wall for the one the player drives, waits until it's past, pulls back out and carries on (${passing.open.phases})`);
   check(passing.deck.parked && /^none>back>pull>wait>out/.test(passing.deck.phases) && passing.deck.backed > 1.5 && passing.deck.after === 0,
     `parked on its depot, it backs off the deck before pulling over (${passing.deck.phases}, backed ${passing.deck.backed.toFixed(1)})`);
+  // Girders and ramps, on a fresh debug level: a shelf with a lower tunnel under it and an upper
+  // path on it. A girder crosses a strut and a strut braces through a girder; a ramp hinged at the
+  // shelf's edge lowers onto the floor (driven up onto the shelf) or raises out of the way (driven
+  // on under it). Parked on its slope, a vehicle holds still. Right-click with a tool in hand puts
+  // the tool down but keeps driving; again, it gets out. And K.O.I.'s scans point the way to water.
+  await page.keyboard.press('Escape');
+  await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Load debug level' }).click()]);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  await waitSim(() => !!window.__game?.debug && window.__game.time > 1, null, { timeout: 60000 });
+  const shelf = await sim(async () => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
+    const S = (n) => Math.round((n * 0.25) / __CELL), C = __CELL;
+    g.paused = true; g.koiOffer = null; g.koiTalk = null;
+    const step = async (s, f) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); f?.(); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const a = i0 + S(12), ledge = i0 + S(36), b = i0 + S(60), low = S(6), th = S(2), top = S(14);
+    for (let i = a; i <= b; i++) for (let j = j0 - S(3); j <= j0 + top + S(2); j++) {
+      const k = j * 512 + i, rel = j - j0;
+      let solid = j < j0 || rel > top;
+      if (i >= ledge && rel >= low && rel < low + th) solid = true;
+      if (i >= ledge && rel >= low + th + S(6)) solid = true;
+      t.density[k] = solid ? 1 : 0; t.material[k] = solid ? 2 : 0;
+    }
+    t.markDirty(a - 1, j0 - S(3) - 1, b + 1, j0 + top + S(3));
+    const clearRubble = () => { for (let i = a; i <= b; i++) for (let j = j0; j <= j0 + top; j++) { const k = j * 512 + i; if (t.material[k] === 6) { t.density[k] = 0; t.material[k] = 0; } } t.markDirty(a, j0, b, j0 + top); };
+    await step(0.5);
+    for (const id of ['girder1', 'girder2']) g.researchNow(id);
+    // A strut in the lower tunnel with a girder along its floor across it; a girder with a strut through it.
+    const s1 = ledge + S(14), s2 = ledge + S(20), struts0 = g.struts.length;
+    g.placeStrut((s1 + 0.5) * C, (j0 + 2.5) * C);
+    const across = g.girderSite((s1 - 3 + 0.5) * C, (j0 + 0.5) * C, (s1 + 3 + 0.5) * C);
+    g.placeGirder((s1 - 3 + 0.5) * C, (j0 + 0.5) * C, (s1 + 3 + 0.5) * C);
+    g.placeGirder((s2 - 3 + 0.5) * C, (j0 + 0.5) * C, (s2 + 3 + 0.5) * C);
+    g.placeStrut((s2 + 0.5) * C, (j0 + 3.5) * C);
+    const cross = { struts: g.struts.length - struts0, girders: g.girders.length, across: across.error ?? null, through: g.struts[g.struts.length - 1]?.j0 === j0 };
+    // The ramp, dragged left from the shelf's edge, comes to rest on the floor below.
+    const jUp = j0 + low + th;
+    g.tool = 'ramp';
+    g.useTool((ledge + 0.5) * C, (jUp + 0.5) * C, false); g.useTool((ledge - 26) * C, (jUp + 0.5) * C, true); g.toolUp((ledge - 26) * C);
+    g.tool = 'select';
+    const ramp = g.ramps[0];
+    await step(3);
+    const tip = ramp && ramp.hy + Math.sin(ramp.angle) * ramp.len - j0 * C;
+    const lowered = ramp && { deg: +(ramp.angle * 180 / Math.PI).toFixed(1), tip: +tip.toFixed(3) };
+    const depot = g.depots.find((o) => o.baseId === 'main');
+    for (const o of [...g.vehicles]) g.removeVehicle(o);
+    g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
+    const v = g.vehicleOf(depot), sp = g.depotSpawn(depot, v.design);
+    const move = (x, y, rot = 0) => { const p0 = v.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const bd of [v.body, ...v.wheels]) { const q = bd.translation(); bd.setTranslation({ x: q.x + dx, y: q.y + dy }, true); bd.setLinvel({ x: 0, y: 0 }, true); bd.setAngvel(0, true); } v.body.setRotation(rot, true); };
+    const drive = async (s) => { g.driving = v; g.drive = { throttle: 1, tilt: 0, drill: false }; await step(s); g.drive = { throttle: 0, tilt: 0, drill: false }; const p = v.body.translation(); return { x: +(p.x - ledge * C).toFixed(2), y: +(p.y - jUp * C).toFixed(2) }; };
+    const up = await drive(12);
+    move(sp.x, sp.y);
+    await step(1);
+    // Select-clicking the ramp's deck raises it.
+    g.useTool(ramp.hx - 1.5, ramp.hy + Math.tan(ramp.angle) * 1.5, false);
+    const raisedFlag = ramp.raised;
+    await step(4);
+    const raised = +(ramp.angle * 180 / Math.PI).toFixed(1);
+    clearRubble();
+    await step(0.5);
+    const under = await drive(16);
+    // Lowered again, and a vehicle left parked on its slope.
+    ramp.raised = false;
+    clearRubble();
+    await step(4);
+    g.driving = null;
+    move(ramp.hx - 2.6, ramp.hy + Math.tan(ramp.angle) * 2.6 + 0.45, -ramp.angle);
+    await step(1.5);
+    const x0 = v.body.translation().x;
+    await step(5);
+    const creep = +(v.body.translation().x - x0).toFixed(3);
+    // Right-click while driving.
+    g.driving = v; g.tool = 'girder';
+    g.resetCursor();
+    const rc1 = g.driving === v && g.tool === 'select';
+    g.resetCursor();
+    const rc2 = g.driving === null;
+    // The Find water objective's pointer.
+    g.foundWater = false;
+    let hintStep = -1;
+    for (let n = 0; n < 20 && hintStep < 0; n++) { g.tutorial.step = n; if (g.waterHint) hintStep = n; }
+    const hint = g.waterHint && { x: g.waterHint.x, y: g.waterHint.y };
+    window.__view.goto(d.x, d.y + 1);
+    g.paused = false;
+    return { cross, lowered, up, raisedFlag, raised, under, creep, rc1, rc2, hintStep, hint, ledgeX: ledge * C, jUp: jUp * C };
+  });
+  await page.waitForSelector('.bubble.scan', { timeout: 5000 }).catch(() => null);
+  const scanTag = await page.locator('.bubble.scan').innerText().catch(() => '');
+  await sim(() => { const g = window.__game; g.tutorial.step = 99; g.foundWater = true; });
+  console.log('shelf', JSON.stringify({ shelf, scanTag }));
+  check(shelf.cross.struts === 2 && shelf.cross.girders === 2 && shelf.cross.across === null && shelf.cross.through,
+    `girders run in front of struts: one crosses a strut, and a strut braces through another (${JSON.stringify(shelf.cross)})`);
+  check(shelf.lowered && shelf.lowered.deg < -10 && Math.abs(shelf.lowered.tip) < 0.06 && shelf.up.x > 1 && shelf.up.y > 0,
+    `a ramp hinged at a ledge lowers until it rests on the floor below, and a vehicle drives up it onto the upper path (${JSON.stringify(shelf.lowered)}, ended ${JSON.stringify(shelf.up)})`);
+  check(shelf.raisedFlag && shelf.raised > 10 && shelf.under.x > 1 && shelf.under.y < -1,
+    `clicked, it raises out of the way, and a vehicle drives on under it along the lower path (${shelf.raised}°, ended ${JSON.stringify(shelf.under)})`);
+  check(Math.abs(shelf.creep) < 0.05, `a vehicle parked on a ramp's slope with nobody driving holds still (${shelf.creep} in 5s)`);
+  check(shelf.rc1 && shelf.rc2, 'right-click while driving with a tool in hand puts the tool down and keeps driving; again, it gets out');
+  check(shelf.hintStep >= 0 && shelf.hint && /Water/.test(scanTag), `during Find water, K.O.I.'s scans point the way to the nearest water from the screen's edge ("${scanTag}")`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

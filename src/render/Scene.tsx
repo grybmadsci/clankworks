@@ -8,7 +8,7 @@ import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { CELL, DEPTH, H, MODEL_SCALE, SKY_ROWS, W } from '../config';
 import { enabled } from '../debug';
 import { BRUSH, type Game } from '../game/Game';
-import { Entities, Preload, GirderBody, OutpostBody, StrutBody, Z_ACTORS } from './Entities';
+import { Entities, Preload, GirderBody, OutpostBody, RampBody, StrutBody, Z_ACTORS } from './Entities';
 import { brush, gameTime, hologramMaterial, materialMask, overlayMode } from './materials';
 import { quality } from './quality';
 import { drawFrame, renderGate } from './renderGate';
@@ -345,10 +345,17 @@ function OutpostHologram({ game }: { game: Game }) {
  */
 function GirderHologram({ game }: { game: Game }) {
   const { material, tint } = useMemo(hologramMaterial, []);
-  const [site, setSite] = useState<{ x: number; y: number; length: number; key: string } | null>(null);
+  const [site, setSite] = useState<{ x: number; y: number; length: number; key: string; ramp?: { angle: number; dir: number } } | null>(null);
   useFrame(() => {
     const c = view.cursor, drag = game.girderDrag;
-    let next = null;
+    let next: typeof site = null;
+    // A ramp: drawn where it will come to rest, lowered.
+    if (game.tool === 'ramp' && (drag || c)) {
+      const r = drag ? game.rampSite(drag.x0, drag.y0, drag.x1) : game.rampSite(c!.x, c!.y, c!.x + CELL);
+      next = { x: r.hx, y: r.hy, length: r.len, key: `r${r.hx}:${r.hy}:${r.dir}:${r.len}:${r.rest.down.toFixed(3)}`, ramp: { angle: r.rest.down, dir: r.dir } };
+      const bad = drag ? !!r.error : /open space|floor/.test(r.error ?? '');
+      tint.value.set(bad ? '#ff4a3a' : '#5fe3ff');
+    }
     if (game.tool === 'girder' && (drag || c)) {
       const g = drag ? game.girderSite(drag.x0, drag.y0, drag.x1) : game.girderSite(c!.x, c!.y, c!.x + CELL);
       const length = (g.i1 - g.i0 + 1) * CELL;
@@ -359,6 +366,7 @@ function GirderHologram({ game }: { game: Game }) {
     }
     if (next?.key !== site?.key) setSite(next);
   });
+  if (site?.ramp) return <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><RampBody length={site.length} angle={site.ramp.angle} dir={site.ramp.dir} material={material} /></group>;
   return site ? <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><GirderBody length={site.length} material={material} /></group> : null;
 }
 

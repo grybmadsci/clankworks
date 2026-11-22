@@ -114,7 +114,8 @@ export interface HudState {
   strutCost: Cost;
   girderMax: number;
   /** The girder being dragged out, if any: its length and price, or why it can't go there. */
-  girder: null | { length: number; cost: number; error?: string };
+  /** A girder (or ramp, `title`) being dragged out: its length and price, and for a ramp, where it'll rest. */
+  girder: null | { length: number; cost: number; error?: string; title?: string; note?: string };
   /** The pipe or wire being dragged out: its length (world units) and price, or why it can't go there. */
   line: null | { kind: 'pipe' | 'wire'; length: number; cost: number; error?: string };
   /** What the Info tool is pointing at. */
@@ -122,6 +123,8 @@ export interface HudState {
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
   /** Beacons (see Game.beacons), each tagged with its number where it stands. */
   beacons: ({ id: number; n: number } & Ndc)[];
+  /** Where K.O.I.'s scans say the nearest water is, during the Find water objective (Game.waterHint). */
+  waterHint: null | ({ x: number; y: number } & Ndc);
   /**
    * The breadboard, while it's open on a depot's vehicle program: the program, the vehicle out
    * running it (if any) and what it's doing, what it's fitted with, and why it can't run, if it can't.

@@ -58,7 +58,7 @@ Systems that are working still need attention from time to time: demand grows wi
 ### 3.3 Early Game Arc
 1. **Tutorial:** learn the camera, HUD, digging and building, taught one-on-one by K.O.I., the base's face (see §4.1).
 2. **Basic Processing:** mine copper ore, deploy the furnace, make plates, then deploy the vehicle depot, so a vehicle can help cut the way to water.
-3. **Find Water:** the boiler's starting reserve is running down. Explore to find a water deposit (an aquifer), the first priority once processing is going.
+3. **Find Water:** the boiler's starting reserve is running down. Explore to find a water deposit (an aquifer), the first priority once processing is going. K.O.I.'s scans point the way: a marker at the screen's edge shows the direction of the nearest water until it's found.
 4. **Haul Water:** cut a way to the reservoir with Digby, then refit it with a tank at the depot, drive back, lower its hose into the water, fill up and bring the water back to the depot for the boiler. Every trip buys time, and the trips are the first boiler-refill solution (done by hand, before it can be automated).
 5. **Pump and Pipe:** dig a service tunnel to the reservoir, set a pump at it, and run pipe back to the main boiler, with power wired out to the pump. With a steady supply, the base runs at full output and the hauling stops.
 6. **First Outpost:** only once the boiler's water supply is solved can Field outposts, the research tree's second gate, be researched, making the first outpost buildable and opening expansion beyond the start.
@@ -78,6 +78,8 @@ The first water deposit is reachable from the start but takes some exploring to 
   * **Recover at the Depot:** failing that, the depot offers a Recover option that brings the vehicle home. It is free, but takes time, played out as a short sequence: the camera pans to the stuck vehicle, which fades into a hologram and dumps what it carries (a bin's load spills where it stands, a tank's water drains out), then pans back to the depot, where the vehicle phases back in from its hologram. K.O.I.'s instructions say that the load will be dumped.
   * **Phasing In:** a newly built vehicle also phases in at the depot from its hologram, the same way.
 * **Refits:** a vehicle parked at its depot can be refitted: open its design, change parts, and pay for what's added, with what's removed refunded. Switching Digby between a bin and a tank is quick, so one vehicle can alternate between digging and hauling water.
+
+* **Ramps:** a ramp is a girder on a hinge that swings fully up or down until it meets terrain. Hinged at the edge of a ledge, lowered it connects the ledge to the floor below; raised, the lower path runs on underneath. It gives early-game access to height, and lets a vehicle choose between two paths stacked one above the other.
 
 ### 3.5 Per-Base Stockpiles & Logistics
 * **Local Stock:** Each base and outpost keeps its own stockpile. What is mined near a base goes into that base's stock, and a building draws only from the stockpile of the base it belongs to.

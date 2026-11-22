@@ -162,6 +162,17 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
   }
 
   const pg = at(0);
+  const ramp = game.rampAt(pg.x, pg.y);
+  if (ramp) {
+    const deg = Math.round(Math.abs(ramp.angle) * 180 / Math.PI), moving = Math.abs((ramp.raised ? ramp.rest.up : ramp.rest.down) - ramp.angle) > 1e-3;
+    return {
+      kind: 'girder', title: 'Hinged ramp',
+      lines: [
+        `${metres(ramp.len).toFixed(2).replace(/\.?0+$/, '')}m long · ${moving ? (ramp.raised ? 'raising' : 'lowering') : `${ramp.raised ? 'raised' : 'lowered'}`} · ${deg ? `${deg}° ${ramp.angle > 0 ? 'up' : 'down'}` : 'flat'}`,
+        'Click it (Select) to raise or lower it',
+      ],
+    };
+  }
   const g = game.girderAt(pg.x, pg.y);
   if (g && Math.floor(pg.y / CELL) === g.j) {
     return { kind: 'girder', title: 'Steel girder', lines: [`${metres((g.i1 - g.i0 + 1) * CELL).toFixed(2).replace(/\.?0+$/, '')}m long`, 'A floor to build and drive on; drones fly around it'] };

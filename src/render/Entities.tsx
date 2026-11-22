@@ -8,9 +8,9 @@ import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
 import { bucketTotal, cargoTotal, turnLift } from '../game/Game';
-import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, VEHICLE, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TURN_STYLES, VEHICLE, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
-import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
+import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Ramp, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
 import { BeaconModel, PumpModel, ServiceLines } from './services';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
@@ -40,6 +40,7 @@ export function Entities({ game }: { game: Game }) {
       {game.smelters.map((s) => <SmelterModel key={s.id} smelter={s} game={game} />)}
       {game.bases.filter((b) => b.kind === 'outpost').map((b) => <OutpostModel key={b.id} base={b} game={game} />)}
       {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
+      {game.ramps.map((r) => <RampModel key={r.id} ramp={r} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
       {game.depots.filter((d) => d.job).map((d) => <DepotJob key={d.id} depot={d} game={game} />)}
@@ -861,15 +862,15 @@ const GIRDER_MATS = {
 };
 
 /**
- * A riveted steel girder `length` long, one cell deep top to bottom and running the whole depth
- * of the slice: a deck plate on top, a bottom chord, and a lattice of braces on the front and back
+ * A riveted steel girder `length` long, one cell deep top to bottom and running from the cutaway
+ * face back to just in front of the struts (GIRDER.depth): a deck plate on top, a bottom chord, and a lattice of braces on the front and back
  * faces. Origin at its centre on the cutaway face; placement holograms pass one `material`.
  */
 export function GirderBody({ length, material }: { length: number; material?: THREE.Material }) {
   const m = (own: THREE.Material) => material ?? own;
   const bays = Math.max(1, Math.round(length / 0.25)), bay = length / bays;
   const h = CELL * 0.72, angle = Math.atan2(h, bay), diag = Math.hypot(h, bay);
-  const z = -DEPTH / 2;
+  const DEPTH = GIRDER.depth, z = -DEPTH / 2;
   return (
     <>
       <mesh position={[0, CELL * 0.4, z]} material={m(GIRDER_MATS.steel)}><boxGeometry args={[length, 0.05, DEPTH]} /></mesh>
@@ -892,6 +893,36 @@ export function GirderBody({ length, material }: { length: number; material?: TH
         </mesh>
       ))}
     </>
+  );
+}
+
+/**
+ * A ramp: a girder on a hinge, its deck's top flush with the hinge line (the floor it's set on),
+ * swung up or down by `angle`, with the hinge's knuckle and pin at the pivot. Origin at the hinge.
+ */
+export function RampBody({ length, angle, dir, material }: { length: number; angle: number; dir: number; material?: THREE.Material }) {
+  const top = CELL * 0.4 + 0.025;
+  return (
+    <group rotation={[0, 0, dir > 0 ? angle : -angle]}>
+      <group position={[(dir * length) / 2, -top, 0]}><GirderBody length={length} material={material} /></group>
+      <mesh position={[0, -0.03, -GIRDER.depth / 2]} rotation={[Math.PI / 2, 0, 0]} material={material ?? GIRDER_MATS.rivet}>
+        <cylinderGeometry args={[0.035, 0.035, GIRDER.depth + 0.04, 12]} />
+      </mesh>
+    </group>
+  );
+}
+
+function RampModel({ ramp }: { ramp: Ramp }) {
+  const root = useRef<THREE.Group>(null!);
+  const [angle, setAngle] = useState(ramp.angle);
+  // Redrawn only while it swings.
+  useFrame(() => { if (Math.abs(ramp.angle - angle) > 1e-4) setAngle(ramp.angle); });
+  return (
+    <group ref={root} position={[ramp.hx, ramp.hy, 0]}>
+      <RampBody length={ramp.len} angle={angle} dir={ramp.dir} />
+      {/* The hinge's foot plate, bolted to the floor. */}
+      <mesh position={[-ramp.dir * 0.06, -0.012, -GIRDER.depth / 2]} material={GIRDER_MATS.steel}><boxGeometry args={[0.14, 0.024, GIRDER.depth]} /></mesh>
+    </group>
   );
 }
 

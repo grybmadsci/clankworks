@@ -109,7 +109,21 @@ export const GIRDER = {
   platesPerMetre: 1,
   /** Longest span (m) before research, then with each Girders project. */
   maxLength: [4, 6, 8],
+  /**
+   * How deep it runs from the cutaway face (world units): in front of the struts (Z_STRUT, -1.44),
+   * so a girder can cross a strut's column and a strut can brace through a girder's row.
+   */
+  depth: 1.3,
 };
+
+/**
+ * A ramp: a girder on a hinge at one end, set on the floor, that swings fully up or down until it
+ * meets rock (or `maxAngle`). Lowered off a ledge onto the floor below, or raised out of the way,
+ * it lets a vehicle choose between two paths one above the other. Priced as a girder of its
+ * length plus `hinge` plates; it swings at `speed` (rad/s). Steeper than `steep`, a loaded
+ * vehicle may not make it up (vehicleStats' climb figures are for a 26° ramp).
+ */
+export const RAMP = { hinge: 2, maxAngle: (75 * Math.PI) / 180, speed: 0.8, steep: (26 * Math.PI) / 180, thick: 0.08 };
 
 /**
  * A vehicle depot: one per base, building one mining vehicle at a time, `width` wide so the long
@@ -200,6 +214,8 @@ export const VEHICLE = {
    * `window`, while it moved less than `moved` (world units; half a metre of terrain).
    */
   stuck: { window: 5, held: 4, moved: 0.42 },
+  /** The wheel motors' damping with the throttle off: the brakes, hard enough to hold on a steep ramp. */
+  brake: 5000,
   /**
    * Passing (Game.updateTraffic): two vehicles closing head on within `range` of each other, one
    * pulls `offset` toward the back wall at `speed` (lane widths a second) and waits; where a

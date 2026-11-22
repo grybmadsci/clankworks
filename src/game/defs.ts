@@ -7,7 +7,7 @@ import type { Game } from './Game';
 /** Brush radii (world units) of the Dig and Level tools, and of Cancel: 0.7m and 0.9m of terrain. */
 export const BRUSH = { dig: 0.7 / MODEL_SCALE, cancel: 0.9 / MODEL_SCALE };
 
-export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap' | 'pipe' | 'wire' | 'pump' | 'beacon';
+export type Tool = 'select' | 'info' | 'dig' | 'level' | 'cancel' | 'strut' | 'girder' | 'outpost' | 'scrap' | 'pipe' | 'wire' | 'pump' | 'beacon' | 'ramp';
 export type Overlay = 0 | 1 | 2 | 3 | 4;
 export const COST = {
   strut: { scrap: 2 },
@@ -132,7 +132,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Find water',
     objective: true,
-    text: 'The boiler is drinking its reserve, and once it\'s dry the core alone can barely keep the lights on. We need water. There should be some nearby, out past what I can see: build a vehicle and go exploring. Water shows up blue.',
+    text: 'The boiler is drinking its reserve, and once it\'s dry the core alone can barely keep the lights on. We need water! My scans indicate there\'s some in this direction, go take a look! Build a vehicle and go exploring: water shows up blue.',
     items: [
       { label: 'Build a vehicle at the depot', done: (g) => g.vehicles.some((v) => v.depotId >= 0) },
       { label: 'Find water', done: (g) => g.foundWater },

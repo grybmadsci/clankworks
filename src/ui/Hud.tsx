@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, LINE_COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
-import { BEACON, DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, type Cost } from '../game/tech';
+import { BEACON, DEPOT, GIRDER, RAMP, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, type Cost } from '../game/tech';
 import { TechPanel } from './TechTree';
 import { Breadboard } from './Breadboard';
 import type { Inspection } from '../game/inspect';
@@ -28,7 +28,8 @@ const ORDERS: ToolDef[] = [
 ];
 const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
-  { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
+  { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, in front of the struts (it crosses them). Up to 4m (research for longer); each end must rest on rock or a strut. ${GIRDER.platesPerMetre} copper plate per metre` },
+  { id: 'ramp', key: 'K', label: 'Ramp', hint: `Press on the floor and drag sideways: a girder on a hinge that swings fully down or up until it meets rock. Hinge one at a ledge's edge and lower it to the floor below, so a vehicle can take the upper path or the lower one; click it to raise or lower it. ${GIRDER.platesPerMetre} copper plate per metre + ${RAMP.hinge} for the hinge` },
   { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a copper pipe along the back wall, routed through open cave from where you press to where you let go. It carries water between pumps, tanks and the boiler. ${LINE_COST.pipe} copper plate a metre` },
   { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire pinned to the back wall, routed through open cave, carrying the boiler's power out to machines. ${LINE_COST.wire} copper plate a metre` },
   { id: 'pump', key: '0', label: 'Pump', hint: `Hang a pump on the wall over water: its intake drops straight down into it. Run a pipe from it to the base and a wire from the base to it, and it pumps water into the boiler, drawing ${POWER_DRAW.pump} kW. It lifts water about 4m; a pipe that climbs higher needs another pump along it` },
@@ -194,7 +195,7 @@ export function Hud() {
               })}
             </div>
           )}
-          <p className="help">Left-click: use tool · Right-click: plain cursor · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it</p>
+          <p className="help">Left-click: use tool · Right-click: plain cursor (again to get out of a vehicle) · Right-drag / WASD: pan · Wheel: zoom · Click a vehicle to drive it</p>
         </aside>
       )}
 
@@ -298,8 +299,17 @@ function Koi({ game, onChange }: { game: HudState; onChange: () => void }) {
       if (!el || !k) return;
       const W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
       const p = toScreen(k, W, H), st = TUTORIAL[g.tutorial.step];
-      const text = g.voice ? g.voice.text.slice(0, g.voice.shown) : g.koi?.offer?.text ?? g.koi?.talk?.text ?? st?.text ?? '';
-      if (say.current && say.current.dataset.said !== text) { say.current.dataset.said = text; say.current.textContent = text; }
+      // The whole line is laid out from the start, the part still to come invisible, so the
+      // bubble is its full size as the words type in rather than growing with them.
+      const full = g.voice ? g.voice.text : g.koi?.offer?.text ?? g.koi?.talk?.text ?? st?.text ?? '';
+      const shown = g.voice ? g.voice.shown : full.length, text = full;
+      const said = `${shown}:${full}`;
+      if (say.current && say.current.dataset.said !== said) {
+        say.current.dataset.said = said;
+        const [typed, rest] = say.current.children as unknown as [HTMLElement, HTMLElement];
+        typed.textContent = full.slice(0, shown);
+        rest.textContent = full.slice(shown);
+      }
       el.classList.remove('neutral', 'happy', 'elated', 'puzzled', 'worried', 'alarmed', 'sleepy');
       el.classList.add(g.voice?.mood ?? (k.offer ? 'worried' : 'neutral'));
       el.style.display = text || st ? '' : 'none';
@@ -352,7 +362,7 @@ function Koi({ game, onChange }: { game: HudState; onChange: () => void }) {
       <svg ref={lines} className="tut-lines" />
       <div ref={box} className={`koi bubble voice${step && !k.talk && !k.offer ? ` tutorial ${tour ? 'tour' : 'quest'}` : ''}${complete ? ' complete' : ''}${k.offer || k.talk ? ' clickable' : ''}`} onClick={click}>
         <div className="koi-name">K.O.I.{step && !k.talk && !k.offer && <h3>{tour ? `Tutorial ${t.step + 1} / ${TUTORIAL.length - objectives.length}` : `Objective ${objectives.indexOf(step) + 1} / ${objectives.length}`}</h3>}</div>
-        <p ref={say} className="say" />
+        <p ref={say} className="say"><span /><span className="untyped" /></p>
         {step && !k.talk && !k.offer && (
           <>
             <h4>{step.title}</h4>
@@ -543,6 +553,7 @@ const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', {
   scrap: { cost: { scrap: 1 }, refund: true },
   outpost: { cost: OUTPOST.cost as Record<string, number> },
   girder: { cost: { plates: GIRDER.platesPerMetre } },
+  ramp: { cost: { plates: GIRDER.platesPerMetre } },
   pipe: { cost: { plates: LINE_COST.pipe } },
   wire: { cost: { plates: LINE_COST.wire } },
   pump: { cost: PUMP.cost as Record<string, number> },
@@ -567,7 +578,7 @@ function CostCard({ game }: { game: HudState }) {
   return (
     <div className="cost-card" style={{ left: card.rect.left, top: card.rect.top - 8 }}>
       <div className="cost-bar">
-        <span>{price.refund ? 'Refund' : card.id === 'girder' ? 'Per metre' : card.id === 'vehicle' ? 'From' : 'Cost'}</span>
+        <span>{price.refund ? 'Refund' : card.id === 'girder' || card.id === 'ramp' ? 'Per metre' : card.id === 'vehicle' ? 'From' : 'Cost'}</span>
         {Object.entries(price.cost).map(([res, n]) => {
           const short = !price.refund && (r[res] ?? 0) < n;
           return (
@@ -609,7 +620,7 @@ function Inspector() {
       if (canvas && tool !== game.tool) {
         tool = game.tool;
         // Strut and Girder show holograms; the rest get an icon cursor.
-        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'pipe' || tool === 'wire' || tool === 'pump' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
+        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'ramp' || tool === 'pipe' || tool === 'wire' || tool === 'pump' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
       }
       const el = card.current, info = game.inspect;
       if (!el) return;
@@ -646,8 +657,9 @@ function GirderLabel() {
       box.style.display = 'block';
       box.style.transform = `translate(${sim.pointer.x + 18}px, ${sim.pointer.y + 14}px)`;
       box.className = `inspector girder-label${site.error ? ' bad' : ''}`;
-      box.innerHTML = `<h4>${metres(site.length).toFixed(2).replace(/\.?0+$/, '')}m of ${game.girderMax}m</h4>` +
+      box.innerHTML = `<h4>${metres(site.length).toFixed(2).replace(/\.?0+$/, '')}m ${site.title ?? ''} of ${game.girderMax}m</h4>` +
         `<div><b style="color:${RESOURCE_COLOR.plates}">${iconSvg('plates', 14)}${site.cost}</b> copper plates</div>` +
+        (site.note ? `<div>${esc(site.note)}</div>` : '') +
         (site.error ? `<div class="err">${esc(site.error)}</div>` : '');
     };
     raf = requestAnimationFrame(tick);
@@ -754,6 +766,9 @@ function Bubbles() {
       if (!host) return;
       const W = host.clientWidth, H = host.clientHeight;
       const seen = new Set<number | string>();
+      // If laying them out throws (say the page and worker are out of step after a hot reload),
+      // stale tags are still taken down rather than every tag freezing where it was.
+      try {
       for (const b of game.bubbles) {
         seen.add(b.id);
         let el = els.get(b.id);
@@ -827,6 +842,34 @@ function Bubbles() {
         const p = toScreen(s, W, H);
         el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
       }
+      // K.O.I.'s scan of the nearest water, while it's the objective: pinned to the screen's edge
+      // with an arrow pointing the way while it's off screen. Clicking it looks there.
+      if (game.waterHint) {
+        const w = game.waterHint, id = 'water';
+        seen.add(id);
+        let el = els.get(id);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'bubble scan';
+          el.title = 'K.O.I.\'s scans: water this way. Click to look';
+          el.onclick = () => sim.goto(w.x, w.y);
+          host.appendChild(el);
+          els.set(id, el);
+        }
+        let { x: sx, y: sy } = toScreen(w, W, H);
+        const inset = { x: 90, top: 80, bottom: 120 };
+        const off = sx < inset.x || sx > W - inset.x || sy < inset.top || sy > H - inset.bottom;
+        let arrow = '◎';
+        if (off) {
+          const cx = W / 2, cy = H / 2, dx = sx - cx, dy = sy - cy;
+          const k = Math.min((W / 2 - inset.x) / Math.max(Math.abs(dx), 1e-3), (H / 2 - (dy < 0 ? inset.top : inset.bottom)) / Math.max(Math.abs(dy), 1e-3));
+          sx = cx + dx * k; sy = cy + dy * k;
+          arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+        }
+        el.textContent = off ? `${arrow} Water` : `${arrow} Water, by my scans`;
+        el.classList.toggle('offscreen', off);
+        el.style.transform = `translate(-50%, -50%) translate(${sx}px, ${sy}px)`;
+      }
       // Beacons' number plates, over each post.
       for (const b of game.beacons) {
         const id = `b${b.id}`;
@@ -857,10 +900,16 @@ function Bubbles() {
         const p = toScreen(u, W, H);
         el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
       }
-      for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
+      } catch (e) {
+        // Logged once; tags it didn't reach are taken down below rather than left frozen.
+        if (!failed) { failed = true; console.error('HUD tags:', e); }
+      } finally {
+        for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
+      }
     };
+    let failed = false;
     tick();
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); for (const el of els.values()) el.remove(); els.clear(); };
   }, []);
   return <div ref={root} className="bubbles" />;
 }
