@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BOILER, PART_TECH, POWER_DRAW, lockedParts, refitCost, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { ServiceNets, routeService, serviceCost } from './services';
@@ -274,6 +274,18 @@ export interface Vehicle {
   ghost: number;
 }
 
+/**
+ * A pump on the back wall (see PUMP): where it hangs, and its intake: how far down it reaches, and
+ * the fluid port at its foot. What it's doing (`status`) and how much it moved last second (`flow`,
+ * full cells a second) are for the Info card.
+ */
+export interface Pump {
+  id: number; x: number; y: number;
+  intake: { len: number; port: FluidPort | null };
+  status: 'unpowered' | 'no pipe' | 'not to the boiler' | 'dry' | 'too high' | 'boiler full' | 'pumping' | 'relay';
+  flow: number;
+}
+
 /** Cells of rock in a vehicle's bucket. */
 export const bucketTotal = (v: Vehicle) => Object.values(v.bucket).reduce((a, n) => a + n, 0);
 /** A vehicle's drone bay, as a landing pad (see Game.pads). */
@@ -324,6 +336,9 @@ export class Game {
   focus: Vec | null = null;
   /** Where the mouse points in the world (set by the camera rig each frame), for aiming the winch. */
   pointer: Vec | null = null;
+  pumps: Pump[] = [];
+  /** What the pumps poured into the boiler last second (full cells a second), for the HUD. */
+  boilerInflow = 0;
   /** A vehicle being recovered to its depot: the sequence's clock (see VEHICLE.recover). */
   recovery: { v: Vehicle; depot: Depot; t: number; dumped: boolean } | null = null;
   /** Water being poured back into the world (a scrapped tank, say): a source port and what's left to give. */
@@ -1109,6 +1124,7 @@ export class Game {
         break;
       case 'outpost': if (!drag) this.placeOutpost(x, y); break;
       case 'pipe': case 'wire': this.dragService(this.tool, x, y, drag); break;
+      case 'pump': if (!drag) this.placePump(x, y); break;
       case 'scrap': if (!drag) this.scrapAt(x, y); break;
     }
   }
@@ -1167,6 +1183,8 @@ export class Game {
     const g = this.girderAt(x, y);
     if (g) return this.scrapGirder(g);
     if (this.strutAt(x, y)) return this.scrapStrut(x, y);
+    const pump = this.pumpAt(x, y);
+    if (pump) return this.scrapPump(pump);
     if (this.scrapService(x, y)) return;
     this.warn('Nothing there to scrap.', 'hints');
   }
@@ -1196,6 +1214,113 @@ export class Game {
     this.entityVersion++;
     chirp(1, 2);
     if (d.cost) this.pushLog(`Laid ${metres(d.path.length * CELL).toFixed(1)}m of ${name} (${d.cost} plates).`, 'info');
+  }
+
+  // ---------------------------------------------------------------- pumps
+
+  /** A pump's cells, where pipes and wires join it: the 3×3 round where it hangs. */
+  private pumpCells(p: Pump) {
+    const i = toCell(p.x), j = toCell(p.y), out: number[] = [];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) out.push(cellIndex(i + di, j + dj));
+    return out;
+  }
+
+  /** The main base's cells, where pipes reach the boiler and wires take its power. */
+  private baseCells() {
+    const d = this.layout.depot, out: number[] = [];
+    for (let j = toCell(d.y); j <= toCell(d.y + HUB.h); j++) for (let i = toCell(d.x - HUB.w / 2); i <= toCell(d.x + HUB.w / 2); i++) out.push(cellIndex(i, j));
+    return out;
+  }
+
+  pumpAt(x: number, y: number) { return this.pumps.find((p) => Math.abs(p.x - x) < 0.25 && y > p.y - 0.3 && y < p.y + 0.35); }
+
+  /** Where a pump can hang: open cave, clear of other pumps. */
+  pumpSite(x: number, y: number): string | null {
+    const t = this.terrain, i = toCell(x), j = toCell(y);
+    if (!t.isOpen(i, j) || !t.isOpen(i, j + 1)) return 'A pump hangs in open cave, on the back wall.';
+    if (this.pumps.some((p) => Math.hypot(p.x - x, p.y - y) < 0.6)) return 'Too close to another pump.';
+    return null;
+  }
+
+  placePump(x: number, y: number) {
+    const i = toCell(x), j = toCell(y), px = (i + 0.5) * CELL, py = (j + 0.5) * CELL;
+    const error = this.pumpSite(px, py);
+    if (error) return this.warn(error, 'hints');
+    if (!this.pay(PUMP.cost)) return this.warn(`A pump takes ${costText(PUMP.cost)}.`, 'hints');
+    this.pumps.push({ id: nextId++, x: px, y: py, intake: { len: 0, port: null }, status: 'no pipe', flow: 0 });
+    this.entityVersion++;
+    chirp(1, 3);
+    this.info('Pump hung. Run a pipe from it to the base, and a wire from the base to it for power.', 'hints');
+  }
+
+  private scrapPump(p: Pump) {
+    if (p.intake.port) this.ports.close(p.intake.port);
+    this.pumps = this.pumps.filter((o) => o !== p);
+    for (const [k, n] of Object.entries(PUMP.cost) as [Resource, number][]) this.resources[k] += n;
+    this.entityVersion++;
+    this.info(`Pump scrapped (+${costText(PUMP.cost)}).`);
+  }
+
+  /** Pumps that would draw power this frame: wired to the base, and with something to do. */
+  private pumpsWanting() {
+    return this.pumps.filter((p) => p.status === 'pumping' || p.status === 'relay').length;
+  }
+
+  /**
+   * The pumps and their pipes, each frame. A pump wired to the base (a wire network touching it)
+   * has power, at the boiler's share. Each pipe network that reaches the base carries water to the
+   * boiler from its pumps whose intakes are in water, if their lifts, added up along the run, reach
+   * from the lowest intake to the pipe's highest point; as much as they push (at the power they
+   * get), the pipe carries, and the boiler has room for. What the intakes draw out of the fluid
+   * simulation is what reaches the boiler.
+   */
+  private updatePumps(dt: number) {
+    const t = this.terrain, nets = this.nets, base = this.baseCells();
+    const powerNets = new Set(base.map((k) => nets.id.wire[k]).filter((n) => n > 0));
+    const boilerNets = new Set(base.map((k) => nets.id.pipe[k]).filter((n) => n > 0));
+    const f = this.gpu?.fluidSnapshot;
+    const byNet = new Map<number, Pump[]>(), drawing = new Set<Pump>();
+    let inflow = 0;
+    for (const p of this.pumps) {
+      // The intake drops straight down from the pump to the ground, or as far as it reaches.
+      const i = toCell(p.x);
+      let reach = PUMP.reach;
+      for (let dd = 0.2; dd <= PUMP.reach; dd += CELL / 2) if (!t.isOpen(i, toCell(p.y - dd))) { reach = dd - CELL / 2; break; }
+      p.intake.len += Math.max(-dt, Math.min(dt, reach - p.intake.len));
+      const cells = this.pumpCells(p);
+      const pipe = cells.map((k) => nets.id.pipe[k]).find((n) => n > 0) ?? 0;
+      const powered = cells.some((k) => powerNets.has(nets.id.wire[k]));
+      p.status = !powered ? 'unpowered' : !pipe ? 'no pipe' : !boilerNets.has(pipe) ? 'not to the boiler' : 'relay';
+      if (p.status === 'relay') byNet.set(pipe, [...(byNet.get(pipe) ?? []), p]);
+    }
+    for (const [net, pumps] of byNet) {
+      const tip = (p: Pump) => ({ x: p.x, y: p.y - 0.2 - p.intake.len });
+      const wet = (p: Pump) => { const q = tip(p), k = cellIndex(toCell(q.x), toCell(q.y)); return !!f && f[k * 4] > 0.15; };
+      const intakes = pumps.filter(wet);
+      // The climb: from the lowest intake up to the pipe's highest cell; each powered pump on it lifts some.
+      const top = Math.max(...nets.cells.pipe[net].map((k) => (Math.floor(k / W) + 1) * CELL));
+      const low = intakes.length ? Math.min(...intakes.map((p) => tip(p).y)) : 0;
+      const short = intakes.length && top - low > pumps.length * PUMP.lift;
+      const room = (BOILER.capacity - this.boiler.water) / 0.75;
+      const flow = Math.max(0, Math.min(intakes.length * PUMP.rate * this.boiler.ratio, PUMP.pipeFlow, room));
+      for (const p of pumps) {
+        const q = tip(p), on = intakes.includes(p) && !short && flow > 0.01;
+        p.status = !intakes.includes(p) ? (intakes.length ? 'relay' : 'dry') : short ? 'too high' : room <= 0.01 ? 'boiler full' : 'pumping';
+        if (on) {
+          drawing.add(p);
+          p.intake.port ??= this.ports.open(Fluid.Water);
+          const c = discCells(q.x, q.y, 2 * CELL);
+          if (p.intake.port) this.ports.set(p.intake.port, c, -(flow / intakes.length) / c.length);
+        }
+      }
+    }
+    for (const p of this.pumps) {
+      if (p.intake.port && !drawing.has(p)) this.ports.set(p.intake.port, p.intake.port.cells, 0);
+      const took = p.intake.port ? this.ports.collect(p.intake.port).taken : 0;
+      if (took > 0) { this.fillBoilerWith(took); inflow += took; }
+      p.flow += (took / Math.max(dt, 1e-3) - p.flow) * Math.min(1, dt * 0.5);
+    }
+    this.boilerInflow += (inflow / Math.max(dt, 1e-3) - this.boilerInflow) * Math.min(1, dt * 0.5);
   }
 
   /** Scrap the lines round (x, y): the cells within a cell of it; half their copper comes back. */
@@ -1333,7 +1458,8 @@ export class Game {
     b.demand = POWER_DRAW.lamps + charging * POWER_DRAW.pad
       + this.smelters.filter((sm) => sm.crafting).length * POWER_DRAW.furnace
       + (this.researching ? POWER_DRAW.research : 0)
-      + this.depots.filter((d) => d.job && d.baseId === 'main').length * POWER_DRAW.depot;
+      + this.depots.filter((d) => d.job && d.baseId === 'main').length * POWER_DRAW.depot
+      + this.pumpsWanting() * POWER_DRAW.pump;
     const supply = b.water > 0 ? BOILER.maxOutput : BOILER.trickle;
     b.output = Math.min(b.demand, supply);
     b.ratio = b.demand > 0 ? Math.min(1, supply / b.demand) : 1;
@@ -2832,6 +2958,7 @@ export class Game {
     this.physics.step();
     this.updateDebris(dt);
     this.updatePower(dt);
+    this.updatePumps(dt);
     this.updateDepots(dt);
     this.updateRecovery(dt);
     this.updatePours(dt);

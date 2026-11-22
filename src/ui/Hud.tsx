@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, LINE_COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
-import { DEPOT, GIRDER, OUTPOST, TECHS, VEHICLE, researchTime, techTier, type Cost, type Tech } from '../game/tech';
+import { DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, techTier, type Cost, type Tech } from '../game/tech';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
@@ -29,6 +29,7 @@ const BUILDINGS: ToolDef[] = [
   { id: 'girder', key: '6', label: 'Girder', hint: `Click and drag sideways: a flat steel floor to build and drive on, through the whole depth of the cave. Up to 4m (research for longer); each end must rest on rock. ${GIRDER.platesPerMetre} copper plate per metre` },
   { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a copper pipe along the back wall, routed through open cave from where you press to where you let go. It carries water between pumps, tanks and the boiler. ${LINE_COST.pipe} copper plate a metre` },
   { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire pinned to the back wall, routed through open cave, carrying the boiler's power out to machines. ${LINE_COST.wire} copper plate a metre` },
+  { id: 'pump', key: '0', label: 'Pump', hint: `Hang a pump on the wall over water: its intake drops straight down into it. Run a pipe from it to the base and a wire from the base to it, and it pumps water into the boiler, drawing ${POWER_DRAW.pump} kW. It lifts water about 4m; a pipe that climbs higher needs another pump along it` },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
 ];
 const TOOLS = [...ORDERS, ...BUILDINGS];
@@ -629,6 +630,7 @@ const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', {
   girder: { cost: { plates: GIRDER.platesPerMetre } },
   pipe: { cost: { plates: LINE_COST.pipe } },
   wire: { cost: { plates: LINE_COST.wire } },
+  pump: { cost: PUMP.cost as Record<string, number> },
   depot: { cost: DEPOT.cost as Record<string, number> },
   vehicle: { cost: VEHICLE.cost as Record<string, number> },
 };
@@ -691,7 +693,7 @@ function Inspector() {
       if (canvas && tool !== game.tool) {
         tool = game.tool;
         // Strut and Girder show holograms; the rest get an icon cursor.
-        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'pipe' || tool === 'wire' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
+        canvas.style.cursor = tool === 'strut' || tool === 'girder' || tool === 'pipe' || tool === 'wire' || tool === 'pump' ? 'crosshair' : cursorFor(tool, tool === 'cancel' ? '#ff9a85' : tool === 'scrap' ? '#ffb38a' : '#ffe2a8');
       }
       const el = card.current, info = game.inspect;
       if (!el) return;
@@ -806,7 +808,8 @@ function BoilerGauge({ boiler: b }: { boiler: HudState['boiler'] }) {
   const litres = Math.round(b.water * b.litres);
   const title = `Main boiler: ${litres.toLocaleString()} of ${(b.capacity * b.litres).toLocaleString()} litres of water. `
     + `Making ${b.output.toFixed(0)} kW of the ${b.demand.toFixed(0)} kW the base asks for (${b.water > 0 ? `${b.maxOutput} kW at most` : 'dry: the core\'s trickle only'}).`
-    + (short ? ` Every powered machine is running at ${Math.round(b.ratio * 100)}% speed.` : '');
+    + (short ? ` Every powered machine is running at ${Math.round(b.ratio * 100)}% speed.` : '')
+    + (b.inflow > 0.01 ? ` Pumps are filling it at ${Math.round(b.inflow * b.litres * 60).toLocaleString()} litres a minute.` : '');
   return (
     <div className={`boiler${level < 0.25 ? ' low' : ''}${short ? ' short' : ''}`} title={title}>
       <div className="row"><span>Boiler</span><b>{litres.toLocaleString()} L · <span className="kw">{b.output.toFixed(0)}/{b.demand.toFixed(0)} kW</span></b></div>

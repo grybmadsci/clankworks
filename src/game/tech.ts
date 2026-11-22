@@ -104,7 +104,16 @@ export const BOILER = { capacity: 60, start: 60, maxOutput: 40, trickle: 5, wate
  * What each machine draws from the boiler while it works (kW). Short of power, every machine runs
  * at the same fraction of its speed: the supply over the demand.
  */
-export const POWER_DRAW = { lamps: 2, pad: 8, furnace: 15, research: 10, depot: 20 };
+export const POWER_DRAW = { lamps: 2, pad: 8, furnace: 15, research: 10, depot: 20, pump: 10 };
+
+/**
+ * A pump: hung on the back wall over water, its intake pipe dropping straight down (up to `reach`,
+ * world units) into it. Wired to the base for power, it pushes `rate` full cells of water a second
+ * into the pipe it stands on, and can lift it `lift` (world units: about 4m of terrain) up that
+ * pipe's run; a pipe that climbs higher needs more pumps along it, whose lifts add up. A pipe
+ * carries at most `pipeFlow` cells a second, however many pumps feed it.
+ */
+export const PUMP = { cost: { plates: 4 } as Cost, reach: 1.25, rate: 1.5, lift: 3.4, pipeFlow: 3 };
 
 /** How long a research project takes at full power (s): longer for the metals from further afield. */
 export function researchTime(t: Tech) {

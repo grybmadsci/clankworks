@@ -427,6 +427,52 @@ try {
     `a pipe and a wire drag out along open cave, crossing freely, one network each (${JSON.stringify(lines.nets)})`);
   check(lines.split.pipe === 2 && lines.split.refund > 0, `scrapping the middle of a pipe splits it in two, for some copper back (${JSON.stringify(lines.split)})`);
   check(lines.cut.gone && lines.cut.warned && lines.cut.pipe === 3, `rubble filling a pipe's cell cuts it there (${JSON.stringify(lines.cut)})`);
+  // Pumps: hung over a pit of water beside the base, piped and wired to it, a pump fills the
+  // boiler with what it draws out of the pit. A pipe climbing higher than it can lift stops it,
+  // until a second pump along the pipe adds its lift.
+  const pumping = await sim(async () => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
+    g.paused = true;
+    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    const j0 = Math.round(d.y / __CELL), pi = Math.floor((d.x + 1.45) / __CELL), bi = Math.floor((d.x + 0.9) / __CELL);
+    const at = (i, j) => [(i + 0.5) * __CELL, (j + 0.5) * __CELL];
+    const line = (kind, a, b) => { g.tool = kind; g.useTool(...at(...a), false); g.useTool(...at(...b), true); g.toolUp(); };
+    for (let j = j0 - 8; j < j0; j++) for (let i = pi - 2; i <= pi + 2; i++) { t.density[j * 512 + i] = 0; t.material[j * 512 + i] = 0; }
+    t.markDirty(pi - 3, j0 - 9, pi + 3, j0, false);
+    await step(0.5);
+    g.releaseWater(...at(pi, j0 - 4), 34);
+    for (let n = 0; n < 20 && g.pours.length; n++) await step(1);
+    // A pour into a nearly full pit trickles on; stop it, so it doesn't hold the intake's cells.
+    for (const p of g.pours) g.ports.close(p.port);
+    await step(1);
+    g.boiler.water = 20;
+    g.tool = 'pump'; g.useTool(...at(pi, j0 + 1), false);
+    const pump = g.pumps[0];
+    line('pipe', [pi, j0 + 1], [bi, j0 + 1]);
+    await step(1);
+    const unwired = pump.status;
+    line('wire', [pi, j0 + 2], [bi, j0 + 2]);
+    const w0 = g.boiler.water;
+    await step(8);
+    const low = { status: pump.status, gained: g.boiler.water - w0, demand: g.boiler.demand, len: pump.intake.len };
+    // Up over the roof's height instead: too high for one pump.
+    g.tool = 'scrap'; g.useTool(...at(pi + 2, j0), false);
+    line('pipe', [pi + 1, j0 + 1], [pi + 1, j0 + 12]); line('pipe', [pi + 1, j0 + 12], [bi, j0 + 12]); line('pipe', [bi, j0 + 12], [bi, j0 + 1]);
+    await step(1);
+    const high = pump.status;
+    g.tool = 'pump'; g.useTool(...at(pi + 1, j0 + 9), false);
+    line('wire', [pi, j0 + 2], [pi, j0 + 9]);
+    const w1 = g.boiler.water;
+    await step(6);
+    const relayed = { status: pump.status, relay: g.pumps[1]?.status, gained: g.boiler.water - w1 };
+    g.tool = 'select'; g.paused = paused;
+    return { unwired, low, high, relayed };
+  });
+  console.log('pumping', JSON.stringify(pumping));
+  check(pumping.unwired === 'unpowered' && pumping.low.status === 'pumping' && pumping.low.gained > 4 && pumping.low.demand >= 12,
+    `a pump over water, piped and wired to the base, fills the boiler (${JSON.stringify(pumping.low)})`);
+  check(pumping.high === 'too high' && pumping.relayed.status === 'pumping' && pumping.relayed.relay === 'relay' && pumping.relayed.gained > 2,
+    `a pipe climbing too high for one pump needs a second along it (${pumping.high} → ${JSON.stringify(pumping.relayed)})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

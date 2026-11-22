@@ -1,7 +1,7 @@
-import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, cellIndex, metres } from '../config';
+import { BAY, BAY_Z, CELL, COLLAPSE_DELAY, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, Mat, REACH_BIT, STRESS_MAX, STRESS_SHIFT, W, Z_ACTORS, Z_LANE, Z_PIPE, cellIndex, metres } from '../config';
 import { DIG_RADIUS, HUB } from './base';
 import { bucketTotal, cargoTotal, type Bot, type Game } from './Game';
-import { BOILER, DEPOT, OUTPOST, RECIPES, VEHICLE, designSummary } from './tech';
+import { BOILER, DEPOT, OUTPOST, POWER_DRAW, PUMP, RECIPES, VEHICLE, designSummary } from './tech';
 
 /** Where the cursor ray crosses depth z (the scene's things sit at different depths). */
 export type RayAt = (z: number) => { x: number; y: number };
@@ -91,6 +91,22 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
       },
       recipe: { input: recipe.input as Record<string, number>, output: recipe.output as Record<string, number>, seconds: recipe.time },
     };
+  }
+
+  // A pump on the back wall: what it's doing, and why not, if it isn't.
+  const pw = at(Z_PIPE), pump = game.pumpAt(pw.x, pw.y);
+  if (pump) {
+    const why: Record<typeof pump.status, string> = {
+      pumping: `Pumping ${Math.round(pump.flow * BOILER.litres * 60).toLocaleString()} litres a minute to the boiler`,
+      relay: 'Boosting the pipe: another pump along it draws the water',
+      unpowered: 'No power: run a wire from the base to it',
+      'no pipe': 'Not on a pipe: run one from it to the base',
+      'not to the boiler': 'Its pipe doesn\'t reach the base yet',
+      dry: 'Its intake is dry: hang it over water',
+      'too high': 'Can\'t lift the water that high: add another pump along the pipe',
+      'boiler full': 'The boiler is full',
+    };
+    return { kind: 'pump', title: 'Pump', lines: [why[pump.status], `Intake ${metres(pump.intake.len).toFixed(1)}m down · lifts about ${metres(PUMP.lift).toFixed(0)}m · ${POWER_DRAW.pump} kW`] };
   }
 
   const d = game.layout.depot, ph = at(Z_HUB);

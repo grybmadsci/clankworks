@@ -85,7 +85,7 @@ export function hudState(game: Game, now: number): HudState {
     hitboxes: game.showHitboxes,
     directDeposit: game.directDeposit,
     fillBoiler: game.fillBoiler,
-    boiler: { water: game.boiler.water, capacity: BOILER.capacity, litres: BOILER.litres, demand: game.boiler.demand, output: game.boiler.output, maxOutput: BOILER.maxOutput, ratio: game.boiler.ratio },
+    boiler: { water: game.boiler.water, capacity: BOILER.capacity, litres: BOILER.litres, demand: game.boiler.demand, output: game.boiler.output, maxOutput: BOILER.maxOutput, ratio: game.boiler.ratio, inflow: game.boilerInflow },
     intro: { phase: game.intro.phase, offset: game.intro.offset },
     tool: game.tool,
     overlay: game.overlay,

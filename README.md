@@ -133,6 +133,18 @@ ran through it, and so does falling rock where it lands; the base warns when a l
 Scrap tool takes them up a cell round the cursor at a time, for half their copper back. Lines are
 saved with their chunks.
 
+**Pumps** (`0`, 4 plates; `PUMP` in `tech.ts`, `Game.updatePumps`) hang on the back wall over
+water, their intake pipe dropping straight down up to 1.5m into it. A pump joins the pipe and the
+wire whose cells it touches (the 3×3 round it). Wired to the base (a wire network touching the
+base's cells) it has power, drawing 10 kW at the boiler's share; on a pipe network that reaches the
+base, with its intake in water, it pushes up to 1.5 full cells (190 litres) a second into the
+boiler, through a fluid port at its intake, so what reaches the boiler is what left the pool. One
+pump lifts water about 4m: water has to climb from the lowest intake to the pipe's highest point,
+and every powered pump on the pipe adds its lift, so a long climb needs relay pumps along it. A
+pipe carries at most 3 cells a second. The Info card says what a pump is doing, or why not
+(unpowered, no pipe, not reaching the boiler, dry, too high, the boiler full); the boiler gauge's
+tooltip shows what the pumps are pouring in.
+
 **Buildings hang off the wall.** Like the main base, the furnace, the vehicle depot and outposts
 are hung off the cavern's back wall rather than standing on the floor: a riveted plate bolted to
 the rock carries the furnace's hearth deck on gussets (its chimney strapped back to the plate),
@@ -379,6 +391,7 @@ The toolbar has three sections:
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `8` Pipe / `9` Wire | Click and drag: a line along the back wall, routed through open cave, 1 plate a metre (wire half that). A hologram and a label show its length and price |
+| Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |

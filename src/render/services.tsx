@@ -5,7 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
 import { CELL, SERVICE, W, Z_PIPE, Z_WIRE, type ServiceKind } from '../config';
-import type { Game } from '../game/Game';
+import type { Game, Pump } from '../game/Game';
 import { hologramMaterial, rustMaterial } from './materials';
 
 const MATS = {
@@ -121,6 +121,35 @@ export function ServiceLines({ game, sample }: { game: Game; sample?: boolean })
         <primitive key={`${kind}hs`} object={holo[kind].seg} />,
         <primitive key={`${kind}hj`} object={holo[kind].joint} />,
       ])}
+    </group>
+  );
+}
+
+/**
+ * A pump hung on the back wall: a riveted iron barrel with a brass motor on top, bolted to the
+ * rock by a bracket, its copper intake pipe dropping straight down as far as it reaches, and a
+ * pilot lamp: green pumping, amber with power but nothing to do, red without power.
+ */
+export function PumpModel({ pump }: { pump: Pump }) {
+  const intake = useRef<THREE.Group>(null!);
+  const lamp = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame(({ clock }) => {
+    intake.current.scale.y = Math.max(0.001, pump.intake.len);
+    const s = pump.status, blink = Math.sin(clock.elapsedTime * 4) > 0 ? 1 : 0.35;
+    if (s === 'pumping' || s === 'relay') lamp.current.color.setRGB(0.3, 2.4, 0.5);
+    else if (s === 'unpowered') lamp.current.color.setRGB(2.4 * blink, 0.25, 0.15);
+    else lamp.current.color.setRGB(2.4, 1.3, 0.1);
+  });
+  return (
+    <group position={[pump.x, pump.y, Z_PIPE]}>
+      <mesh position={[0, 0, (-2 - Z_PIPE) / 2]} material={MATS.bracket}><boxGeometry args={[0.16, 0.12, -2 - Z_PIPE + 0.02]} /></mesh>
+      <mesh position={[0, -0.02, 0.02]} material={MATS.bracket}><cylinderGeometry args={[0.085, 0.085, 0.2, 14]} /></mesh>
+      {[-0.08, 0.04].map((y) => <mesh key={y} position={[0, y, 0.02]} material={MATS.clip}><cylinderGeometry args={[0.09, 0.09, 0.016, 14]} /></mesh>)}
+      <mesh position={[0, 0.12, 0.02]} material={MATS.clip}><boxGeometry args={[0.12, 0.08, 0.12]} /></mesh>
+      <mesh position={[0.07, 0.12, 0.09]}><sphereGeometry args={[0.014, 8, 6]} /><meshBasicMaterial ref={lamp} /></mesh>
+      <group ref={intake} position={[0, -0.12, 0.02]}>
+        <mesh position={[0, -0.5, 0]} material={MATS.pipe}><cylinderGeometry args={[0.02, 0.02, 1, 8]} /></mesh>
+      </group>
     </group>
   );
 }

@@ -91,6 +91,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   `finishDepotJobs`); a new vehicle phases in from `VehicleHologram` (`Vehicle.age`). A tank's
   water and hose are `Vehicle.water`/`hose`; the hose's nozzle is a fluid port (`ports.ts`, one
   port per cell: the first keeps a shared cell). `releaseWater` pours water back into the world.
+- Pumps (`Game.pumps`, `updatePumps`) join the pipe and wire networks touching their 3×3 cells;
+  the base's cells (`baseCells`) are where pipes reach the boiler and wires take its power.
 - Stuck vehicles (`checkStuck`) get K.O.I.'s offer of help; the winch is `Vehicle.winch`
   (`toggleWinch`, `fireWinch`, `updateWinch`, a spring capped at `VEHICLE.winch.pull` times its
   weight); `recoverVehicle` plays a sequence (`Game.recovery`, `Game.focus` steers the camera,

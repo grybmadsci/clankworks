@@ -64,7 +64,7 @@ export interface HudState {
    * The main boiler: its water and what it holds (full cells of the fluid field; `litres` each),
    * what the base asks of it and what it makes (kW), its full output, and the share of the demand met.
    */
-  boiler: { water: number; capacity: number; litres: number; demand: number; output: number; maxOutput: number; ratio: number };
+  boiler: { water: number; capacity: number; litres: number; demand: number; output: number; maxOutput: number; ratio: number; inflow: number };
   intro: { phase: 'drill' | 'deploy' | 'done'; offset: number };
   tool: Tool;
   overlay: Overlay;
