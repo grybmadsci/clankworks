@@ -128,6 +128,43 @@ export const TUTORIAL: TutorialStep[] = [
       { label: 'Deploy the vehicle depot', done: (g) => g.depots.some((d) => d.wing) },
     ],
   },
+  // The water arc: find water, haul it home by hand, then pump and pipe it (see design.md).
+  {
+    title: 'Find water',
+    objective: true,
+    text: 'The boiler is drinking its reserve, and once it\'s dry the core alone can barely keep the lights on. We need water. There should be some nearby, out past what I can see: build a vehicle and go exploring. Water shows up blue.',
+    items: [
+      { label: 'Build a vehicle at the depot', done: (g) => g.vehicles.some((v) => v.depotId >= 0) },
+      { label: 'Find water', done: (g) => g.foundWater },
+    ],
+  },
+  {
+    title: 'A water tank',
+    objective: true,
+    text: 'Found it! Now to carry it home. Research the Water tank (R), then park the vehicle on the depot and refit it with a tank. A tank vehicle has no drill, so cut your way to the water first.',
+    items: [
+      { label: 'Research the Water tank', done: (g) => g.researched.has('tank') },
+      { label: 'Refit a vehicle with the tank', done: (g) => g.vehicles.some((v) => v.design.cargo === 'tank') },
+    ],
+  },
+  {
+    title: 'Haul water',
+    objective: true,
+    text: 'Back the tank up to the water and lower its hose (Space). Then bring it home: parked on the depot, it empties into the boiler. Every trip buys us time.',
+    items: [
+      { label: 'Haul 1,000 litres to the boiler', done: (g) => g.waterHauled >= 8, progress: (g) => `${Math.round(Math.min(8, g.waterHauled) * 125).toLocaleString()} / 1,000 L` },
+    ],
+  },
+  {
+    title: 'Pump and pipe',
+    objective: true,
+    text: 'Hauling by hand won\'t last. Hang a pump (0) over the water, run a pipe (8) from it to me, and a wire (9) from me to it for power. Then it fills the boiler by itself.',
+    items: [
+      { label: 'Hang a pump over the water', done: (g) => g.pumps.length > 0 },
+      { label: 'Pipe and wire it to the base', done: (g) => g.pumps.some((p) => !['unpowered', 'no pipe', 'not to the boiler'].includes(p.status)) },
+      { label: 'Pump 500 litres into the boiler', done: (g) => g.waterSupplied, progress: (g) => `${Math.round(Math.min(4, g.waterPumped) * 125)} / 500 L` },
+    ],
+  },
 ];
 
 /** High-contrast pastels for the material layer, by material id (also used by the HUD key). */

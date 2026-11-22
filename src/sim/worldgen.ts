@@ -120,11 +120,12 @@ export class WorldGen {
     ellipse(i0 - S(42), terrJ, 9, 5, Mat.Granite, OXYGEN);
     tunnel(i0 - S(33), terrJ - S(2), i0 - S(29), startJ - S(2), 1.6, OXYGEN);
     pockets.push({ fluid: OXYGEN, x: i0 - S(42), y: terrJ });
-    // Toxic pocket under the grotto and an aquifer with an ice rim to the right.
+    // Toxic pocket under the grotto, and the first water: an aquifer with an ice rim down to the
+    // right, out of sight of the start (beyond what the base can see) but a short drill away.
     ellipse(i0 - S(38), terrJ - S(24), 8, 4, Mat.Granite, TOXIC);
     pockets.push({ fluid: TOXIC, x: i0 - S(38), y: terrJ - S(24) });
-    ellipse(i0 + 36, startJ - 40, 11, 6, Mat.Ice, WATER);
-    pockets.push({ fluid: WATER, x: i0 + 36, y: startJ - 40 });
+    ellipse(i0 + 46, startJ - 44, 11, 6, Mat.Ice, WATER);
+    pockets.push({ fluid: WATER, x: i0 + 46, y: startJ - 44 });
 
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.

@@ -532,7 +532,10 @@ function TechPanel({ game, onClose }: { game: HudState; onClose: () => void }) {
   const [, force] = useState(0);
   const has = (id: string) => game.researched.includes(id);
   const isReady = (t: Tech) => (t.requires ?? []).every(has);
-  const [selId, setSel] = useState(() => (TECHS.find((t) => !has(t.id) && isReady(t)) ?? TECHS[0]).id);
+  // It opens on the project under way; else, once the depot is out, the water tank (the way on);
+  // else the first one ready. Scrolled into view.
+  const [selId, setSel] = useState(() => game.researching?.id ?? (game.wings.depot && !has('tank') ? 'tank' : (TECHS.find((t) => !has(t.id) && isReady(t)) ?? TECHS[0]).id));
+  useEffect(() => { document.querySelector('.tech .tnode.sel')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
   const sel = TECHS.find((t) => t.id === selId)!;
   const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = Math.max(...TIERS.values()) + 1;
   const width = cols * TREE.colW, height = TREE.top + rows * TREE.rowH - (TREE.rowH - TREE.nodeH);

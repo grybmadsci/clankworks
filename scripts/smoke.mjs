@@ -156,12 +156,16 @@ try {
   const startup = {
     ...await sim(() => ({
       warnings: window.__game.log.filter((l) => /structural warning|cave-in/i.test(l.text)).length,
+      // The first water lies out of the base's sight: none of it explored at the start.
+      waterSeen: (() => { const g = window.__game, f = g.gpu.fluidSnapshot, m = g.terrain.digMark; let n = 0; for (let k = 0; k < m.length; k++) if ((m[k] & (1 << 2)) && f[k * 4] > 0.5) n++; return n; })(),
+      foundWater: window.__game.foundWater,
       gooRes: 'goo' in window.__game.resources,
     })),
     ...await page.evaluate(() => ({ gooHud: /goo/i.test(document.querySelector('.topbar').textContent), terrarium: /terrarium/i.test(document.body.textContent) })),
   };
   startup.goo = startup.gooRes || startup.gooHud;
   check(startup.warnings === 0, `the starting caves raise no structural warnings (${startup.warnings})`);
+  check(startup.waterSeen === 0 && !startup.foundWater, `the first water lies out of sight of the start (${startup.waterSeen} water cells explored)`);
   check(!startup.goo && !startup.terrarium, 'no goo and no terrarium in the game or HUD');
   const docked = await sim(() => window.__game.bots.map((b) => b.state));
   check(docked.length === 1 && docked[0] === 'docked', `the shift starts with one drone, docked at the base (${docked.join(',')})`);
@@ -262,12 +266,17 @@ try {
     await page.keyboard.press('7');
   });
   await page.waitForTimeout(400);
-  const tutorial = { steps: tutorialLog, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), depot: await sim(() => window.__game.depots.filter((p) => p.wing).length) };
+  // After the depot, the water arc's objectives follow; this run skips them (the debug-level
+  // checks cover hauling and pumping water).
+  const waterArc = await page.evaluate(() => document.querySelector('.tutorial h4')?.textContent ?? '');
+  await sim(() => window.__game.skipTutorial());
+  await page.waitForTimeout(400);
+  const tutorial = { steps: tutorialLog, waterArc, done: !(await page.evaluate(() => !!document.querySelector('.tutorial'))), depot: await sim(() => window.__game.depots.filter((p) => p.wing).length) };
   console.log('tutorial', JSON.stringify(tutorial));
   check(tutorial.steps.length === 7 && tutorial.steps.every((s) => s.items > 0 && s.ticked === s.items && s.advanced),
     `tutorial checklists tick as each action is done and move on by themselves (${tutorial.steps.map((s) => `${s.ticked}/${s.items}`).join(' ')})`);
   check(tutorial.steps.slice(1, 4).every((s) => s.pointers > 0), 'tutorial steps about the HUD highlight it and draw a line to it');
-  check(tutorial.done && tutorial.depot === 1, 'tutorial finishes after deploying the vehicle depot');
+  check(tutorial.waterArc === 'Find water' && tutorial.done && tutorial.depot === 1, `after deploying the vehicle depot, the tutorial moves on to finding water (${tutorial.waterArc})`);
   // The base's upgrades unfold from its sides (once each), and drones route around them (or past
   // them when they must).
   const build = await sim(() => {
@@ -785,8 +794,12 @@ try {
     t.markDirty(ci - 9, cj - 4, ci + 9, cj + 11, false);
     const cap0 = g.droneCapacity;
     const site = g.outpostSite(ox, oy + 0.5).error ?? 'ok';
+    const locked = g.waterSupplied;
     g.placeOutpost(ox, oy + 0.5);
-    const out = { bases: g.bases.length, cap: g.droneCapacity - cap0, range: g.inDigRange(ox + 6, oy), rangeBefore: Math.hypot(6 + 22, 0) };
+    const lockedBases = g.bases.length;
+    g.waterPumped = 4;
+    g.placeOutpost(ox, oy + 0.5);
+    const out = { locked, lockedBases, bases: g.bases.length, cap: g.droneCapacity - cap0, range: g.inDigRange(ox + 6, oy), rangeBefore: Math.hypot(6 + 22, 0) };
     window.__view.goto(d.x, d.y + 1);
     for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
     return { iron: [Math.min(...iron), iron.length], ti: [Math.min(...ti), ti.length], boost0, boost1, cut1, cut2, bars, near, site, ...out };
@@ -795,6 +808,7 @@ try {
   check(expand.iron[0] <= 11 && expand.ti[0] >= 28 && expand.ti[1] >= 5, `higher-tier ore lies further out (nearest iron ${expand.iron[0].toFixed(0)}m, nearest titanium ${expand.ti[0].toFixed(0)}m)`);
   check(expand.boost0 === 1 && expand.boost1 === 1.5 && !expand.cut1 && expand.cut2, 'research upgrades the lasers, and Arc lasers unlock titanium');
   check(expand.bars >= 1, `the smelter turns iron ore into iron bars (${expand.bars} made)`);
+  check(!expand.locked && expand.lockedBases === 1, 'outposts wait until the boiler has a steady water supply');
   check(/too close/i.test(expand.near) && expand.site === 'ok' && expand.bases === 2 && expand.cap === 2 && expand.range,
     'outposts are refused near a base, and add pads and dig range where there is room');
 

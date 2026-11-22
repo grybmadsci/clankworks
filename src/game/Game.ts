@@ -54,6 +54,8 @@ const RECOVERY_TALK: { text: string; mood: Mood }[] = [
 ];
 /** What K.O.I. says when a tutorial step is done. */
 const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
+/** Full cells of water pumped into the boiler before outposts open up (500 litres). */
+const WATER_SUPPLY = 4;
 const VEHICLE_NAMES = ['Digby', 'Old Bessie', 'Rumbletum', 'Grindle', 'Mudlark', 'Clodhopper'];
 /** Loose rock keeps its material when it lands if it is ore (or junk); anything else is rubble. */
 const KEEPS_MATERIAL = new Set<number>([Mat.Copper, Mat.Junk, Mat.Iron, Mat.Titanium]);
@@ -337,6 +339,15 @@ export class Game {
   /** Where the mouse points in the world (set by the camera rig each frame), for aiming the winch. */
   pointer: Vec | null = null;
   pumps: Pump[] = [];
+  /**
+   * The water arc: whether water has been found (a cell holding some revealed), and how much has
+   * reached the boiler by tank and by pump (full cells). Outposts open up once pumps have supplied
+   * the boiler (`waterSupplied`).
+   */
+  foundWater = false;
+  waterHauled = 0;
+  waterPumped = 0;
+  get waterSupplied() { return this.waterPumped >= WATER_SUPPLY; }
   /** What the pumps poured into the boiler last second (full cells a second), for the HUD. */
   boilerInflow = 0;
   /** A vehicle being recovered to its depot: the sequence's clock (see VEHICLE.recover). */
@@ -596,7 +607,9 @@ export class Game {
     this.deployFurnace();
     this.deployDepot();
     fill();
-    // Every vehicle part unlocked, so any design can be tried out.
+    // The water arc done (outposts open), and every vehicle part unlocked, so any design can be tried out.
+    this.waterPumped = WATER_SUPPLY;
+    this.foundWater = true;
     for (const ids of Object.values(PART_TECH)) for (const id of Object.values(ids ?? {})) if (id) this.unlockWithPrereqs(id);
     this.info('Debug level: 100 of everything, every vehicle part unlocked, the furnace and vehicle depot deployed. Click the depot (or press V) to design a vehicle.');
   }
@@ -686,6 +699,7 @@ export class Game {
         if (marks[k] & EXPLORED_BIT || Math.hypot(i + 0.5 - ci, j + 0.5 - cj) > r || !t.isLoadedCell(i, j)) continue;
         marks[k] |= EXPLORED_BIT;
         changed = true;
+        if (!this.foundWater && this.gpu && this.gpu.fluidSnapshot[k * 4] > 0.5 && this.intro.phase === 'done') this.waterFound();
       }
     }
     if (changed) t.touchMarks(Math.floor(ci - r), Math.floor(cj - r), Math.ceil(ci + r), Math.ceil(cj + r));
@@ -1317,7 +1331,13 @@ export class Game {
     for (const p of this.pumps) {
       if (p.intake.port && !drawing.has(p)) this.ports.set(p.intake.port, p.intake.port.cells, 0);
       const took = p.intake.port ? this.ports.collect(p.intake.port).taken : 0;
-      if (took > 0) { this.fillBoilerWith(took); inflow += took; }
+      if (took > 0) {
+        this.fillBoilerWith(took);
+        inflow += took;
+        const was = this.waterSupplied;
+        this.waterPumped += took;
+        if (!was && this.waterSupplied) this.info('The boiler has a steady water supply! That frees us up to expand: outposts are on the table now.', undefined, 'elated');
+      }
       p.flow += (took / Math.max(dt, 1e-3) - p.flow) * Math.min(1, dt * 0.5);
     }
     this.boilerInflow += (inflow / Math.max(dt, 1e-3) - this.boilerInflow) * Math.min(1, dt * 0.5);
@@ -1493,6 +1513,12 @@ export class Game {
     }
   }
 
+  /** The first water revealed: K.O.I. is delighted. */
+  private waterFound() {
+    this.foundWater = true;
+    this.info('Water! There\'s a pocket of it out there. Now we need a way to bring it home to the boiler.', undefined, 'elated');
+  }
+
   /** Pour `cells` of water back into the world around (x, y), a little at a time. */
   releaseWater(x: number, y: number, cells: number) {
     const port = this.ports.open(Fluid.Water);
@@ -1598,6 +1624,7 @@ export class Game {
   }
 
   placeOutpost(x: number, y: number) {
+    if (!this.waterSupplied) return this.warn('First things first: the boiler needs a steady water supply. Once a pump is piping water into it, we can think about outposts.', 'hints');
     const site = this.outpostSite(x, y);
     if (site.error || !this.pay(OUTPOST.cost)) return this.warn(site.error ?? 'An outpost needs 10 copper plates and 8 iron bars.', 'hints');
     const b: BaseSite = { id: `outpost${nextId++}`, kind: 'outpost', x: site.x, y: site.y };
@@ -2829,6 +2856,7 @@ export class Game {
       if (depot && v.water > 0 && !v.hose.down && depot.baseId === 'main' && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4) {
         const took = this.fillBoilerWith(Math.min(v.water, VEHICLE.unloadWater * dt));
         v.water -= took;
+        this.waterHauled += took;
         if (v.water < 1e-3) { v.water = 0; this.info(`${v.name} emptied its tank into the boiler.`); }
         else if (took === 0 && !v.fullWarned) { v.fullWarned = true; this.info(`The boiler is full; ${v.name} still has ${Math.round(v.water * BOILER.litres)} litres aboard.`); }
       }

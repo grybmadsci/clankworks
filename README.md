@@ -36,10 +36,17 @@ clicking it brings the face into view.
 
 K.O.I. can also hold a conversation (`Game.koiConverse`): lines the player clicks through. And it
 can make an offer (`makeKoiOffer`), which waits in the bubble to be taken up (Yes, please) or
-turned down; taking it up starts the conversation the offer brings. Three
-objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furnace and make 3
-plates, then save 4 plates and deploy the vehicle depot. Objectives draw no pointer lines and can't
-be skipped. You start with one drone and no plates.
+turned down; taking it up starts the conversation the offer brings.
+
+Objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furnace and make 3
+plates, then save 4 plates and deploy the vehicle depot. Then the water arc, the early game's
+goal: the boiler is drinking its reserve, so **find water** (build a vehicle and explore until a
+pocket of water is revealed: the first, an ice-rimmed aquifer down and to the right of the start,
+is out of the base's sight), **get a water tank** (research it, then refit the vehicle with one),
+**haul water** (1,000 litres into the boiler by tank), and finally **pump and pipe** it (hang a
+pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be built
+until that's done (`Game.waterSupplied`). Objectives draw no pointer lines and can't be skipped.
+You start with one drone and no plates.
 
 The base is a steam boiler powered by quantum energy, a bit worse for wear
 (`src/render/baseModel.tsx`): a riveted boiler hung off the back wall with its violet core seen through a
@@ -551,8 +558,11 @@ the scripts launch a headed Chromium through WSLg instead.
 
 - Only the world streams: drones, buildings, resources and the log are not saved, so reloading
   the page starts a new game.
-- Logistics are global stockpiles: no pipes, pneumatic chutes, power routing or multi-stage
-  chemistry yet.
+- Logistics are one global stockpile: per-base stockpiles and hauling between them (design.md
+  §3.5) are next, with the outpost details. No pneumatic chutes or multi-stage chemistry yet.
+- Power reaches only pumps by wire; the base's own machines are wired to it by default.
+- Environment control (design.md §3.7), fissures, critters, explosions and the boiler's later
+  power upgrades are still to come.
 - The terrain uses extruded marching squares with Z noise, not true 3D marching cubes or surface
   nets.
 - Fluids render as translucent slices rather than surface meshes.
