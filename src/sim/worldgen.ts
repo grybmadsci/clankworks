@@ -1,4 +1,4 @@
-import { CELL, CHUNK, EXPLORED_BIT, Emit, H, Mat, SKY_ROWS, W, cellIndex, modelCells as S } from '../config';
+import { CELL, CHUNK, EXPLORED_BIT, type Emit, H, Mat, SKY_ROWS, W, cellIndex, modelCells as S } from '../config';
 import { makeNoise2, mulberry32 } from './rng';
 import { Terrain } from './terrain';
 
@@ -35,7 +35,13 @@ export interface WorldLayout {
   carl: { x: number; y: number };
   grotto: { x: number; y: number; w: number; h: number };
   strutCols: number[];
+  /**
+   * Fluid sources placed by world generation. None for now: every pocket holds a fixed amount
+   * until the player excavates a fissure (see design.md), but the GPU still reads this list.
+   */
   emitters: EmitterDef[];
+  /** Centres of the fluid pockets (cell units), by fluid channel (0 water, 1 magma, 2 oxygen, 3 toxic). */
+  pockets: { fluid: number; x: number; y: number }[];
   /** Centres of the iron and titanium deposits (world units), for hints and tests. */
   deposits: { mat: Mat; x: number; y: number }[];
   /** Height (world units) of the ground surface above the base, where the intro drill starts. */
@@ -84,6 +90,7 @@ export class WorldGen {
     const floorJ = startJ - S(4);
     const terrJ = startJ + 1;
     const emitters: EmitterDef[] = [];
+    const pockets: WorldLayout['pockets'] = [];
     const ellipse = (ci: number, cj: number, rx: number, ry: number, shell?: Mat, fill?: number) =>
       this.add({ kind: 'ellipse', ci, cj, rx, ry, shell, fill });
     const tunnel = (ia: number, ja: number, ib: number, jb: number, r: number, fill?: number) => {
@@ -111,12 +118,12 @@ export class WorldGen {
     // under a granite roof that holds 26) that the start area raises no structural warnings.
     ellipse(i0 - S(42), terrJ, 9, 5, Mat.Granite, OXYGEN);
     tunnel(i0 - S(33), terrJ - S(2), i0 - S(29), startJ - S(2), 1.6, OXYGEN);
-    emitters.push({ x: i0 - S(42), y: terrJ, radius: 5, type: Emit.Oxygen, rate: 0.02 });
+    pockets.push({ fluid: OXYGEN, x: i0 - S(42), y: terrJ });
     // Toxic pocket under the grotto and an aquifer with an ice rim to the right.
     ellipse(i0 - S(38), terrJ - S(24), 8, 4, Mat.Granite, TOXIC);
-    emitters.push({ x: i0 - S(38), y: terrJ - S(24), radius: 3, type: Emit.Toxic, rate: 0.01 });
+    pockets.push({ fluid: TOXIC, x: i0 - S(38), y: terrJ - S(24) });
     ellipse(i0 + 36, startJ - 40, 11, 6, Mat.Ice, WATER);
-    emitters.push({ x: i0 + 36, y: startJ - 40, radius: 3, type: Emit.Water, rate: 0.01 });
+    pockets.push({ fluid: WATER, x: i0 + 36, y: startJ - 40 });
 
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.
@@ -148,17 +155,17 @@ export class WorldGen {
     for (let n = 0; n < 7; n++) {
       const [ci, cj] = spot(200, surfaceRow - 60, 60);
       ellipse(ci, cj, 7 + rand() * 6, 4 + rand() * 3, Mat.Ice, WATER);
-      emitters.push({ x: ci, y: cj, radius: 3, type: Emit.Water, rate: 0.01 });
+      pockets.push({ fluid: WATER, x: ci, y: cj });
     }
     for (let n = 0; n < 8; n++) {
       const [ci, cj] = spot(120, surfaceRow - 50, 60);
       ellipse(ci, cj, 5 + rand() * 5, 3 + rand() * 2, Mat.Granite, TOXIC);
-      emitters.push({ x: ci, y: cj, radius: 3, type: Emit.Toxic, rate: 0.01 });
+      pockets.push({ fluid: TOXIC, x: ci, y: cj });
     }
     for (let n = 0; n < 12; n++) {
       const [ci, cj] = spot(18, 240, 0);
       ellipse(ci, cj, 8 + rand() * 14, 5 + rand() * 4, Mat.Granite, MAGMA);
-      emitters.push({ x: ci, y: cj - 3, radius: 4, type: Emit.Magma, rate: 0.006 });
+      pockets.push({ fluid: MAGMA, x: ci, y: cj });
     }
 
     // The showroom (and the turn demo's gallery) goes in last, so nothing generated earlier pokes
@@ -185,6 +192,7 @@ export class WorldGen {
       // furnace, the right ones either side of the depot's shed, one just right of the boiler.
       strutCols: (debug ? [-28, -13, 7, 18, 28] : [-13, 7, 18]).map((c) => i0 + S(c)),
       emitters,
+      pockets,
       deposits,
       surfaceY: (surfaceRow + Math.round((this.nA(i0 * 0.05, 3.7) - 0.5) * 5) + 1) * CELL,
     };

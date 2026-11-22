@@ -118,6 +118,15 @@ export const enum Emit {
   Heat = 4,
 }
 export const MAX_EMITTERS = 16;
+/**
+ * Fluid ports (pump intakes, vehicle hoses, later fissures): sources and sinks the player builds.
+ * Each has a GPU slot whose flow the fluid step counts; slot 0 means none.
+ */
+export const MAX_PORTS = 256;
+/** Fixed-point scale of the ports' GPU flow counters: one full cell of fluid. */
+export const PORT_SCALE = 1 << 20;
+/** GPU fluid steps per second of game time (see GpuSim's fixed-rate stepping). */
+export const FLUID_STEPS_PER_SECOND = 120;
 export const MAX_PARTICLES = 16384;
 export const MAX_BURSTS = 32;
 

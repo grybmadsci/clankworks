@@ -397,7 +397,14 @@ page load starts a new world and clears the old saves; entities and resources ar
   chunks, and unloaded neighbours read as solid rock.
 - `fluidStep`: a cellular automaton for water, magma, oxygen and toxic gas. It is written as a
   *gather* (every cell recomputes its pairwise transfers from the source buffer), so mass is
-  conserved with no atomics or races. It includes boiling, quenching and emitters.
+  conserved with no atomics or races. It includes boiling and quenching. World generation fills
+  its pockets (aquifers, gas pockets, magma chambers) once, with fixed amounts; nothing in the
+  world tops them up (the world emitter list is kept for later, but empty).
+- Fluid ports (`src/game/ports.ts`): what the player builds that adds or drains fluid (pump
+  intakes, vehicle hoses) writes a rate, channel and port slot into a per-cell source buffer that
+  `fluidStep` reads, so their number costs nothing per cell. A sink never takes a cell below
+  empty, and the step counts what each port actually moved on its slot (fixed-point atomics), so
+  the game credits it exactly once the counters are read back.
 - `thermalStep`: heat conduction with per-material conductivity, magma as a heat source, and a
   geothermal baseline.
 - `meshCell`: the 2.5D terrain mesher. Each cell runs marching squares and emits a fan-triangulated

@@ -1,7 +1,7 @@
 // WGSL compute kernels, wrapped with three.js wgslFn(). Grid constants are baked into the
 // source so the kernels stay branch-light; storage buffers arrive as pointer parameters.
 import { wgslFn as wgslFnTyped } from 'three/tsl';
-import { CELL, CHUNK, CHUNK_CELLS, CW, DEPTH, H, MAX_ACTIVE, MAX_PARTICLES, W } from '../config';
+import { CELL, CHUNK, CHUNK_CELLS, CW, DEPTH, H, MAX_ACTIVE, MAX_PARTICLES, PORT_SCALE, W } from '../config';
 
 /** Terrain vertices per active-chunk mesh slot (12 per cell on average). */
 export const SLOT_CAP = CHUNK_CELLS * 12;
@@ -73,6 +73,7 @@ export const fluidStep = wgslFn(/* wgsl */ `
 fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4f>, read_write>,
              solid: ptr<storage, array<f32>, read>, temp: ptr<storage, array<f32>, read>,
              emit: ptr<storage, array<vec4f>, read>, chunks: ptr<storage, array<u32>, read>,
+             source: ptr<storage, array<vec4f>, read>, flow: ptr<storage, array<atomic<u32>>, read_write>,
              tid: u32, nEmit: u32) -> void {
   ${GRID}
   let cell = chunkCell((*chunks)[tid / ${CHUNK_CELLS}u], tid % ${CHUNK_CELLS}u);
@@ -157,6 +158,24 @@ fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4
       else if (t == 1) { outv.w = clamp(outv.w + r.x * fall, 0.0, 1.5); }
       else if (t == 2) { outv.x = min(outv.x + r.x * fall, 1.0); }
       else if (t == 3) { outv.y = min(outv.y + r.x * fall, 1.0); }
+    }
+  }
+
+  // A built source or sink (a fluid port): x is its rate per step on channel y, z its port slot.
+  // Liquids keep sharing the cell's room, a sink never takes a cell below empty, and what it
+  // actually moved is counted on its slot (x removed, +1 added), so the game can credit it exactly.
+  let port = (*source)[idx];
+  if (port.x != 0.0) {
+    let ch = i32(port.y);
+    let before = outv[ch];
+    var top = select(1.2, 1.5, ch == 3);
+    if (ch < 2) { top = max(0.0, 1.0 - outv[1 - ch]); }
+    let after = clamp(before + port.x, 0.0, max(top, before));
+    outv[ch] = after;
+    let slot = u32(port.z);
+    if (slot > 0u) {
+      let moved = u32(abs(after - before) * ${PORT_SCALE}.0 + 0.5);
+      atomicAdd(&(*flow)[slot * 2u + select(1u, 0u, after < before)], moved);
     }
   }
 

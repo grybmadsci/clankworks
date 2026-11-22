@@ -16,7 +16,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   `FACE_STYLES`), so the page never loads Game.ts. `tech.ts`: research
   tree and building constants (`DEPOT`, `GIRDER`, ...), and vehicle designs (`VehicleDesign`,
   `VEHICLE_PARTS`, `vehicleStats`, `vehicleGeom`: shared by the game, the model and the HUD's
-  design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards.
+  design panel, `src/ui/Designer.tsx`). `inspect.ts`: the Info tool's cards. `ports.ts`: fluid ports, the built sources and sinks
+  of the GPU fluid field (`Game.ports`), credited exactly from GPU flow counters.
 - `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),

@@ -96,7 +96,7 @@ try {
   // Magma lies deep in the big world: stream a chamber in and let it heat the rock around it.
   const magma = await sim(async () => {
     const g = window.__game;
-    const e = g.layout.emitters.find((m) => m.type === 3);
+    const e = g.layout.pockets.find((m) => m.fluid === 1);
     window.__view.goto(e.x * __CELL, e.y * __CELL);
     for (let n = 0; n < 150; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
     await g.gpu.readback();
@@ -111,6 +111,46 @@ try {
     return maxRockT;
   });
   check(magma > 200, `magma conducts heat into surrounding rock (max rock ${magma.toFixed(0)}°C)`);
+  // Fluid ports: drain the start aquifer through a sink, then pour some back through a source. The
+  // GPU counts what each moved, which should match the change in the pocket's water.
+  const ports = await sim(async () => {
+    const g = window.__game, p = g.layout.pockets.find((m) => m.fluid === 0);
+    window.__view.goto(p.x * __CELL, p.y * __CELL);
+    const step = async (n) => { for (let k = 0; k < n; k++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); } };
+    const fresh = async () => {
+      const c = g.gpu.readbackCount;
+      while (g.gpu.readbackCount === c) { await g.gpu.readback(); await new Promise((r) => setTimeout(r, 10)); }
+      g.ports.update();
+    };
+    const water = () => {
+      const f = g.gpu.fluidSnapshot;
+      let s = 0;
+      for (let j = p.y - 20; j <= p.y + 20; j++) for (let i = p.x - 25; i <= p.x + 25; i++) s += f[(j * 512 + i) * 4];
+      return s;
+    };
+    await step(20); await fresh();
+    const w0 = water();
+    const port = g.ports.open(0);
+    const at = [(p.x + 0.5) * __CELL, (p.y + 0.5) * __CELL];
+    g.ports.setDisc(port, at[0], at[1], 4 * __CELL, -3);
+    await step(60);
+    g.ports.set(port, port.cells, 0);
+    await step(5); await fresh();
+    const w1 = water(), taken = port.taken;
+    g.ports.setDisc(port, at[0], at[1], 2 * __CELL, 1);
+    await step(30);
+    g.ports.close(port);
+    await step(5); await fresh();
+    const w2 = water(), given = port.given;
+    window.__view.goto(g.layout.depot.x, g.layout.depot.y + 1);
+    await step(10);
+    return { w0, w1, w2, taken, given };
+  });
+  console.log('ports', JSON.stringify(ports));
+  check(ports.taken > 5 && Math.abs(ports.w0 - ports.w1 - ports.taken) < 0.02 * ports.taken + 0.2,
+    `a fluid sink drains water and is credited with what it took (${ports.taken.toFixed(2)} taken, pocket fell ${(ports.w0 - ports.w1).toFixed(2)})`);
+  check(ports.given > 1 && Math.abs(ports.w2 - ports.w1 - ports.given) < 0.02 * ports.given + 0.2,
+    `a fluid source adds water and is credited with what it gave (${ports.given.toFixed(2)} given, pocket rose ${(ports.w2 - ports.w1).toFixed(2)})`);
   check(gpu.meshVerts > 50000 && gpu.slots > 10, `GPU mesher built ${gpu.meshVerts} terrain vertices across ${gpu.slots} chunk slots`);
 
   const startup = {

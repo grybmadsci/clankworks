@@ -2,7 +2,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { IndirectStorageBufferAttribute, StorageInstancedBufferAttribute } from 'three/webgpu';
 import { instanceIndex, storage, uniform } from 'three/tsl';
 import { enabled } from '../debug';
-import { CHUNK_CELLS, MAX_ACTIVE, MAX_BURSTS, MAX_EMITTERS, MAX_PARTICLES, W } from '../config';
+import { CELLS, CHUNK_CELLS, MAX_ACTIVE, MAX_BURSTS, MAX_EMITTERS, MAX_PARTICLES, MAX_PORTS, W } from '../config';
 import type { EmitterDef } from '../sim/worldgen';
 import type { Rect, Terrain } from '../sim/terrain';
 import { MESH_CAPACITY, SLOT_CAP, fluidStep, meshBegin, meshCell, meshEnd, particleSpawn, particleStep, thermalStep } from './kernels';
@@ -69,6 +69,12 @@ export class GpuSim {
   readonly pPos: Buf;
   readonly pVel: Buf;
 
+  /** Per-cell fluid port: rate per step, fluid channel, port slot (see `setPortCell`). */
+  private readonly sourceData = new Float32Array(CELLS * 4);
+  private readonly source: Buf;
+  private readonly sourceRects: Rect[] = [];
+  /** Each port slot's flow counters (removed, added), fixed point, counted by the fluid step. */
+  private readonly portFlow: Buf;
   private readonly emitData = new Float32Array(MAX_EMITTERS * 8);
   private readonly emit: Buf;
   private readonly nEmit = uniform(0, 'uint');
@@ -99,6 +105,10 @@ export class GpuSim {
   /** Latest CPU snapshot of the fluid/temperature fields (refreshed by readback()). */
   fluidSnapshot: Float32Array;
   tempSnapshot: Float32Array;
+  /** Latest copy of the port slots' flow counters (refreshed by readback()). */
+  portFlowSnapshot = new Uint32Array(MAX_PORTS * 2);
+  /** Bumped each time a readback lands. */
+  readbackCount = 0;
   private reading = false;
 
   constructor(readonly renderer: WebGPURenderer, private readonly terrain: Terrain, fluid0: Float32Array, temp0: Float32Array) {
@@ -114,12 +124,14 @@ export class GpuSim {
     this.pPos = new Buf(MAX_PARTICLES, 'vec4');
     this.pVel = new Buf(MAX_PARTICLES, 'vec4');
     this.emit = new Buf(this.emitData, 'vec4');
+    this.source = new Buf(this.sourceData, 'vec4');
+    this.portFlow = new Buf(new Uint32Array(MAX_PORTS * 2), 'uint');
     this.bursts = new Buf(this.burstData, 'vec4');
     this.fluidSnapshot = new Float32Array(fluid0);
     this.tempSnapshot = new Float32Array(temp0);
 
     const fluidStepNode = (a: number, b: number) =>
-      fluidStep({ src: this.fluid[a].ro(), dst: this.fluid[b].rw(), solid: this.solid.ro(), temp: this.temp[a].ro(), emit: this.emit.ro(), chunks: this.simList.ro(), tid: instanceIndex, nEmit: this.nEmit }).compute(CHUNK_CELLS, [64]);
+      fluidStep({ src: this.fluid[a].ro(), dst: this.fluid[b].rw(), solid: this.solid.ro(), temp: this.temp[a].ro(), emit: this.emit.ro(), chunks: this.simList.ro(), source: this.source.ro(), flow: this.portFlow.rw().toAtomic(), tid: instanceIndex, nEmit: this.nEmit }).compute(CHUNK_CELLS, [64]);
     const thermalStepNode = (a: number, b: number) =>
       thermalStep({ src: this.temp[a].ro(), dst: this.temp[b].rw(), fluid: this.fluid[b].ro(), solid: this.solid.ro(), mat: this.mat.ro(), emit: this.emit.ro(), chunks: this.simList.ro(), tid: instanceIndex, nEmit: this.nEmit }).compute(CHUNK_CELLS, [64]);
     // A→B then B→A, so buffer 0 always holds the current state between frames.
@@ -199,6 +211,18 @@ export class GpuSim {
     this.emit.upload();
   }
 
+  /**
+   * Make cell k part of port `slot` (1 or more), moving `rate` of fluid channel `channel` per
+   * step (negative drains), or clear it with rate 0. Uploaded with the next update.
+   */
+  setPortCell(i: number, j: number, channel: number, rate: number, slot: number) {
+    const k = (j * W + i) * 4;
+    this.sourceData[k] = rate;
+    this.sourceData[k + 1] = channel;
+    this.sourceData[k + 2] = rate === 0 ? 0 : slot;
+    this.sourceRects.push({ i0: i, i1: i, j0: j, j1: j });
+  }
+
   /** Queue a particle burst for the next dispatch. Positions are world units. */
   burst(x: number, y: number, count: number, kind: number, speed = 2, radius = 0.1) {
     if (this.burstCount >= MAX_BURSTS) return;
@@ -219,6 +243,11 @@ export class GpuSim {
       t.solidRects.length = 0;
       this.solid.upload();
       this.mat.upload();
+    }
+    if (this.sourceRects.length) {
+      for (const [start, count] of rowRanges(this.sourceRects)) this.source.attr.addUpdateRange(start * 4, count * 4);
+      this.sourceRects.length = 0;
+      this.source.upload();
     }
     if (t.markRects.length) {
       for (const [start, count] of rowRanges(t.markRects)) this.digMark.attr.addUpdateRange(start, count);
@@ -271,12 +300,15 @@ export class GpuSim {
     if (this.reading || !enabled('readback')) return;
     this.reading = true;
     try {
-      const [f, t] = await Promise.all([
+      const [f, t, p] = await Promise.all([
         this.renderer.getArrayBufferAsync(this.fluid[0].attr),
         this.renderer.getArrayBufferAsync(this.temp[0].attr),
+        this.renderer.getArrayBufferAsync(this.portFlow.attr),
       ]);
       this.fluidSnapshot = new Float32Array(f);
       this.tempSnapshot = new Float32Array(t);
+      this.portFlowSnapshot = new Uint32Array(p);
+      this.readbackCount++;
     } finally {
       this.reading = false;
     }

@@ -15,6 +15,7 @@ import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
 import { DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, buildableDesigns, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
+import { FluidPorts } from './ports';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
@@ -268,6 +269,8 @@ export class Game {
   readonly terrain: Terrain;
   readonly physics: RAPIER.World;
   gpu: GpuSim | null = null;
+  /** Built fluid sources and sinks (pump intakes, vehicle hoses), credited from the GPU's counts. */
+  readonly ports = new FluidPorts(() => this.gpu);
 
   time = 0;
   frames = 0;
@@ -2246,10 +2249,11 @@ export class Game {
       if (this.time >= this.emitterAt) { this.emitterAt = this.time + 0.25; this.gpu.setEmitters(this.emitters()); }
       this.gpu.update(dt);
       if (this.time >= this.readbackAt) { this.readbackAt = this.time + 0.5; void this.gpu.readback(); }
+      this.ports.update();
     }
   }
 
-  /** GPU emitters: world features in loaded chunks (nearest the view first), plus live sources. */
+  /** GPU emitters: world features in loaded chunks (nearest the view first). World generation places none for now. */
   private emitters(): EmitterDef[] {
     const v = this.view;
     const list = this.layout.emitters
