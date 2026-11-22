@@ -473,6 +473,133 @@ try {
     `a pump over water, piped and wired to the base, fills the boiler (${JSON.stringify(pumping.low)})`);
   check(pumping.high === 'too high' && pumping.relayed.status === 'pumping' && pumping.relayed.relay === 'relay' && pumping.relayed.gained > 2,
     `a pipe climbing too high for one pump needs a second along it (${pumping.high} → ${JSON.stringify(pumping.relayed)})`);
+
+  // Vehicle programs, on a fresh debug level: a beacon by a wall of copper ore, and a mining loop
+  // wired up on the breadboard (drive to the beacon, dig until full, go home, unload, round
+  // again) that the vehicle runs by itself. Taking the wheel pauses it; stuck, it halts.
+  await page.keyboard.press('Escape');
+  await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Load debug level' }).click()]);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  await waitSim(() => !!window.__game?.debug && window.__game.time > 1, null, { timeout: 60000 });
+  const mine = await sim(() => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL);
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    g.paused = true;
+    g.koiOffer = null; g.koiTalk = null;
+    const a = i0 + S(12), face = i0 + S(26), b = i0 + S(44);
+    for (let i = a; i <= b; i++) for (let j = j0 - S(3); j <= j0 + S(9); j++) {
+      const k = j * 512 + i, solid = j < j0 || i >= face;
+      t.density[k] = solid ? 1 : 0; t.material[k] = solid ? (j < j0 ? 2 : 3) : 0;
+    }
+    t.markDirty(a - 1, j0 - S(3) - 1, b + 1, j0 + S(9) + 1);
+    const before = { beacon: (g.tool = 'beacon', g.useTool((face - S(3) + 0.5) * __CELL, (j0 + 2.5) * __CELL, false), g.beacons.length) };
+    g.researchNow('programming');
+    const depot = g.depots.find((o) => o.baseId === 'main');
+    for (const o of [...g.vehicles]) g.removeVehicle(o);
+    g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
+    g.driving = null;
+    g.useTool((face - S(3) + 0.5) * __CELL, (j0 + 2.5) * __CELL, false);
+    g.tool = 'select';
+    return { depot: depot.id, lockedOut: before.beacon === 0, beacon: g.beacons[0] && { n: g.beacons[0].n, onFloor: Math.abs(g.beacons[0].y - j0 * __CELL) < 1e-6 } };
+  });
+  await sim((id) => window.__game.openProgram(id), mine.depot);
+  await page.waitForSelector('.board-panel', { timeout: 5000 });
+  await sim(() => { window.__game.koiTalk = null; });
+  for (const part of ['Drive to', 'Dig ahead', 'Go home', 'Unload']) await page.locator('.tray .part', { hasText: part }).click();
+  const chip = (name) => page.locator('.board .chip', { hasText: name });
+  const jumper = async (from, pin, to) => { await chip(from).locator('.pin', { hasText: pin }).click(); await chip(to).locator('header b').click(); };
+  await jumper('Drive to', 'Arrived', 'Dig ahead');
+  await jumper('Dig ahead', 'Full', 'Go home');
+  await jumper('Go home', 'Arrived', 'Unload');
+  await jumper('Unload', 'Empty', 'Drive to');
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'smoke-breadboard.png' });
+  await page.locator('.board-panel button.run').click();
+  await page.waitForTimeout(200);
+  const loop = await sim(async (id) => {
+    const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), ore0 = g.resources.ore, track = [];
+    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); const c = d.program.chips.find((o) => o.id === v.auto.chip)?.kind ?? null; if (c !== track[track.length - 1]) track.push(c); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const wires = d.program.wires.length;
+    for (let n = 0; n < 60 && track.filter((c) => c === 'drive').length < 3 && v.auto.running; n++) await step(1);
+    const ore = g.resources.ore - ore0;
+    // Taking the wheel pauses it; getting out lets it carry on.
+    g.driving = v;
+    await step(0.7);
+    const at = v.body.translation().x, chip0 = v.auto.chip;
+    await step(2);
+    const paused = { still: Math.abs(v.body.translation().x - at) < 0.3, chip: v.auto.chip === chip0, running: v.auto.running };
+    g.resetCursor();
+    await step(3);
+    const resumed = v.auto.running && Math.abs(v.body.translation().x - at) > 0.3;
+    // Held fast on its way to the beacon (restarted from the top): with nothing wired to the Stuck
+    // interrupt, it halts.
+    g.runProgram(id, false);
+    const sp = g.depotSpawn(d, v.design), p0 = v.body.translation();
+    for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + sp.x - p0.x, y: q.y + sp.y - p0.y }, true); b.setLinvel({ x: 0, y: 0 }, true); }
+    await step(1);
+    g.runProgram(id, true);
+    v.body.lockTranslations(true, true);
+    await step(7);
+    v.body.lockTranslations(false, true);
+    return { wires, track: track.join('>'), ore, paused, resumed, halted: v.auto.halted, running: v.auto.running };
+  }, mine.depot);
+  await sim(() => { window.__game.openProgram(null); window.__game.paused = false; });
+  console.log('programs', JSON.stringify({ mine, loop }));
+  check(mine.lockedOut && mine.beacon?.n === 1 && mine.beacon.onFloor, 'beacons wait for Circuit programming, then stand on the floor under the click, numbered');
+  check(loop.wires === 4 && /drive>dig>home>unload>drive>dig>home>unload>drive/.test(loop.track) && loop.ore > 30,
+    `a mining loop wired on the breadboard runs by itself: drive to the beacon, dig until full, go home, unload, round again (${loop.track}, ${loop.ore.toFixed(0)} ore)`);
+  check(loop.paused.still && loop.paused.chip && loop.paused.running && loop.resumed, `taking the wheel pauses a program, and getting out lets it carry on (${JSON.stringify(loop.paused)})`);
+  check(!loop.running && /stuck/.test(loop.halted ?? ''), `held fast with nothing wired to the Stuck interrupt, a program halts (${loop.halted})`);
+  // Passing: a vehicle running its program meets one the player drives head on. On open floor
+  // it pulls over toward the back wall and waits; parked on its depot (a building at its back), it
+  // backs off the deck first. Either way it pulls back out once the other is past, and carries on.
+  const passing = await sim(async (id) => {
+    const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), paused = g.paused;
+    g.paused = true;
+    const step = async (s, f) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); f?.(); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const move = (veh, x, y) => { const p0 = veh.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const b of [veh.body, ...veh.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, true); b.setLinvel({ x: 0, y: 0 }, true); } };
+    const watch = (out) => { let last = ''; return () => { const ph = v.yielding?.phase ?? 'none'; if (ph !== last) { last = ph; out.phases.push(ph); } out.lane = Math.max(out.lane, v.lane); }; };
+    g.runProgram(id, false);
+    v.bucket = {};
+    // Drive to the beacon, then wait there; the player drives another vehicle at it.
+    d.program = { chips: [{ id: 1, kind: 'drive', beacon: g.beacons[0].id, col: 0, row: 0 }, { id: 2, kind: 'wait', secs: 60, col: 1, row: 0 }], wires: [{ from: 1, pin: 'arrived', to: 2 }], start: 1 };
+    const sp = g.depotSpawn(d, v.design);
+    move(v, sp.x, sp.y);
+    const other = g.spawnVehicle({ x: g.beacons[0].x + 0.2, y: g.beacons[0].y + 0.5 }, -1, { ...d.design });
+    await step(1);
+    g.runProgram(id, true);
+    await step(1.5);
+    g.driving = other; g.drive = { throttle: -0.8, tilt: 0, drill: false };
+    const open = { phases: [], lane: 0 };
+    await step(12, watch(open));
+    g.drive = { throttle: 0, tilt: 0, drill: false }; g.driving = null;
+    await step(6);
+    open.after = { lane: v.lane, chip: d.program.chips.find((c) => c.id === v.auto.chip)?.kind };
+    // Parked on its depot, waiting, as another comes from the far side.
+    g.runProgram(id, false);
+    d.program = { chips: [{ id: 1, kind: 'wait', secs: 60, col: 0, row: 0 }], wires: [], start: 1 };
+    move(v, sp.x, sp.y);
+    g.removeVehicle(other);
+    const from = g.spawnVehicle({ x: d.x - 4.2, y: sp.y - 0.2 }, -1, { ...d.design });
+    await step(2);
+    const parked = !!g.parkedAt(d), x0 = v.body.translation().x;
+    g.runProgram(id, true);
+    g.driving = from; g.drive = { throttle: 0.8, tilt: 0, drill: false };
+    const deck = { phases: [], lane: 0 };
+    await step(14, watch(deck));
+    deck.backed = v.body.translation().x - x0;
+    deck.after = v.lane;
+    g.drive = { throttle: 0, tilt: 0, drill: false }; g.driving = null;
+    g.removeVehicle(from);
+    g.runProgram(id, false);
+    g.paused = paused;
+    return { open: { ...open, phases: open.phases.join('>') }, deck: { ...deck, phases: deck.phases.join('>'), parked } };
+  }, mine.depot);
+  console.log('passing', JSON.stringify(passing));
+  check(/pull>wait>out>none$/.test(passing.open.phases) && passing.open.lane === 1 && passing.open.after.lane === 0 && passing.open.after.chip === 'wait',
+    `a vehicle running a program pulls over toward the back wall for the one the player drives, waits until it's past, pulls back out and carries on (${passing.open.phases})`);
+  check(passing.deck.parked && /^none>back>pull>wait>out/.test(passing.deck.phases) && passing.deck.backed > 1.5 && passing.deck.after === 0,
+    `parked on its depot, it backs off the deck before pulling over (${passing.deck.phases}, backed ${passing.deck.backed.toFixed(1)})`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.

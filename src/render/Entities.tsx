@@ -12,7 +12,7 @@ import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, OUTPOST, RECIPES, TURN_STYLES, VEHI
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
-import { PumpModel, ServiceLines } from './services';
+import { BeaconModel, PumpModel, ServiceLines } from './services';
 import { LightPool, PoolLight, type PooledLight } from './lightPool';
 import { Baked, Instance, InstanceBatches } from './batching';
 import { compileScene, renderGate } from './renderGate';
@@ -46,6 +46,7 @@ export function Entities({ game }: { game: Game }) {
       <InstanceBatches parts={VEHICLE_KIT} />
       <ServiceLines game={game} />
       {game.pumps.map((p) => <PumpModel key={p.id} pump={p} />)}
+      {game.beacons.map((b) => <BeaconModel key={b.id} beacon={b} />)}
       <HeadLamps game={game} />
       <StrutLamps game={game} />
       <LightPool center={() => game.view} />
@@ -162,7 +163,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
         vehicle, tanker, debris,
         smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0, since: -99 } as unknown as Smelter,
         outpost: { id: 'preload', kind: 'outpost', x: -1.4, y: 0 } as BaseSite,
-        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false, job: null } as Depot,
+        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false, job: null, program: { chips: [], wires: [], start: null } } as Depot,
       },
     };
   }, []);
@@ -200,6 +201,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
       <InstanceBatches parts={VEHICLE_KIT} preview />
       <group position={[-6, 0, 0]}><ServiceLines game={game} sample /></group>
       <PumpModel pump={{ id: -1, x: -7, y: 0.5, intake: { len: 0.4, port: null }, status: 'pumping', flow: 0 }} />
+      <BeaconModel beacon={{ id: -1, x: -7.6, y: 0 }} />
       <DebrisModel debris={fakes.debris} />
       {extras.map((o, n) => <primitive key={n} object={o} />)}
       <group position={[3.4, 0, 0]}><StrutBody strut={{ i: 0, j0: 0, j1: 7 }} /></group>
@@ -257,7 +259,7 @@ function DroneModel({ bot, game }: { bot: Bot; game: Game }) {
     // A drone that calls a vehicle's bay home comes forward into the vehicles' lane to land on it.
     const bay = game.padVehicle(bot.pad), slot = bay && game.padPos(bot.pad);
     const aboard = !!slot && (docked || Math.hypot(p.x - slot.x, p.y - slot.y) < 0.9);
-    state.z += ((aboard ? Z_LANE : front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
+    state.z += ((aboard ? (bay ? game.laneZ(bay) : Z_LANE) : front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
     root.current.position.set(p.x, p.y + hover, state.z);
     const saluting = bot.state === 'salute';
     // Bank into the direction of travel; salute with a barrel roll.
@@ -1793,7 +1795,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
   useFrame(({ clock }, dt) => {
     if (vehicle.removed) return;
     const p = vehicle.body.translation();
-    root.current.position.set(p.x, p.y, Z_LANE);
+    root.current.position.set(p.x, p.y, game.laneZ(vehicle));
     root.current.rotation.z = vehicle.body.rotation();
     // Each bucket upgrade draws it 10% bigger, and the large bin 30%, set further back so it clears the hull.
     const grow = (d.cargo === 'large' ? 1.3 : 1) * (1 + 0.1 * game.bucketLevel);
@@ -1828,7 +1830,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
     if (to) {
       let dx = to.x - mount.x, dy = to.y - mount.y, len = Math.hypot(dx, dy);
       if (!w.anchor && len > VEHICLE.winch.reach) { dx *= VEHICLE.winch.reach / len; dy *= VEHICLE.winch.reach / len; len = VEHICLE.winch.reach; }
-      line.position.set(mount.x, mount.y, Z_LANE);
+      line.position.set(mount.x, mount.y, game.laneZ(vehicle));
       line.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
       line.scale.set(1, Math.max(0.001, len), 1);
     }
@@ -1838,7 +1840,7 @@ function VehicleModel({ vehicle, game }: { vehicle: Vehicle; game: Game }) {
       if (sight.current) { sight.current.visible = level > 0.01; sight.current.scale.y = Math.max(0.001, level); sight.current.position.y = TANK.y - TANK.r * 0.8 + level * TANK.r * 0.8; }
       const len = vehicle.hose.len, top = game.hoseTop(vehicle);
       hose.current.visible = len > 0.01;
-      hose.current.position.set(top.x, top.y, Z_LANE);
+      hose.current.position.set(top.x, top.y, game.laneZ(vehicle));
       hose.current.scale.set(1, Math.max(0.001, len), 1);
     }
     if (!tank) {

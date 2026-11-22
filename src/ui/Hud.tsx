@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { MATERIALS, type Resource, metres } from '../config';
 import { ALERTS, COST, LINE_COST, MATERIAL_KEY, TUTORIAL, type AlertKind, type Overlay, type Tool } from '../game/defs';
-import { DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, type Cost } from '../game/tech';
+import { BEACON, DEPOT, GIRDER, OUTPOST, POWER_DRAW, PUMP, TECHS, VEHICLE, researchTime, type Cost } from '../game/tech';
 import { TechPanel } from './TechTree';
+import { Breadboard } from './Breadboard';
 import type { Inspection } from '../game/inspect';
 import type { HudState, Ndc } from '../worker/protocol';
 import { Icon, MouseRight, cursorFor, iconSvg } from './icons';
@@ -31,6 +32,7 @@ const BUILDINGS: ToolDef[] = [
   { id: 'pipe', key: '8', label: 'Pipe', hint: `Click and drag: a copper pipe along the back wall, routed through open cave from where you press to where you let go. It carries water between pumps, tanks and the boiler. ${LINE_COST.pipe} copper plate a metre` },
   { id: 'wire', key: '9', label: 'Wire', hint: `Click and drag: an electrical wire pinned to the back wall, routed through open cave, carrying the boiler's power out to machines. ${LINE_COST.wire} copper plate a metre` },
   { id: 'pump', key: '0', label: 'Pump', hint: `Hang a pump on the wall over water: its intake drops straight down into it. Run a pipe from it to the base and a wire from the base to it, and it pumps water into the boiler, drawing ${POWER_DRAW.pump} kW. It lifts water about 4m; a pipe that climbs higher needs another pump along it` },
+  { id: 'beacon', key: 'N', label: 'Beacon', hint: `A numbered marker post on the floor, for vehicle programs to drive to (Circuit programming). ${BEACON.cost.plates} copper plate` },
   { id: 'outpost', key: '5', label: 'Outpost', hint: `A satellite base with two landing pads and its own 11m dig range. Needs 2m of flat ground, at least ${OUTPOST.minDistance}m from any other base.` },
 ];
 const TOOLS = [...ORDERS, ...BUILDINGS];
@@ -72,6 +74,11 @@ export function Hud() {
       if (e.target instanceof HTMLInputElement && e.target.type === 'text' && e.key !== 'Escape') return;
       // Esc: the main menu (over anything else open); from the menu it backs out again. The
       // vehicle design panel it just closes.
+      if (e.key === 'Escape' && !menu.current && live().program) {
+        sim.call('openProgram', null);
+        force((n) => n + 1);
+        return;
+      }
       if (e.key === 'Escape' && !menu.current && live().designer) {
         sim.set({ designing: null });
         force((n) => n + 1);
@@ -141,7 +148,7 @@ export function Hud() {
             {ORDERS.map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
           </ToolGroup>
           <ToolGroup title="Buildings">
-            {BUILDINGS.map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
+            {BUILDINGS.filter((t) => t.id !== 'beacon' || game.researched.includes('programming')).map((t) => <ToolButton key={t.id} t={t} game={game} onPick={() => force((n) => n + 1)} />)}
             {WINGS.map((w) => {
               const out = game.wings[w.id];
               return (
@@ -206,7 +213,8 @@ export function Hud() {
       </aside>
       {game.driving && (
         <aside className="panel driving">
-          <h3>Driving {game.driving.name}</h3>
+          <h3>Driving {game.driving.name}
+            {game.researched.includes('programming') && game.driving.depotId >= 0 && <button className="quiet program" onClick={() => sim.call('openProgram', game.driving!.depotId)}>Program</button>}</h3>
           {game.driving.tank ? (
             <div className="bucket tank">
               <span>Tank</span>
@@ -223,6 +231,7 @@ export function Hud() {
               <BucketContents bucket={game.driving.bucket} />
             </>
           )}
+          {game.driving.auto && <p className="pickup">Its program is paused while you drive: get out (<kbd className="mouse"><MouseRight /></kbd>) and it carries on.</p>}
           {game.driving.pickup && <p className="pickup">Pickup requested: {game.driving.pickupDrones} drones on the way</p>}
           {game.driving.bay && (
             <p className="pickup">Drone bay: {game.driving.bay.drone ? `${game.driving.bay.drone} ${game.driving.bay.aboard ? 'aboard' : 'out working'} · ` : 'empty · '}
@@ -246,6 +255,7 @@ export function Hud() {
       )}
       {game.strutConfirm && <StrutConfirm onDone={() => force((n) => n + 1)} />}
       {tech && <TechPanel game={game} onClose={() => setTech(false)} />}
+      {game.program && !tech && <Breadboard game={game} onClose={() => { sim.call('openProgram', null); force((n) => n + 1); }} />}
       {game.designer && !tech && <Designer game={game} onClose={() => { sim.set({ designing: null }); force((n) => n + 1); }} />}
       {menuState === 'main' && <MainMenu onResume={() => setMenu(null)} onSettings={() => setMenu('settings')} onDebug={() => setMenu('debug')} />}
       {menuState === 'debug' && <DebugTools hitboxes={game.hitboxes} directDeposit={game.directDeposit} fillBoiler={game.fillBoiler} onBack={() => setMenu('main')} />}
@@ -535,6 +545,7 @@ const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', {
   pipe: { cost: { plates: LINE_COST.pipe } },
   wire: { cost: { plates: LINE_COST.wire } },
   pump: { cost: PUMP.cost as Record<string, number> },
+  beacon: { cost: BEACON.cost as Record<string, number> },
   depot: { cost: DEPOT.cost as Record<string, number> },
   vehicle: { cost: VEHICLE.cost as Record<string, number> },
 };
@@ -814,6 +825,21 @@ function Bubbles() {
         el.textContent = s.broken ? '⚠ Strut not supporting' : '⚠ Dig will undermine strut';
         const p = toScreen(s, W, H);
         el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
+      }
+      // Beacons' number plates, over each post.
+      for (const b of game.beacons) {
+        const id = `b${b.id}`;
+        seen.add(id);
+        let el = els.get(id);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'bubble beacon-tag';
+          host.appendChild(el);
+          els.set(id, el);
+        }
+        el.textContent = `B${b.n}`;
+        const p = toScreen(b, W, H);
+        el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y}px)`;
       }
       // Early warnings over ceilings close to their safe span.
       for (const u of game.unstable) {

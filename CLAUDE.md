@@ -101,6 +101,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   (`toggleWinch`, `fireWinch`, `updateWinch`, a spring capped at `VEHICLE.winch.pull` times its
   weight); `recoverVehicle` plays a sequence (`Game.recovery`, `Game.focus` steers the camera,
   `Vehicle.ghost` fades it into its hologram) ending in a `recover` depot job.
+- Vehicle programs (`program.ts`: chips, jumper wires, the interrupt rail) are kept on the
+  `Depot`; `Vehicle.auto` is the run. `autoInput` drives through the same input as the player
+  (`updateVehicles`), so anything a driven vehicle does, a programmed one does too. The HUD's
+  breadboard (`src/ui/Breadboard.tsx`, `HudState.program`) edits it with `setProgram`. Beacons are
+  `Game.beacons`. Passing (`updateTraffic`, `yieldInput`) only moves a vehicle's drawn depth
+  (`Vehicle.lane`, `Game.laneZ`): use `laneZ(v)`, not `Z_LANE`, for anything drawn on a vehicle.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of
@@ -121,15 +127,16 @@ architecture; read its sections only when a task needs them. This file is the ma
 ## Testing (WSL)
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
-  `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (72 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (21 checks). `HEADLESS=0` for profiling.
+  `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (80 checks, ~4 min) and
+  `... scripts/debug-level.mjs` (39 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`, and `__CELL`, which the scripts also copy to Node's global).
   Only HUD/DOM checks use `page.evaluate`. Cell offsets laid out round the base or a vehicle scale
   with the models (`S(n)` in the scripts). Smoke's
   `fastForward` pauses the live frame loop so steps are exact.
-- Timing-sensitive smoke checks that occasionally flake: the vehicle climbing its drilled ramp.
+- Timing-sensitive checks that occasionally flake: the vehicle climbing its drilled ramp, and the
+  tank's hose filling from a pit (debug-level; GPU readback timing).
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
   (`smoke-*.png`, `check-*.png`) aren't committed.
 

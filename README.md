@@ -116,8 +116,8 @@ wait for a threshold (`Tech.condition`).
 * **II, Water** (iron): arc lasers (twice as fast, and cut titanium), cargo pods (carry 9),
   iron-core cells (twice as long); lattice girders (8m); and the vehicle parts the design panel
   starts without: long wheelbase, then the large bin; heavy-duty frame; heavy engine; a deep
-  bucket (twice as big); a hardened bit (drill 50% faster); and the heavy drill after the bit and
-  the frame. Its gate is **field outposts**, which can't be researched until the boiler has a
+  bucket (twice as big); a hardened bit (drill 50% faster); the heavy drill after the bit and
+  the frame; and circuit programming (vehicle programs and the Beacon tool). Its gate is **field outposts**, which can't be researched until the boiler has a
   steady water supply; it unlocks the Outpost tool.
 * **III, Expansion** (titanium and the late parts): titanium rotors (50% faster, after the rotors
   and iron-core cells), a riveted hopper (buckets twice again), a titanium tricone (drill twice as
@@ -268,6 +268,31 @@ the camera goes to the vehicle, which fades into its hologram and dumps whatever
 it stands (a bin's load spills, a tank's water pours out), then comes back to the depot, where
 the vehicle phases in again.
 
+**Vehicle programs.** Once Circuit programming is researched, a depot's vehicle can run a
+program by itself (`src/game/program.ts`; the program is kept by the depot, so it outlasts
+refits and recoveries). **Beacons** (`N`, 1 plate) are numbered marker posts standing on the floor
+where they're clicked, the places programs drive to. The **breadboard** (Program, on the driving
+panel or the depot's design panel; `src/ui/Breadboard.tsx`) lays a program out as chips plugged
+into a wooden board: each chip is a state that does one thing (*Drive to* a beacon, *Dig ahead*
+left or right, level or on a gentle slope, *Go home*, *Unload* on the depot, *Fill tank*, *Wait*,
+*Halt*, *Resume*) and raises signals on its pins (Arrived, Full, Empty, Dry, Time up). Click a pin,
+then a chip, to run a jumper wire to what comes next; ★ marks the chip it starts on. The
+interrupt rail along the top raises Stuck and Full whatever chip is running: wired to a handler,
+it jumps there (a Resume chip goes back to the chip it broke off); Full with nothing wired is
+ignored, Stuck halts. A pin that fires with nothing wired to it halts too, and K.O.I. says why.
+The autopilot (`Game.autoInput`) works the same controls a driver does, so physics, the drill,
+stuck detection and the winch all behave the same. Taking the wheel pauses the program; getting
+out lets it carry on. A mining loop: Drive to a beacon by a rock face → Dig ahead until Full → Go
+home → Unload → back to the start.
+
+**Passing.** Vehicles don't collide with each other, but when two meet head on along a tunnel
+(`Game.updateTraffic`), one gives way: it pulls over toward the back wall, waits until the other
+is past, and pulls back out (`Vehicle.lane`, drawn by `Game.laneZ`). Only a vehicle running a
+program gives way: the one the player drives never does, and of two running programs, the shorter
+chassis yields, or with the same chassis, the lighter. Where a building takes the back of the
+lane (a depot's deck, the base, the furnace), it first backs away from the other to a clear
+stretch (8m at most) before pulling over.
+
 **Water tank.** Fitted with the tank (and no drill), a vehicle hauls water. `Space` lowers its
 hose from the reel at the back of the tank: it pays out straight down until it meets the ground
 or its 1.5m reach, and its nozzle draws water out of the fluid simulation (a fluid port; see
@@ -414,6 +439,7 @@ The toolbar has three sections:
 | Buildings | `0` Pump | Hang a pump on the wall over water (4 plates); pipe it and wire it to the base and it fills the boiler |
 | Buildings | `6` Girder | Click and drag sideways: a flat steel floor up to 4m long (more with research), 1 plate a metre. A hologram and a label show its length and price |
 | Buildings | `7` Depot | Unfold the vehicle depot from the base's right side (6 scrap + 4 plates) |
+| Buildings | `N` Beacon | A numbered marker post on the floor (1 plate), for vehicle programs to drive to. Shown once Circuit programming is researched |
 | Buildings | `5` Outpost | A satellite base (10 plates + 8 iron bars) with two pads and its own dig range, 20m or more from other bases |
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
@@ -572,7 +598,8 @@ the scripts launch a headed Chromium through WSLg instead.
 - Only the world streams: drones, buildings, resources and the log are not saved, so reloading
   the page starts a new game.
 - Logistics are one global stockpile: per-base stockpiles and hauling between them (design.md
-  §3.5) are next, with the outpost details. No pneumatic chutes or multi-stage chemistry yet.
+  §3.5) are next, with the outpost details. Vehicle programs have no route-finding: *Drive to*
+  follows the floor straight toward its beacon, so a route has to be one continuous floor. No pneumatic chutes or multi-stage chemistry yet.
 - Power reaches only pumps by wire; the base's own machines are wired to it by default.
 - Environment control (design.md §3.7), fissures, critters, explosions and the boiler's later
   power upgrades are still to come.

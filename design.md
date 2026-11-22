@@ -99,17 +99,19 @@ Each base has an operating range for temperature and air composition. Machines s
 
 ### 3.8 Vehicle Automation & Traffic
 Driving is the first job the player does by hand, and automating it is a later step in the vehicle tree, following the Manual First theme.
-* **An Unlock:** vehicle automation is a research in the vehicle tree. Once researched, every vehicle can be programmed, through the circuit panel it already carries.
+* **An Unlock:** vehicle automation (Circuit programming) is a research in the vehicle tree, in ring II. Once researched, every vehicle can be programmed, through the circuit panel it already carries.
 * **The Breadboard:** a vehicle's program is edited on a breadboard. Components (states, actions, conditions) are plugged into the board and joined with jumper wires, so a program looks like a little circuit rather than a script.
 * **State Machines and Interrupts:** a program is a simple state machine. Each state does one thing (drive to a place, fill the tank, unload at the depot, wait), and its outgoing wires say which condition moves it to which state (arrived, tank full, bin empty, a timer). Interrupt handlers sit beside the states: when their condition fires (stuck, low on power, blocked), they take over from whatever state is running, and they can hand back to it or jump elsewhere.
-* **Rudimentary First:** the first programs are simple loops, such as hauling water from a reservoir to the depot. Richer components unlock later.
+* **Beacons:** places are marked in the world with beacons, numbered marker posts the player sets on the floor, so the abstract program stays anchored to the cave. Programs drive to beacons and to the vehicle's home depot.
+* **Rudimentary First:** the first programs are simple loops. Mining comes first: drive to a beacon by a rock face, dig ahead until the bin is full, go home, unload, and round again. The first chips are Drive to, Dig ahead, Go home, Unload, Fill tank, Wait, Halt and Resume; the interrupts are Stuck and Full. Richer components (route-finding, conditions on stock levels, supply runs between bases) unlock later.
+* **Taking the Wheel:** the player can take over a programmed vehicle at any time, which pauses its program; getting out lets it carry on.
 * **Supply Lines:** programmed vehicles running between bases are the automated form of inter-base supply (§3.5).
-* **Passing:** vehicles share one lane along each tunnel. When two meet head on, one pulls over to the inner side of the lane (toward the back wall) and waits for the other to pass. The smaller vehicle pulls over; if they are the same size, the lighter one does. It can't pull over where a building blocks the inner side, so it backs up until it finds a clear spot, then pulls over there.
+* **Passing:** vehicles share one lane along each tunnel. When two meet head on, one pulls over to the inner side of the lane (toward the back wall) and waits for the other to pass. The vehicle the player is driving never pulls over. Between two programmed vehicles, the smaller one pulls over; if they are the same size, the lighter one does. It can't pull over where a building blocks the inner side, so it backs up until it finds a clear spot, then pulls over there.
 
 ### 3.9 Research: Rings and Gates
 * **Concentric Rings:** the tech tree is laid out as rings round the quantum core, one per major phase of the game. A barrier separates each ring from the next, and one tech sits on the barrier: the gate.
 * **Gates:** a phase's gate is the tech most closely tied to that phase's primary objective, and researching it opens every tech in the next ring. Water logistics (the water tank) is the first gate; field outposts, which waits for a steady water supply to the boiler, is the second. A gate can wait on a resource threshold as well as on research.
-* **Rings so far:** I, Getting started (copper-plate upgrades); II, Water (iron-bar upgrades and the vehicle parts the design panel starts without); III, Expansion (titanium and the late vehicle parts). Further rings, such as vehicle automation, are to come.
+* **Rings so far:** I, Getting started (copper-plate upgrades); II, Water (iron-bar upgrades and the vehicle parts the design panel starts without); III, Expansion (titanium and the late vehicle parts). Circuit programming (vehicle automation) sits in ring II, so mining loops come early; further rings, such as supply lines between bases, are to come.
 * **Look:** the tree is drawn as a circuit etched into an iron plate, in keeping with the base's brass and copper: techs are round gauges, prerequisites are copper traces, sealed barriers are riveted and hazard-striped, and sparks run along live traces and round open barriers.
 
 ---

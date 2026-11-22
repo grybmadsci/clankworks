@@ -4,6 +4,7 @@ import type { Resource } from '../config';
 import type { AlertKind, Mood, Overlay, Tool } from '../game/defs';
 import type { Inspection } from '../game/inspect';
 import type { Cost, VehicleDesign } from '../game/tech';
+import type { Program } from '../game/program';
 import type { Sound } from '../game/audio';
 
 /** Pointer and keyboard input from the page. Pointer positions are CSS px relative to the canvas. */
@@ -16,7 +17,8 @@ export type InputMsg =
 
 /** Game methods the HUD may call (with plain-data arguments). */
 export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
-  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler';
+  | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler'
+  | 'openProgram' | 'setProgram' | 'runProgram';
 
 /** Game settings the HUD may change directly. */
 export interface GamePatch { designing?: number | null; tool?: Tool; overlay?: Overlay; materialMask?: number; paused?: boolean; alerts?: Record<AlertKind, boolean> }
@@ -75,9 +77,11 @@ export interface HudState {
   collapses: ({ id: number; x: number; y: number; left: number } & Ndc)[];
   /** `cap`: what its bin holds. `bay`: its drone bay, if it has one, and the drone that calls it home. */
   driving: null | {
-    id: number; name: string; bucket: Record<number, number>; load: number; cap: number; pickup: boolean; pickupDrones: number; drill: boolean;
+    id: number; name: string; depotId: number; bucket: Record<number, number>; load: number; cap: number; pickup: boolean; pickupDrones: number; drill: boolean;
     /** What it's fitted with, and what research has unlocked for it: a drill, a tank, tipping its bin out. */
     hasDrill: boolean; canTip: boolean;
+    /** It's running a program, paused while it's driven. */
+    auto: boolean;
     /** Its tank, if it has one: water aboard and what it holds (full cells; `litres` each), and its hose. */
     tank: null | { water: number; cap: number; litres: number; hose: 'up' | 'lowering' | 'down' | 'reeling' };
     /** Its winch: off, readied (a click fires it), or hooked on with this much cable out (world units). */
@@ -116,6 +120,16 @@ export interface HudState {
   /** What the Info tool is pointing at. */
   inspect: Inspection | null;
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
+  /** Beacons (see Game.beacons), each tagged with its number where it stands. */
+  beacons: ({ id: number; n: number } & Ndc)[];
+  /**
+   * The breadboard, while it's open on a depot's vehicle program: the program, the vehicle out
+   * running it (if any) and what it's doing, what it's fitted with, and why it can't run, if it can't.
+   */
+  program: null | {
+    depotId: number; program: Program; error: string | null; fit: { drill: boolean; tank: boolean };
+    vehicle: null | { name: string; running: boolean; chip: number | null; resume: number | null; driven: boolean; halted: string | null };
+  };
   /** Whether the base's wings are out: the furnace on its left, the vehicle depot on its right. */
   wings: { furnace: boolean; depot: boolean };
   /**

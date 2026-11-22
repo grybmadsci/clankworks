@@ -153,3 +153,34 @@ export function PumpModel({ pump }: { pump: Pump }) {
     </group>
   );
 }
+
+/** Beacons stand between the vehicles' lane and the struts, clear of both. */
+const Z_BEACON = -0.95;
+
+/**
+ * A beacon (see Game.beacons): a surveyor's post on a riveted foot plate, with a brass lamp head
+ * that flashes amber, and a red-and-white banded pole so it reads at a distance. Its number is
+ * the HUD's tag over it.
+ */
+export function BeaconModel({ beacon }: { beacon: { id: number; x: number; y: number } }) {
+  const lamp = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame(({ clock }) => {
+    const on = (clock.elapsedTime * 1.3 + beacon.id * 0.37) % 1 < 0.18;
+    lamp.current.color.setRGB(on ? 3 : 0.35, on ? 1.7 : 0.18, on ? 0.2 : 0.03);
+  });
+  return (
+    <group position={[beacon.x, beacon.y, Z_BEACON]}>
+      <mesh position={[0, 0.012, 0]} material={MATS.bracket}><boxGeometry args={[0.16, 0.024, 0.12]} /></mesh>
+      {[0, 1, 2, 3].map((n) => (
+        <mesh key={n} position={[0, 0.07 + n * 0.09, 0]} material={n % 2 ? BEACON_MATS.white : BEACON_MATS.red}><cylinderGeometry args={[0.014, 0.014, 0.09, 8]} /></mesh>
+      ))}
+      <mesh position={[0, 0.43, 0]} material={MATS.clip}><cylinderGeometry args={[0.035, 0.03, 0.05, 10]} /></mesh>
+      <mesh position={[0, 0.47, 0]}><sphereGeometry args={[0.026, 10, 8]} /><meshBasicMaterial ref={lamp} /></mesh>
+      <mesh position={[0, 0.5, 0]} material={MATS.clip}><coneGeometry args={[0.032, 0.03, 10]} /></mesh>
+    </group>
+  );
+}
+const BEACON_MATS = {
+  red: new THREE.MeshStandardMaterial({ color: '#8a2a1c', roughness: 0.7 }),
+  white: new THREE.MeshStandardMaterial({ color: '#cfc4ae', roughness: 0.7 }),
+};

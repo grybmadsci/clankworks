@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
   CELL, CELLS, CHUNK, CH, COLLAPSE_DELAY, CRACK_SHIFT, CW, DIG_BIT, EXPLORED_BIT, H, ISO, MATERIALS, MAX_ACTIVE, MAX_EMITTERS,
-  Mat, REACH_BIT, type Resource, SERVICE, type ServiceKind, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
+  Mat, REACH_BIT, type Resource, SERVICE, Z_LANE, type ServiceKind, SKY_ROWS, STRESS_MASK, STRESS_MAX, STRESS_SHIFT, STRESS_WARN, W, cellCenter, cellIndex, chunkId, metres, toCell,
 } from '../config';
 import { GpuSim, ParticleKind } from '../gpu/GpuSim';
 import { chunkPolylines } from '../sim/contours';
@@ -13,10 +13,11 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BEACON, BOILER, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { ServiceNets, routeService, serviceCost } from './services';
+import { CHIPS, EMPTY_PROGRAM, RAIL, SIGNAL_NAMES, chipLabel, programError, type Program, type Signal } from './program';
 import { ALERTS, BRUSH, COST, TUTORIAL, type AlertKind, type Mood, type Overlay, type Tool, type TutorialState } from './defs';
 export { ALERTS, BRUSH, COST, TUTORIAL, MATERIAL_KEY, type AlertKind, type Overlay, type Tool, type TutorialItem, type TutorialState, type TutorialStep } from './defs';
 
@@ -51,6 +52,13 @@ const RECOVERY_TALK: { text: string; mood: Mood }[] = [
   { text: 'W winds the cable in and S lets it out. It pulls harder than the engine, but it only reaches about six metres, and an anchor in soft dirt can tear out, so pick sound rock.', mood: 'neutral' },
   { text: 'Winch up to a girder from underneath and it\'ll hop up on top. H again, or a right-click, lets the cable go.', mood: 'happy' },
   { text: 'If that fails, open the vehicle\'s depot (click it, or press V) and press Recover. I\'ll bring it home, but whatever it\'s carrying gets dumped where it stands, bin or tank.', mood: 'worried' },
+];
+/** K.O.I.'s walk through the breadboard, the first time it's opened. */
+const BOARD_TALK: { text: string; mood: Mood }[] = [
+  { text: 'Ooh, a breadboard! Each chip from the tray is one thing for the vehicle to do: drive to a beacon, dig ahead, go home, unload, wait.', mood: 'elated' },
+  { text: 'When a chip\'s job is done it lights a pin on its right: Arrived, Full, Empty. Click a pin, then click a chip, to run a jumper wire: that\'s what it does next. Star the chip it starts on.', mood: 'happy' },
+  { text: 'The rail along the top is for interrupts: Stuck and Full fire whatever it\'s doing. Wire one to a handler, and a Resume chip sends it back to what it was doing.', mood: 'neutral' },
+  { text: 'Beacons (N) mark the places. Try: Drive to a beacon by the rock face, Dig ahead until Full, Go home, Unload, then back round to the start. Press Run, and it\'s off!', mood: 'happy' },
 ];
 /** What K.O.I. says when a tutorial step is done. */
 const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
@@ -184,6 +192,8 @@ export interface Depot {
    * same name), drawn as a hologram on its deck: `progress` 0-1, slower when power is short.
    */
   job: null | { kind: 'build' | 'refit' | 'recover'; design: VehicleDesign; name?: string; progress: number };
+  /** Its vehicle's program (see program.ts): kept by the depot, so it outlasts refits and recoveries. */
+  program: Program;
 }
 /** A depot's ramp off one end: how far out it runs and the ground height it meets. Null: fenced off. */
 export type DepotSide = { run: number; y: number } | null;
@@ -274,7 +284,29 @@ export interface Vehicle {
   stuck: { samples: { t: number; held: boolean; x: number; y: number }[]; offered: boolean; since: Vec | null };
   /** How far it has faded into its hologram (0-1), while it's being recovered. */
   ghost: number;
+  /** Running its depot's program (see Game.autoInput). */
+  auto: AutoState;
+  /** How far it has pulled over toward the back wall to let another pass: 0 in the lane, 1 over. */
+  lane: number;
+  /**
+   * Giving way to vehicle `to` (see updateTraffic): backing up to a clear stretch, pulling over,
+   * waiting for it to pass, or pulling back out. `side`: which side of it the other was on;
+   * `from`: where it started backing up.
+   */
+  yielding: null | { to: number; phase: 'back' | 'pull' | 'wait' | 'out'; side: number; from: number };
 }
+
+/**
+ * A vehicle running its program: the chip it's on and how long it's been on it, the chip an
+ * interrupt broke off (for a Resume chip), whether its cargo was full last frame (the Full
+ * interrupt fires as it fills), and flags: stuck (raised by stuck detection), driven (the player
+ * took the wheel, which pauses it; it starts its chip afresh when let go).
+ */
+export interface AutoState { running: boolean; chip: number | null; t: number; resume: number | null; full: boolean; stuck: boolean; driven: boolean; halted: string | null }
+const idleAuto = (): AutoState => ({ running: false, chip: null, t: 0, resume: null, full: false, stuck: false, driven: false, halted: null });
+
+/** A beacon: a numbered marker post standing on the floor, for vehicle programs to drive to. */
+export interface Beacon { id: number; n: number; x: number; y: number }
 
 /**
  * A pump on the back wall (see PUMP): where it hangs, and its intake: how far down it reaches, and
@@ -1140,6 +1172,7 @@ export class Game {
       case 'outpost': if (!drag) this.placeOutpost(x, y); break;
       case 'pipe': case 'wire': this.dragService(this.tool, x, y, drag); break;
       case 'pump': if (!drag) this.placePump(x, y); break;
+      case 'beacon': if (!drag) this.placeBeacon(x, y); break;
       case 'scrap': if (!drag) this.scrapAt(x, y); break;
     }
   }
@@ -1200,8 +1233,297 @@ export class Game {
     if (this.strutAt(x, y)) return this.scrapStrut(x, y);
     const pump = this.pumpAt(x, y);
     if (pump) return this.scrapPump(pump);
+    const beacon = this.beaconAt(x, y);
+    if (beacon) return this.scrapBeacon(beacon);
     if (this.scrapService(x, y)) return;
     this.warn('Nothing there to scrap.', 'hints');
+  }
+
+  // ---------------------------------------------------------------- beacons and vehicle programs
+
+  /** Marker posts vehicle programs drive to (see program.ts). */
+  beacons: Beacon[] = [];
+  /** The depot whose vehicle's program is open on the breadboard, if any. */
+  programming: number | null = null;
+  private boardTalked = false;
+
+  /** Where a beacon would stand for a click at (x, y): on the floor under it, in open cave. */
+  beaconSite(x: number, y: number): { x: number; y: number; error?: string } {
+    const t = this.terrain, i = toCell(x);
+    let j = toCell(y);
+    if (!t.inBounds(i, j) || !t.isOpen(i, j)) return { x, y, error: 'A beacon stands in open cave, on the floor' };
+    for (let n = 0; n < 24 && j > 0 && t.isOpen(i, j - 1); n++) j--;
+    if (j <= 0 || t.isOpen(i, j - 1)) return { x, y, error: 'There\'s no floor under it' };
+    const at = { x: (i + 0.5) * CELL, y: j * CELL };
+    if (this.beacons.some((b) => Math.abs(b.x - at.x) < 0.3 && Math.abs(b.y - at.y) < 0.5)) return { ...at, error: 'There\'s a beacon there already' };
+    return at;
+  }
+
+  placeBeacon(x: number, y: number) {
+    if (!this.researched.has('programming')) return this.warn('Beacons mark places for vehicle programs: research Circuit programming first.', 'hints');
+    const site = this.beaconSite(x, y);
+    if (site.error) return this.warn(`${site.error}.`, 'hints');
+    if (!this.pay(BEACON.cost)) return this.warn(`A beacon takes ${costText(BEACON.cost)}.`, 'hints');
+    let n = 1;
+    while (this.beacons.some((b) => b.n === n)) n++;
+    this.beacons.push({ id: nextId++, n, x: site.x, y: site.y });
+    this.entityVersion++;
+    chirp(1, 3);
+    this.info(`Beacon ${n} set. Vehicle programs can drive to it.`, 'hints');
+  }
+
+  beaconAt(x: number, y: number) { return this.beacons.find((b) => Math.abs(b.x - x) < 0.2 && y > b.y - 0.1 && y < b.y + 0.7); }
+
+  private scrapBeacon(b: Beacon) {
+    this.beacons = this.beacons.filter((o) => o !== b);
+    for (const [k, n] of Object.entries(BEACON.cost)) this.resources[k as Resource] += n ?? 0;
+    this.entityVersion++;
+    this.info(`Beacon ${b.n} taken down.`);
+  }
+
+  /** Open the breadboard on a depot's vehicle program, or close it (null). */
+  openProgram(depotId: number | null) {
+    if (depotId === null) { this.programming = null; return; }
+    if (!this.researched.has('programming')) return this.warn('Research Circuit programming to program vehicles.', 'hints');
+    if (!this.depots.some((d) => d.id === depotId)) return;
+    this.programming = depotId;
+    this.designing = null;
+    if (!this.boardTalked) { this.boardTalked = true; this.koiConverse(BOARD_TALK); }
+  }
+
+  /** The breadboard's edits to a depot's program. A running vehicle whose chip is pulled stops. */
+  setProgram(depotId: number, p: Program) {
+    const d = this.depots.find((o) => o.id === depotId);
+    if (!d) return;
+    const ids = new Set(p.chips.map((c) => c.id));
+    d.program = {
+      chips: p.chips.map((c) => ({ ...c })),
+      wires: p.wires.filter((w) => (w.from === RAIL || ids.has(w.from)) && ids.has(w.to)),
+      start: p.start !== null && ids.has(p.start) ? p.start : null,
+    };
+    const v = this.vehicleOf(d);
+    if (v?.auto.running && !ids.has(v.auto.chip ?? -1)) this.stopProgram(v, 'the chip it was running was unplugged');
+  }
+
+  /** What a vehicle carries, as programs care: a drill, a tank. */
+  private fitOf(v: Vehicle) { return { drill: v.design.drill !== 'none', tank: v.design.cargo === 'tank' }; }
+
+  /** Start (or stop) a depot's vehicle on its program. Starting it lets go of the wheel. */
+  runProgram(depotId: number, run = true) {
+    const d = this.depots.find((o) => o.id === depotId), v = d && this.vehicleOf(d);
+    if (!d || !v) return this.warn('That depot has no vehicle out to run its program.', 'hints');
+    if (!run) { if (v.auto.running) this.stopProgram(v); return; }
+    const error = programError(d.program, this.fitOf(v), new Set(this.beacons.map((b) => b.id)));
+    if (error) return this.warn(`${error}.`, 'hints');
+    v.auto = { ...idleAuto(), running: true, full: this.cargoFull(v) };
+    v.stuck.samples = [];
+    if (this.driving === v) { this.driving = null; this.drive.drill = false; }
+    this.enterChip(v, d, d.program.start!);
+    if (v.auto.running) this.info(`${v.name} is running its program.`);
+  }
+
+  /** Stop a vehicle's program: `why` it halted (K.O.I. says so), or stopped by the player. */
+  private stopProgram(v: Vehicle, why?: string) {
+    v.auto = { ...idleAuto(), halted: why ?? null };
+    v.hose.down = false;
+    if (why) this.warn(`${v.name} halted: ${why}.`);
+    else this.info(`${v.name} stopped its program.`);
+  }
+
+  /** Is its bin (or tank) full? */
+  private cargoFull(v: Vehicle) {
+    return v.design.cargo === 'tank' ? v.water >= v.stats.tank - 0.05 : bucketTotal(v) >= this.bucketCap(v) - 1e-6;
+  }
+
+  /** Move a vehicle's program onto chip `id`: a Halt stops it there, a Resume goes back to what an interrupt broke off. */
+  private enterChip(v: Vehicle, d: Depot, id: number, depth = 0): void {
+    const a = v.auto, chip = d.program.chips.find((c) => c.id === id);
+    if (!chip) return this.stopProgram(v, 'a wire leads to a chip that isn\'t there');
+    if (depth > 8) return this.stopProgram(v, 'its Resume chips go round in a loop');
+    a.chip = id;
+    a.t = 0;
+    v.hose.down = chip.kind === 'fill';
+    if (chip.kind === 'halt') return this.stopProgram(v, 'it reached a Halt chip');
+    if (chip.kind === 'resume') {
+      const back = a.resume;
+      a.resume = null;
+      if (back === null) return this.stopProgram(v, 'it reached a Resume chip with nothing to go back to');
+      return this.enterChip(v, d, back, depth + 1);
+    }
+  }
+
+  /**
+   * A signal on a chip's pin (or the interrupt rail's, RAIL): follow its wire to the next chip.
+   * An interrupt remembers the chip it broke off, for a Resume. A chip's pin with nothing wired
+   * to it halts the program; an interrupt with nothing wired is ignored (but Stuck halts).
+   */
+  private signal(v: Vehicle, d: Depot, from: number, pin: Signal) {
+    const wire = d.program.wires.find((w) => w.from === from && w.pin === pin);
+    if (!wire) {
+      if (from !== RAIL) {
+        const chip = d.program.chips.find((c) => c.id === from)!;
+        this.stopProgram(v, `nothing is wired to ${chipLabel(chip, this.beaconNumbers)}'s ${SIGNAL_NAMES[pin]} pin`);
+      } else if (pin === 'stuck') this.stopProgram(v, 'it\'s stuck. Take the wheel to free it, or wire the Stuck interrupt to a handler');
+      return;
+    }
+    if (from === RAIL) v.auto.resume = v.auto.chip;
+    this.enterChip(v, d, wire.to);
+  }
+
+  /** Each beacon's number, by its id. */
+  get beaconNumbers() { return new Map(this.beacons.map((b) => [b.id, b.n])); }
+
+  /**
+   * A vehicle's autopilot: the input its program's current chip gives it this frame, through the
+   * same controls the player uses (so the physics, the drill, stuck detection and the winch all
+   * work as they do driven), and the signals it raises. Paused while the player has the wheel.
+   */
+  private autoInput(v: Vehicle, dt: number) {
+    const idle = { throttle: 0, tilt: 0, drill: false };
+    const a = v.auto, d = this.depots.find((o) => o.id === v.depotId);
+    if (!d) { this.stopProgram(v, 'its depot is gone'); return idle; }
+    const chip = d.program.chips.find((c) => c.id === a.chip);
+    if (!chip) { this.stopProgram(v, 'the chip it was running was unplugged'); return idle; }
+    if (a.driven) { a.driven = false; this.enterChip(v, d, chip.id); v.stuck.samples = []; return idle; }
+    a.t += dt;
+    // Interrupts first: the cargo filling up (unless this chip has a Full pin of its own), stuck.
+    const full = this.cargoFull(v), wasFull = a.full;
+    a.full = full;
+    if (full && !wasFull && !CHIPS[chip.kind].pins.includes('full') && d.program.wires.some((w) => w.from === RAIL && w.pin === 'full')) {
+      this.signal(v, d, RAIL, 'full');
+      return idle;
+    }
+    if (a.stuck) { a.stuck = false; this.signal(v, d, RAIL, 'stuck'); return idle; }
+    const p = v.body.translation();
+    /** Drive along the floor to x, slowing as it gets there; true once it's there and stopped. */
+    const goTo = (x: number) => {
+      const dx = x - p.x;
+      if (Math.abs(dx) < 0.25 && Math.abs(v.body.linvel().x) < 0.3) return true;
+      return Math.sign(dx) * Math.max(0.25, Math.min(0.7, Math.abs(dx) * 0.8));
+    };
+    switch (chip.kind) {
+      case 'drive': {
+        const b = this.beacons.find((o) => o.id === chip.beacon);
+        if (!b) { this.stopProgram(v, 'its beacon has been taken down'); return idle; }
+        const go = goTo(b.x);
+        if (go === true) { this.signal(v, d, chip.id, 'arrived'); return idle; }
+        return { ...idle, throttle: go };
+      }
+      case 'home': case 'unload': {
+        const go = goTo(this.depotSpawn(d, v.design).x);
+        if (go !== true) return { ...idle, throttle: go };
+        if (chip.kind === 'home') this.signal(v, d, chip.id, 'arrived');
+        else if (bucketTotal(v) < 1e-6 && v.water < 1e-3) this.signal(v, d, chip.id, 'empty');
+        return idle;
+      }
+      case 'dig': {
+        if (full) { this.signal(v, d, chip.id, 'full'); return idle; }
+        const dir = chip.dir ?? 1;
+        if (v.turn) return idle;
+        if (v.facing !== dir) { this.startTurn(v); return idle; }
+        // Aimed level, or a gentle slope up or down: well inside what a loaded vehicle can climb.
+        const aim = (chip.aim ?? 0) * DRILL_AIM * 0.6, off = aim - v.drillAngle;
+        return { throttle: dir * 0.6, tilt: Math.abs(off) > 0.01 ? Math.sign(off) * Math.min(1, Math.abs(off) * 20) : 0, drill: true };
+      }
+      case 'fill': {
+        if (v.water >= v.stats.tank - 0.05) { this.signal(v, d, chip.id, 'full'); return idle; }
+        v.hose.down = true;
+        if (v.hose.idle > 3) { v.hose.down = false; this.signal(v, d, chip.id, 'dry'); }
+        return idle;
+      }
+      case 'wait':
+        if (a.t >= (chip.secs ?? 5)) this.signal(v, d, chip.id, 'timer');
+        return idle;
+      default:
+        return idle;
+    }
+  }
+
+  // ---------------------------------------------------------------- traffic
+
+  /** The depth a vehicle is drawn at: the lane, or pulled over toward the back wall. */
+  laneZ(v: Vehicle) {
+    const e = v.lane * v.lane * (3 - 2 * v.lane);
+    return Z_LANE - e * VEHICLE.pass.offset;
+  }
+
+  /** Is the back of the lane taken by a building along a vehicle's length, where it stands? */
+  laneBlocked(v: Vehicle) {
+    const p = v.body.translation(), reach = v.geom.hw + 0.25;
+    // A depot's deck runs the lane's whole depth, from the cutaway face to the wall.
+    if (this.depots.some((d) => Math.abs(p.x - d.x) < DEPOT.width / 2 + reach && p.y > d.y - 0.5 && p.y < d.y + DEPOT.deck + 1.5)) return true;
+    for (let x = p.x - reach; x <= p.x + reach; x += CELL) {
+      if (this.buildingAt(x, p.y) || this.buildingAt(x, p.y - 0.25) || this.buildingAt(x, p.y + 0.3)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Vehicles meeting head on: of two closing on each other along the same tunnel, one gives way.
+   * Only a vehicle running a program does: the one the player drives never yields, and of two
+   * running programs, the smaller chassis gives way, or with the same chassis, the lighter (load
+   * and all). The other drives straight past (vehicles don't collide with each other).
+   */
+  private updateTraffic() {
+    const cfg = VEHICLE.pass, vs = this.vehicles.filter((v) => !v.turn);
+    const yields = (v: Vehicle) => v.auto.running && v !== this.driving && !v.demo;
+    const size = (v: Vehicle) => v.geom.hw, weight = (v: Vehicle) => v.stats.mass + v.loadMass;
+    for (let a = 0; a < vs.length; a++) for (let b = a + 1; b < vs.length; b++) {
+      const va = vs[a], vb = vs[b];
+      if (va.yielding?.to === vb.id || vb.yielding?.to === va.id) continue;
+      const pa = va.body.translation(), pb = vb.body.translation();
+      if (Math.abs(pa.y - pb.y) > cfg.sameLevel) continue;
+      const gap = Math.abs(pb.x - pa.x) - va.geom.hw - vb.geom.hw;
+      if (gap > cfg.range) continue;
+      // Closing: at least one heading for the other, and the gap shrinking.
+      const side = Math.sign(pb.x - pa.x), ua = va.body.linvel().x * side, ub = -vb.body.linvel().x * side;
+      if (Math.max(ua, ub) < 0.1 || ua + ub < 0.1) continue;
+      const ya = yields(va) && !va.yielding, yb = yields(vb) && !vb.yielding;
+      if (!ya && !yb) continue;
+      const giver = ya && yb ? (size(va) !== size(vb) ? (size(va) < size(vb) ? va : vb) : weight(va) <= weight(vb) ? va : vb) : ya ? va : vb;
+      const other = giver === va ? vb : va, gp = giver.body.translation();
+      giver.yielding = { to: other.id, phase: this.laneBlocked(giver) ? 'back' : 'pull', side: Math.sign(other.body.translation().x - gp.x), from: gp.x };
+      giver.hose.down = false;
+    }
+  }
+
+  /**
+   * A vehicle giving way: it backs away from the other until the back of the lane is clear (or
+   * it has backed as far as it will), pulls over, waits until the other is past, and pulls back
+   * out, when its program carries on where it was.
+   */
+  private yieldInput(v: Vehicle, dt: number) {
+    const y = v.yielding!, cfg = VEHICLE.pass, idle = { throttle: 0, tilt: 0, drill: false };
+    const other = this.vehicles.find((o) => o.id === y.to), p = v.body.translation();
+    // Past: the other is clear of it on the far side, or it has gone off another way.
+    const past = !other || (() => {
+      const q = other.body.translation(), gap = Math.abs(q.x - p.x) - v.geom.hw - other.geom.hw;
+      return (Math.sign(q.x - p.x) === -y.side && gap > 0.2) || gap > cfg.range + 1 || Math.abs(q.y - p.y) > cfg.sameLevel * 2;
+    })();
+    switch (y.phase) {
+      case 'back':
+        if (past) { y.phase = 'out'; return idle; }
+        if (!this.laneBlocked(v)) { y.phase = 'pull'; return idle; }
+        // Backed as far as it will: it waits in the lane, and the other squeezes by.
+        if (Math.abs(p.x - y.from) > cfg.backUp) { y.phase = 'wait'; return idle; }
+        return { ...idle, throttle: -y.side * 0.6 };
+      case 'pull':
+        v.lane = Math.min(1, v.lane + dt * cfg.speed);
+        if (v.lane >= 1) y.phase = 'wait';
+        return idle;
+      case 'wait':
+        if (past) y.phase = 'out';
+        return idle;
+      case 'out':
+        v.lane = Math.max(0, v.lane - dt * cfg.speed);
+        if (v.lane <= 0) {
+          v.yielding = null;
+          v.stuck.samples = [];
+          // Its program picks up its chip afresh, from wherever it ended up.
+          if (v.auto.running) v.auto.driven = true;
+        }
+        return idle;
+    }
   }
 
   // ---------------------------------------------------------------- pipes and wires
@@ -2011,7 +2333,7 @@ export class Game {
       colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
       this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
     });
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing, job: null });
+    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing, job: null, program: structuredClone(EMPTY_PROGRAM) });
     this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
     this.info(`Vehicle depot ${wing ? 'deployed' : 'built'}. Click it (or press Vehicle, V) to design a mining vehicle there.`, undefined, 'elated');
@@ -2035,6 +2357,7 @@ export class Game {
       : home || this.depots.find((d) => !this.vehicleOf(d)) || this.depots.find((d) => this.parkedAt(d));
     if (!depot) return this.nextVehicle();
     this.designing = depot.id;
+    this.programming = null;
     this.tutorialNote('open:designer');
   }
 
@@ -2269,12 +2592,25 @@ export class Game {
    * the last few seconds while it hardly moved. K.O.I. offers help once, until it gets going again.
    */
   private checkStuck(v: Vehicle, input: { throttle: number }) {
-    const st = v.stuck, p = v.body.translation(), cfg = VEHICLE.stuck;
-    st.samples.push({ t: this.time, held: input.throttle !== 0, x: p.x, y: p.y });
-    while (st.samples.length && st.samples[0].t < this.time - cfg.window) st.samples.shift();
+    const st = v.stuck, p = v.body.translation();
+    const stuck = this.stuckNow(v, input);
     // Moving freely again (well away from where help was offered): it can be offered again.
     if (st.offered && st.since && Math.hypot(p.x - st.since.x, p.y - st.since.y) > 2) { st.offered = false; st.since = null; }
-    if (st.offered || this.koiOffer || this.koiTalk) return;
+    if (st.offered || this.koiOffer || this.koiTalk || !stuck) return;
+    st.offered = true;
+    st.since = { x: p.x, y: p.y };
+    this.makeKoiOffer('stuck', 'Uh oh, looks like you\'re stuck! Let me know if you want a hand!', () => RECOVERY_TALK, 40);
+  }
+
+  /**
+   * Stuck detection, each frame for a vehicle being driven or running a program: completely under
+   * water, or the throttle held for most of the last few seconds while it hardly moved. Crawling
+   * along behind its drill as it cuts doesn't count as held.
+   */
+  private stuckNow(v: Vehicle, input: { throttle: number }) {
+    const st = v.stuck, p = v.body.translation(), cfg = VEHICLE.stuck;
+    st.samples.push({ t: this.time, held: input.throttle !== 0 && !(v.drilling && Number.isFinite(v.crawl)), x: p.x, y: p.y });
+    while (st.samples.length && st.samples[0].t < this.time - cfg.window) st.samples.shift();
     let held = 0;
     for (let n = 1; n < st.samples.length; n++) if (st.samples[n].held) held += st.samples[n].t - st.samples[n - 1].t;
     const xs = st.samples.map((s) => s.x), ys = st.samples.map((s) => s.y);
@@ -2284,10 +2620,7 @@ export class Game {
       return !!f && this.terrain.inBounds(i, j) && f[cellIndex(i, j) * 4] > 0.8;
     };
     const top = this.winchMount(v), submerged = wet(p.x, p.y) && wet(top.x, top.y);
-    if (!submerged && !(held > cfg.held && moved < cfg.moved)) return;
-    st.offered = true;
-    st.since = { x: p.x, y: p.y };
-    this.makeKoiOffer('stuck', 'Uh oh, looks like you\'re stuck! Let me know if you want a hand!', () => RECOVERY_TALK, 40);
+    return submerged || (held > cfg.held && moved < cfg.moved);
   }
 
   /**
@@ -2382,7 +2715,7 @@ export class Game {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
       body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
-      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0,
+      winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null,
     };
     this.vehiclesBuilt++;
     this.vehicles.push(v);
@@ -2747,7 +3080,12 @@ export class Game {
    */
   private updateVehicles(dt: number) {
     for (const v of [...this.vehicles]) {
-      const input = v === this.driving ? this.drive : v.demo ? this.demoInput(v, dt) : { throttle: 0, tilt: 0, drill: false };
+      if (v === this.driving && v.auto.running) v.auto.driven = true;
+      // Pulled over and then taken over by the player, or done giving way: back out into the lane.
+      if (v === this.driving) v.yielding = null;
+      if (!v.yielding && v.lane > 0) v.lane = Math.max(0, v.lane - dt * VEHICLE.pass.speed);
+      const input = v === this.driving ? this.drive : v.demo ? this.demoInput(v, dt) : v.yielding ? this.yieldInput(v, dt)
+        : v.auto.running ? this.autoInput(v, dt) : { throttle: 0, tilt: 0, drill: false };
       // Driving the other way reverses; only a turn (Q) points the drill the other way, and it holds
       // still while it turns.
       if (v.turn) {
@@ -2816,6 +3154,7 @@ export class Game {
       if (v.design.cargo === 'tank') this.updateHose(v, dt);
       if (v.winch.anchor) this.updateWinch(v, input, dt);
       if (v === this.driving) this.checkStuck(v, input);
+      else if (v.auto.running && !v.yielding && this.stuckNow(v, input)) { v.stuck.samples = []; v.auto.stuck = true; }
       v.drilling = input.drill && !v.turn && load < cap && v.design.drill !== 'none';
       if (input.drill && load >= cap && v.design.drill !== 'none') {
         // The drill is a toggle: a full bucket switches it off.
@@ -2991,6 +3330,7 @@ export class Game {
 
     if (this.intro.phase !== 'done' && !this.introHeld) this.updateIntro(dt);
     this.updateBots(dt);
+    this.updateTraffic();
     this.updateVehicles(dt);
     this.physics.timestep = dt;
     this.physics.step();

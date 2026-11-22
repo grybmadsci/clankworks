@@ -63,6 +63,7 @@ export function Designer({ game, onClose }: { game: HudState; onClose: () => voi
       <div className="tech-head">
         <h3>Vehicle Design Bureau</h3>
         <span className="sub">{refit ? `Refit ${refit.name}: change its parts, paying for what's added and getting back what comes off` : 'Draw up a vehicle, then build it at this depot'}</span>
+        {game.researched.includes('programming') && <button className="quiet" onClick={() => sim.call('openProgram', info.depotId)}>Program</button>}
         <button className="quiet" onClick={onClose}>Close <kbd>Esc</kbd></button>
       </div>
       <div className="designer-body">

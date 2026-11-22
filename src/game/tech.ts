@@ -68,6 +68,7 @@ export const TECHS: Tech[] = [
   { id: 'heavyFrame', branch: 'Vehicles', name: 'Heavy-duty frame', effect: 'A riveted iron frame rated for 3.5 t of fittings, on bigger rear tyres', cost: { ironBars: 4 }, ring: 1, track: 0, angle: 146 },
   { id: 'heavyEngine', branch: 'Vehicles', name: 'Heavy engine', effect: 'A bigger boiler with twin stacks and a flywheel: more than twice the torque', cost: { ironBars: 4 }, ring: 1, track: 0, angle: 164 },
   { id: 'largeBin', branch: 'Vehicles', name: 'Large bin', effect: 'A deep hopper for the long wheelbase, holding 75% more', cost: { plates: 6 }, requires: ['longChassis'], ring: 1, track: 1, angle: 62 },
+  { id: 'programming', branch: 'Vehicles', name: 'Circuit programming', effect: 'Vehicles can be programmed on a breadboard to run simple loops on their own (mining, hauling), between beacons set out with the Beacon tool (N)', cost: { plates: 6, ironBars: 2 }, ring: 1, track: 1, angle: 100 },
   { id: 'heavyDrill', branch: 'Vehicles', name: 'Heavy drill', effect: 'A tricone that cuts 75% faster, is slowed less by hard rock, and bores tall enough for an outpost', cost: { ironBars: 6 }, requires: ['drill1', 'heavyFrame'], ring: 1, track: 1, angle: 137 },
   { id: 'tipper', branch: 'Vehicles', name: 'Tipping bin', effect: 'Vehicles can tip their bin out on the spot (E), not only at the depot', cost: { ironBars: 4 }, requires: ['largeBin'], ring: 2, track: 0, angle: 58 },
   { id: 'bucket2', branch: 'Vehicles', name: 'Riveted hopper', effect: 'Vehicle buckets double again (160 cells)', cost: { ironBars: 6 }, requires: ['bucket1'], ring: 2, track: 0, angle: 88 },
@@ -129,6 +130,9 @@ export const DEPOT = {
  * `capacity` and starts with `start`; making power boils water off at `waterPerKJ`, so the more
  * the base draws, the faster it runs dry. Dry, it falls back to `trickle` kW from the core alone.
  */
+/** A beacon: a marker post on the floor that vehicle programs drive to (see program.ts). */
+export const BEACON = { cost: { plates: 1 } as Cost };
+
 export const BOILER = { capacity: 60, start: 60, maxOutput: 40, trickle: 5, waterPerKJ: 1 / 600, litres: 125 };
 
 /**
@@ -196,6 +200,12 @@ export const VEHICLE = {
    * `window`, while it moved less than `moved` (world units; half a metre of terrain).
    */
   stuck: { window: 5, held: 4, moved: 0.42 },
+  /**
+   * Passing (Game.updateTraffic): two vehicles closing head on within `range` of each other, one
+   * pulls `offset` toward the back wall at `speed` (lane widths a second) and waits; where a
+   * building stands on that side, it first backs up (no further than `backUp`) to a clear stretch.
+   */
+  pass: { range: 3, offset: 0.45, speed: 1.4, backUp: 8, sameLevel: 0.8 },
   /** How long recovering a vehicle to its depot takes, as its stages play out (s): to it, fading and dumping, back. */
   recover: { to: 1.2, fade: 1.4, back: 1.4 },
   /** Steepest pitch (radians) the wheels keep their grip at while driving uphill (see updateVehicles). */

@@ -217,6 +217,8 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 /* Strut warnings */
 .bubble.strut { font-size: 11px; padding: 3px 8px; }
 .bubble.strut::after { display: none; }
+.bubble.beacon-tag { padding: 1px 5px; border-radius: 3px; font: bold 10px/1.3 'Courier New', monospace; color: #2a1a08; background: linear-gradient(#e6c272, #b08840); border: 1px solid #5a4220; pointer-events: none; }
+.bubble.beacon-tag::after { display: none; }
 .bubble.strut.broken { background: #3a0c08; color: #ff9b85; border: 1px solid #e0442b; }
 .bubble.strut.risk { background: #2a2206; color: #ffd76b; border: 1px solid #d9a521; }
 
@@ -658,3 +660,97 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 /* A refit's refund, beside what it costs */
 .designer-act .refund { margin-left: 10px; color: #8fd65a; display: inline-flex; gap: 6px; align-items: center; }
 .driving .bucket.tank .bar div { background: #4fa3e0; }
+
+/* The breadboard: a vehicle program as bakelite chips on a wooden board, joined by jumper wires */
+.board-panel {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1150px; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
+  overflow: auto; z-index: 25; pointer-events: auto; padding: 16px 20px 14px; border: 3px solid #8a6a32; border-radius: 10px;
+  background: radial-gradient(ellipse at 30% 0%, #2a221b, #15110d 70%);
+  box-shadow: inset 0 0 0 1px #2a1e10, inset 0 0 0 4px #1a140e, inset 0 0 0 5px #5a4630, inset 0 0 50px rgba(0, 0, 0, 0.75), 0 14px 50px rgba(0, 0, 0, 0.7);
+}
+.board-panel .tech-head { gap: 12px; }
+.board-panel .tech-head .sub { color: var(--accent); font-size: 13px; letter-spacing: 0.05em; }
+.board-panel .status { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); max-width: 520px; }
+.board-panel .status .led { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3a1410; box-shadow: inset 0 0 2px #000, 0 0 0 1px #6b5636; }
+.board-panel .status.running { color: #a6ff7a; }
+.board-panel .status.running .led { background: #a6ff7a; box-shadow: 0 0 7px #6fe03a, 0 0 0 1px #6b5636; animation: tech-pilot-green 0.8s ease-in-out infinite alternate; }
+.board-panel .status.paused { color: #ffc050; }
+.board-panel .status.paused .led { background: #ffc050; }
+.board-panel .status.halted { color: #ff8a6a; }
+.board-panel .status.halted .led { background: #ff5a3a; box-shadow: 0 0 6px #ff3a1a, 0 0 0 1px #6b5636; }
+@keyframes tech-pilot-green { from { opacity: 0.55; } to { opacity: 1; } }
+.board-panel button { font: inherit; cursor: pointer; padding: 4px 12px; border-radius: 6px; color: var(--text); background: #5a4220; border: 1px solid var(--accent); }
+.board-panel button.quiet { background: transparent; border-color: var(--edge); color: var(--muted); }
+.board-panel button:disabled { opacity: 0.45; cursor: default; }
+.board-panel .tech-head button.run { font-weight: bold; letter-spacing: 0.15em; text-transform: uppercase; color: #2a1a08; border-color: #5a4220; background: linear-gradient(#e6c272, #b08840 55%, #8a6526); }
+.board-body { display: flex; gap: 14px; margin-top: 12px; align-items: flex-start; }
+.tray { width: 150px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+.tray h4 { margin: 0 0 2px; font-size: 10px; letter-spacing: 0.25em; text-transform: uppercase; color: #c9a050; }
+.tray .part { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 9px; text-align: left; border-radius: 4px; border: 1px solid #0c0907;
+  background: linear-gradient(#3a2a1e, #221811); box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.1), 0 2px 3px rgba(0, 0, 0, 0.6); }
+.tray .part b { font-size: 12px; color: #e9dfcf; }
+.tray .part span { font-size: 10px; color: var(--muted); }
+.tray .part:not(:disabled):hover { border-color: var(--accent); }
+.tray .part.unfit { opacity: 0.5; }
+.tray .hint { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+.board {
+  position: relative; flex: none; border-radius: 8px; cursor: default; user-select: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.18)),
+    linear-gradient(90deg, #6a4526, #7a5230 30%, #6e4828 60%, #7c5532);
+  box-shadow: inset 0 0 0 2px #3a2414, inset 0 0 0 4px #8a6a32, inset 0 0 30px rgba(0, 0, 0, 0.5), 0 3px 10px rgba(0, 0, 0, 0.7);
+}
+.board.wiring { cursor: crosshair; }
+.board svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.board .rail {
+  position: absolute; border-radius: 4px; background: linear-gradient(#d8b464, #a07a38 50%, #6a4e22);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.6), 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+.board .rail span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 10px; font-weight: bold; letter-spacing: 0.25em; text-transform: uppercase; color: #2a1a08; }
+.board .rail-pin { pointer-events: all; cursor: pointer; }
+.board .rail-pin line { stroke: #3a2a14; stroke-width: 3; }
+.board .rail-pin circle { stroke: #1a120a; stroke-width: 2; }
+.board .rail-pin text { font-size: 11px; font-weight: bold; fill: #2a1a08; }
+.board .rail-pin.armed circle, .board .chip .pin.armed i { box-shadow: 0 0 0 3px #fff; stroke: #fff; }
+/* Sockets: rows of holes where a chip can go */
+.board .socket { position: absolute; border-radius: 4px; border: 1px dashed rgba(30, 18, 8, 0.45);
+  background: radial-gradient(circle, rgba(20, 12, 6, 0.55) 1.6px, transparent 2.2px) 0 0 / 12px 12px; }
+.board .jumper { pointer-events: all; cursor: pointer; }
+.board .jumper path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.board .jumper .hit { stroke: transparent; stroke-width: 12; }
+.board .jumper .shadow { stroke: rgba(0, 0, 0, 0.45); stroke-width: 5; transform: translate(1px, 2px); }
+.board .jumper:hover path:last-child { stroke-width: 5; filter: brightness(1.3); }
+.board .pending { fill: none; stroke-width: 3; stroke-dasharray: 6 5; opacity: 0.9; }
+/* Chips: bakelite blocks with a brass input terminal on the left and pins down the right */
+.board .chip {
+  position: absolute; display: flex; flex-direction: column; border-radius: 5px; border: 1px solid #0a0705;
+  background: linear-gradient(#33241a, #1d140e); box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.12), 0 3px 6px rgba(0, 0, 0, 0.7);
+}
+.board .chip.moving { z-index: 3; opacity: 0.9; box-shadow: 0 10px 20px rgba(0, 0, 0, 0.7); }
+.board .chip.target { cursor: copy; }
+.board .chip.target:hover { box-shadow: 0 0 0 2px #73dcff, 0 3px 6px rgba(0, 0, 0, 0.7); }
+.board .chip.lit { box-shadow: 0 0 0 2px #6fe03a, 0 0 16px rgba(111, 224, 58, 0.45), 0 3px 6px rgba(0, 0, 0, 0.7); }
+.board .chip.held { box-shadow: 0 0 0 2px #f0a030, 0 3px 6px rgba(0, 0, 0, 0.7); }
+.board .chip header { display: flex; align-items: center; gap: 5px; padding: 5px 6px 4px 8px; cursor: grab; border-bottom: 1px solid #0a0705;
+  background: linear-gradient(#4a3424, #2e2016); border-radius: 5px 5px 0 0; }
+.board .chip header b { flex: 1; font-size: 12px; color: #f0d18a; letter-spacing: 0.03em; }
+.board .chip header .led { width: 7px; height: 7px; border-radius: 50%; background: #2a1410; box-shadow: 0 0 0 1px #6b5636; }
+.board .chip.lit header .led { background: #a6ff7a; box-shadow: 0 0 6px #6fe03a, 0 0 0 1px #6b5636; }
+.board .chip.held header .led { background: #ffc050; }
+.board .chip header button { padding: 0 4px; line-height: 1.2; font-size: 12px; border: none; background: none; color: #7a6a52; }
+.board .chip header button:hover { color: #e9dfcf; }
+.board .chip header .star.on { color: #ffd070; text-shadow: 0 0 6px #ffa020; }
+.board .chip .setting { padding: 6px 30px 4px 8px; font-size: 11px; color: #d8c8ae; }
+.board .chip .setting small { display: block; font-size: 10px; line-height: 1.25; color: var(--muted); }
+.board .chip select { font: inherit; font-size: 11px; padding: 2px 4px; color: var(--text); background: #120d09; border: 1px solid #6b5636; border-radius: 3px; }
+.board .chip .setting button { padding: 1px 6px; font-size: 11px; border-radius: 3px; background: #120d09; border-color: #6b5636; }
+.board .chip .secs, .board .chip .dig { display: flex; align-items: center; gap: 5px; }
+.board .chip .in { position: absolute; left: -15px; top: 44px; width: 12px; height: 12px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f0d18a, #a07a38 60%, #5a4220); box-shadow: 0 0 0 1px #1a120a; }
+.board .chip .pin { position: absolute; right: -15px; display: flex; align-items: center; gap: 4px; height: 16px; font-size: 10px; color: #c9b896; cursor: pointer; }
+.board .chip .pin i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px #1a120a, inset 0 0 2px rgba(0, 0, 0, 0.6); }
+.board .chip .pin:hover { color: #fff; }
+.board-foot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.board-foot.bad { color: #ff8a6a; }
+.driving h3 .program { margin-left: 10px; padding: 1px 8px; font-size: 11px; vertical-align: middle; }

@@ -4,6 +4,7 @@ import { TUTORIAL } from '../game/defs';
 import { FACE } from '../game/base';
 import { bucketTotal, type Depot, type Game } from '../game/Game';
 import { inspect, type Inspection } from '../game/inspect';
+import { programError } from '../game/program';
 import { BOILER, CONDITIONS, TECHS, type TechCondition, TURN_STYLES, designParts, researchTime, showroomRows } from '../game/tech';
 import { view } from '../render/Scene';
 import type { HudState, Ndc } from './protocol';
@@ -14,6 +15,18 @@ function ndc(x: number, y: number, z: number): Ndc {
   if (!view.camera) return { nx: 0, ny: 0 };
   v.set(x, y, z).project(view.camera);
   return { nx: v.x, ny: v.y };
+}
+
+/** The breadboard's view of the program open on it (Game.programming). */
+function programState(game: Game): HudState['program'] {
+  const d = game.depots.find((o) => o.id === game.programming);
+  if (!d) return null;
+  const v = game.vehicleOf(d), fit = v ? { drill: v.design.drill !== 'none', tank: v.design.cargo === 'tank' } : { drill: d.design.drill !== 'none', tank: d.design.cargo === 'tank' };
+  return {
+    depotId: d.id, program: d.program, fit,
+    error: programError(d.program, fit, new Set(game.beacons.map((b) => b.id))),
+    vehicle: v ? { name: v.name, running: v.auto.running, chip: v.auto.chip, resume: v.auto.resume, driven: v.auto.driven || game.driving === v && v.auto.running, halted: v.auto.halted } : null,
+  };
 }
 
 /** The Info tool's card, refreshed ten times a second rather than every frame. */
@@ -95,11 +108,11 @@ export function hudState(game: Game, now: number): HudState {
     log: game.log.slice(-8).map((l) => ({ id: l.id, kind: l.kind, text: l.text })),
     collapses: game.pendingCollapses.map((p) => ({ id: p.id, x: p.x, y: p.y, left: Math.max(0, p.due - game.time), ...ndc(p.x, p.y, 0) })),
     driving: d && {
-      id: d.id, name: d.name, bucket: { ...d.bucket }, load: bucketTotal(d), cap: game.bucketCap(d), pickup: d.pickup,
+      id: d.id, name: d.name, depotId: d.depotId, bucket: { ...d.bucket }, load: bucketTotal(d), cap: game.bucketCap(d), pickup: d.pickup,
       pickupDrones: game.bots.filter((b) => !b.dead && b.pickup === d.id).length, drill: game.drive.drill,
       bay: d.design.droneBay ? { drone: bay?.name ?? null, aboard: bay?.state === 'docked' } : null,
       winch: { state: d.winch.anchor ? 'hooked' : d.winch.aim ? 'aim' : 'off', len: d.winch.len, anchor: d.winch.anchor?.kind ?? null },
-      hasDrill: d.design.drill !== 'none', canTip: d.design.cargo !== 'tank' && game.researched.has('tipper'),
+      auto: d.auto.running, hasDrill: d.design.drill !== 'none', canTip: d.design.cargo !== 'tank' && game.researched.has('tipper'),
       tank: d.design.cargo === 'tank' ? {
         water: d.water, cap: d.stats.tank, litres: BOILER.litres,
         hose: d.hose.down ? (d.hose.port && d.hose.port.rate !== 0 ? 'down' : 'lowering') : d.hose.len > 0.02 ? 'reeling' : 'up',
@@ -123,6 +136,8 @@ export function hudState(game: Game, now: number): HudState {
       kind: game.serviceDrag.kind, length: (game.serviceDrag.path?.length ?? 0) * CELL, cost: game.serviceDrag.cost,
       error: game.serviceDrag.path ? (game.serviceDrag.cost > game.resources.plates ? 'Not enough copper plates' : undefined) : 'No way through: only along open cave',
     },
+    beacons: game.beacons.map((b) => ({ id: b.id, n: b.n, ...ndc(b.x, b.y + 0.7, -0.95) })),
+    program: programState(game),
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
     wings: { furnace: game.smelters.length > 0, depot: game.depots.some((p) => p.wing) },
     voice: game.voice && game.intro.phase === 'done' ? {
