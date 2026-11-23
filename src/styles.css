@@ -187,6 +187,12 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 .bubble.scan.copper { color: #fff1e6; background: #5a2a12; border-color: #ff9a6b; animation-name: scan-pulse-copper; }
 @keyframes scan-pulse-copper { from { box-shadow: 0 0 6px rgba(255, 140, 80, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5); } to { box-shadow: 0 0 18px rgba(255, 140, 80, 0.85), 0 2px 6px rgba(0, 0, 0, 0.5); } }
 @keyframes scan-pulse { from { box-shadow: 0 0 6px rgba(80, 190, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5); } to { box-shadow: 0 0 18px rgba(80, 190, 255, 0.85), 0 2px 6px rgba(0, 0, 0, 0.5); } }
+/* The boiler's alarm over its sight window: amber while it's low, red and quicker once it's dry */
+.bubble.boiler { font-size: 11px; padding: 3px 8px; pointer-events: none; color: #ffd76b; background: #2a2206; border: 1px solid #d9a521; animation: boiler-pulse 1.6s ease-in-out infinite alternate; }
+.bubble.boiler::after { border-top-color: #d9a521; }
+.bubble.boiler.dry { color: #ffb3a3; background: #3a0c08; border-color: #e0442b; animation-duration: 0.9s; }
+.bubble.boiler.dry::after { border-top-color: #e0442b; }
+@keyframes boiler-pulse { from { opacity: 0.75; } to { opacity: 1; } }
 .bubble.unstable { background: #2a2206; color: #ffd76b; border: 1px solid #d9a521; font-size: 11px; opacity: 0.9; }
 @keyframes collapse-pulse { from { box-shadow: 0 0 2px #ff6a2b; } to { box-shadow: 0 0 12px #ff6a2b; } }
 @media (max-width: 760px) {

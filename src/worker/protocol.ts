@@ -123,6 +123,8 @@ export interface HudState {
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
   /** Beacons (see Game.beacons), each tagged with its number where it stands. */
   beacons: ({ id: number; n: number } & Ndc)[];
+  /** The boiler's alarm (Game.boilerAlarm) and its water (percent), tagged over its sight window. */
+  boilerAlarm: null | ({ alarm: 'low' | 'dry'; percent: number } & Ndc);
   /** Where K.O.I.'s scans point during the Find water and More copper objectives (Game.scanHint). */
   scanHint: null | ({ x: number; y: number; what: 'water' | 'copper' } & Ndc);
   /**

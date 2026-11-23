@@ -52,7 +52,7 @@ export function Entities({ game }: { game: Game }) {
       {game.beacons.map((b) => <BeaconModel key={b.id} beacon={b} />)}
       <HeadLamps game={game} />
       <StrutLamps game={game} />
-      <LightPool center={() => game.view} />
+      <LightPool center={() => game.view} dim={() => game.boilerAlarm === 'dry'} />
       <ElectroPulse />
       <DrillHitboxes game={game} />
     </>

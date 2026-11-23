@@ -91,6 +91,7 @@ const FACE_DEMO_LINES: [Mood, string][] = [
   ['alarmed', 'CAVE-IN! Everybody look busy!'],
   ['elated', 'QUOTA MET! Management is mildly pleased!'],
   ['neutral', 'Ore in, plates out. The circle of life.'],
+  ['concerned', 'Is it me, or is the boiler sounding a bit hollow?'],
   ['sleepy', ''],
 ];
 
@@ -2002,6 +2003,17 @@ export class Game {
       this.researching.progress += (dt * b.ratio) / researchTime(TECHS.find((t) => t.id === this.researching!.id)!);
       if (this.researching.progress >= 1) this.finishResearch();
     }
+  }
+
+  /**
+   * The boiler's alarm, by its water: 'low' under BOILER.low, 'dry' under BOILER.dry (empty
+   * included). Its sight window pulses yellow or red, the HUD tags it, and once dry the lamps away
+   * from the middle of the view dim and K.O.I. looks concerned.
+   */
+  get boilerAlarm(): 'low' | 'dry' | null {
+    if (this.intro.phase !== 'done') return null;
+    const level = this.boiler.water / BOILER.capacity;
+    return level < BOILER.dry ? 'dry' : level < BOILER.low ? 'low' : null;
   }
 
   /** The base's warnings as the boiler's water runs down, once per threshold until it's topped up again. */

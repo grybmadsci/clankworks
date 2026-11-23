@@ -148,7 +148,11 @@ export const DEPOT = {
 /** A beacon: a marker post on the floor that vehicle programs drive to (see program.ts). */
 export const BEACON = { cost: { plates: 1 } as Cost };
 
-export const BOILER = { capacity: 60, start: 60, maxOutput: 40, trickle: 5, waterPerKJ: 1 / 600, litres: 125 };
+export const BOILER = {
+  capacity: 60, start: 60, maxOutput: 40, trickle: 5, waterPerKJ: 1 / 600, litres: 125,
+  /** Shares of capacity under which the boiler's alarm goes up (Game.boilerAlarm): low, then dry. */
+  low: 0.1, dry: 0.01,
+};
 
 /**
  * What each machine draws from the boiler while it works (kW). Short of power, every machine runs

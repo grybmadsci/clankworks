@@ -189,6 +189,6 @@ export const MATERIAL_KEY = [
 
 /**
  * How the base feels about what it's saying, which its face shows: 'sleepy' when it hasn't said
- * anything in a while.
+ * anything in a while, 'concerned' between lines while the boiler is dry.
  */
-export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'alarmed' | 'sleepy';
+export type Mood = 'neutral' | 'happy' | 'elated' | 'puzzled' | 'worried' | 'concerned' | 'alarmed' | 'sleepy';

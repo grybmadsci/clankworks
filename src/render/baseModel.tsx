@@ -9,7 +9,7 @@ import { gearGeometry } from './gear';
 import { rustMaterial } from './materials';
 import { WallMount } from './mount';
 import { PoolLight, type PooledLight } from './lightPool';
-import { DECK_HALF, HUB, PAD_X } from '../game/base';
+import { DECK_HALF, HUB, PAD_X, SIGHT } from '../game/base';
 import { BOILER } from '../game/tech';
 import { SightFrame, SightWater, type Slosh } from './sightGlass';
 
@@ -592,7 +592,9 @@ export function BaseModel({ game, at }: { game: Game; at: { x: number; y: number
   const shell = useMemo(() => shellWithWindow(KR, 1.4, core[0], core[1], 0.15), []);
   const small = useRef<THREE.Group>(null!);
   const smallGeo = useMemo(() => gearGeometry(0.06, 8, 0.03), []);
-  const traces = useMemo<V3[][]>(() => [[[0.88, PAD_Y - 0.05, -0.38], [0.86, 0.72, -0.36], [0.4, 0.52, KZ + KR + 0.1]]], []);
+  // The trace comes down from the deck to the shell right of the sight window, between the field
+  // coil and the band, where it has the face to itself.
+  const traces = useMemo<V3[][]>(() => [[[0.88, PAD_Y - 0.05, -0.38], [0.86, 0.72, -0.36], [0.56, 0.5, KZ + KR + 0.1]]], []);
   const turn = (a: number) => { small.current.rotation.z = -a * (14 / 8) + 0.2; };
   return (
     <>
@@ -624,24 +626,33 @@ export function BaseModel({ game, at }: { game: Game; at: { x: number; y: number
   );
 }
 
-/** The boiler's sight window, on its right between the field coils and over the engine: the opening and its centre. */
-const SIGHT = { x: 0.365, y: 0.52, w: 0.1, h: 0.22, f: 0.02 };
-
 /**
  * A tall sight window in the boiler's shell, its water at the boiler's level: simmering, with
  * bubbles rising from the core's heat while there's water to boil, and a ripple across the top.
+ * With the boiler's alarm up (Game.boilerAlarm) the glass pulses a dim yellow when it's low, and a
+ * dim red, quicker, when it's dry. The glow is always drawn (black, which adds nothing, when all's
+ * well), so its shader is compiled at the start rather than when the water first runs low.
  */
 function BoilerSight({ game }: { game: Game }) {
   const out = useMemo<Slosh>(() => ({ level: 0, slope: 0, amp: 0.0012, churn: 0.12, boil: 0 }), []);
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: 'black', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), []);
   const read = () => {
     out.level = Math.min(1, game.boiler.water / BOILER.capacity);
     out.boil = out.level > 0.002 ? 0.7 : 0;
     return out;
   };
+  useFrame(({ clock }) => {
+    const alarm = game.boilerAlarm, t = clock.elapsedTime;
+    if (!alarm) { glow.color.setRGB(0, 0, 0); return; }
+    const k = 0.5 - 0.5 * Math.cos(t * (alarm === 'dry' ? 5 : 3.2));
+    if (alarm === 'dry') glow.color.setRGB(0.55 * k, 0.06 * k, 0.03 * k);
+    else glow.color.setRGB(0.42 * k, 0.32 * k, 0.04 * k);
+  });
   return (
     <group position={[SIGHT.x, SIGHT.y, KZ + KR + 0.01]}>
       <SightFrame w={SIGHT.w} h={SIGHT.h} f={SIGHT.f} depth={0.09} body={M.ironDark} trim={COG} />
       <SightWater w={SIGHT.w} h={SIGHT.h} read={read} />
+      <mesh position={[0, 0, 0.004]} material={glow} userData={{ live: true }}><planeGeometry args={[SIGHT.w, SIGHT.h]} /></mesh>
     </group>
   );
 }

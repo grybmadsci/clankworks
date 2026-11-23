@@ -310,7 +310,7 @@ function Koi({ game, onChange }: { game: HudState; onChange: () => void }) {
         typed.textContent = full.slice(0, shown);
         rest.textContent = full.slice(shown);
       }
-      el.classList.remove('neutral', 'happy', 'elated', 'puzzled', 'worried', 'alarmed', 'sleepy');
+      el.classList.remove('neutral', 'happy', 'elated', 'puzzled', 'worried', 'concerned', 'alarmed', 'sleepy');
       el.classList.add(g.voice?.mood ?? (k.offer ? 'worried' : 'neutral'));
       el.style.display = text || st ? '' : 'none';
       // Over the face, kept on screen: pinned to the nearest edge, pointing back at it, when it's out of view.
@@ -843,6 +843,21 @@ function Bubbles() {
         el.textContent = s.broken ? '⚠ Strut not supporting' : '⚠ Dig will undermine strut';
         const p = toScreen(s, W, H);
         el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
+      }
+      // The boiler's alarm, over its sight window: low on water, then dry.
+      if (game.boilerAlarm) {
+        const b = game.boilerAlarm, id = 'boiler';
+        seen.add(id);
+        let el = els.get(id);
+        if (!el) {
+          el = document.createElement('div');
+          host.appendChild(el);
+          els.set(id, el);
+        }
+        el.className = `bubble boiler ${b.alarm}`;
+        el.textContent = b.alarm === 'dry' ? '⚠ Boiler dry: power at a trickle' : `⚠ Boiler low: ${Math.max(1, Math.round(b.percent))}% water`;
+        const p = toScreen(b, W, H);
+        el.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${p.y - 6}px)`;
       }
       // K.O.I.'s scan of what an objective is to find (water, then copper): pinned to the screen's
       // edge with an arrow pointing the way while it's off screen. Clicking it looks there.

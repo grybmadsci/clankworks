@@ -73,7 +73,11 @@ alone, so nothing stops, but everything crawls. The base warns as its water runs
 quarter, nearly dry, dry). The top bar's boiler gauge shows the water left and the power made
 against the power asked for; the Info card on the base says the same, and a tall sight window
 in the boiler's side shows its water at its level, simmering with bubbles while there's water to
-boil (`src/render/sightGlass.tsx`). Outposts' pads and vehicles' drone bays charge without it,
+boil (`src/render/sightGlass.tsx`). Under 10% water (`BOILER.low`) the boiler's alarm goes up
+(`Game.boilerAlarm`): the sight window's glass pulses a dim yellow and a tag over it gives the
+water left; under 1% (`BOILER.dry`), empty included, the glass pulses a dim red, quicker, the tag
+says it's dry, the lamps outside the middle third of the screen (across) dim to save what power
+there is (`LightPool`'s `dim`), and K.O.I. looks concerned between lines. Outposts' pads and vehicles' drone bays charge without it,
 for now.
 
 **Its face.** Left of the pad, the base wears K.O.I.'s face on a widescreen green phosphor scope in a
@@ -84,7 +88,8 @@ in a speech bubble over the face while its mouth moves, a few lines queued at mo
 kaomoji acting out the line's mood (`Mood` in `defs.ts`, `ANTICS` in `face.tsx`): putting on
 sunglasses when there's nothing much to say, waving at news, dancing when elated (an upgrade,
 research, the quota), sweating more and more at warnings, flailing at cave-ins, looking about at
-an order it can't carry out, and snoring after 40s of silence. It blinks and glances toward the
+an order it can't carry out, and snoring after 40s of silence; while the boiler's dry it frowns,
+glancing about, too uneasy to nod off. It blinks and glances toward the
 cursor. The **face demo** (`?level=faces`) shows the base with both wings out, talking through a
 line in each mood. The pad sits in the middle of the deck's room right of the scope (`PAD_X`).
 

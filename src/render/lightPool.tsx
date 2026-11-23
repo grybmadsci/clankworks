@@ -37,17 +37,25 @@ export function PoolLight({ ref, color, distance = 0, decay = 2, intensity = 1, 
 const POOL = 16;
 /** Lamps further than this (m) from the middle of the view never get a light. */
 const REACH = 40;
-const at = new THREE.Vector3();
+const at = new THREE.Vector3(), seen = new THREE.Vector3();
+/** How bright a dimmed light is kept, and how fast lights dim or come back (per second). */
+const DIMMED = 0.15, DIM_RATE = 1.2;
 /** In the scene and not hidden by any of its parents. */
 function shown(o: THREE.Object3D | null): boolean {
   for (; o; o = o.parent) { if (!o.visible) return false; if ((o as THREE.Scene).isScene) return true; }
   return false;
 }
 
-export function LightPool({ center }: { center: () => { x: number; y: number } }) {
+/**
+ * While `dim()` says so (the boiler is dry, so the base saves what power it has), lights outside
+ * the middle third of the screen, across, ease down to DIMMED, leaving a pool of light where the
+ * player is looking.
+ */
+export function LightPool({ center, dim }: { center: () => { x: number; y: number }; dim?: () => boolean }) {
   const lights = useRef<(THREE.PointLight | null)[]>([]);
-  const slots = useMemo(() => Array.from({ length: POOL }, () => ({ light: null as PooledLight | null, level: 0 })), []);
-  useFrame((_, dt) => {
+  const slots = useMemo(() => Array.from({ length: POOL }, () => ({ light: null as PooledLight | null, level: 0, shade: 1 })), []);
+  useFrame(({ camera }, dt) => {
+    const dimming = dim?.() ?? false;
     const c = center();
     const nearest = new Set([...wanted].filter((l) => l.intensity > 0.001 && shown(l))
       .map((l) => { l.getWorldPosition(at); return { l, d: Math.hypot(at.x - c.x, at.y - c.y) }; })
@@ -66,13 +74,17 @@ export function LightPool({ center }: { center: () => { x: number; y: number } }
       if (!free) break;
       free.light = l;
       free.level = 0;
+      free.shade = dimming ? DIMMED : 1;
     }
     lights.current.forEach((p, n) => {
       if (!p) return;
       const { light, level } = slots[n];
-      p.intensity = light ? light.intensity * level : 0;
-      if (!light) return;
+      if (!light) { p.intensity = 0; return; }
       light.getWorldPosition(p.position);
+      const side = dimming && Math.abs(seen.copy(p.position).project(camera).x) > 1 / 3;
+      const s = slots[n];
+      s.shade = side ? Math.max(DIMMED, s.shade - dt * DIM_RATE) : Math.min(1, s.shade + dt * DIM_RATE);
+      p.intensity = light.intensity * level * s.shade;
       p.color.copy(light.color);
       p.distance = light.distance;
       p.decay = light.decay;

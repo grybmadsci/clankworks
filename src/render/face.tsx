@@ -32,14 +32,18 @@ interface Rig {
 
 const MOODS: Record<Mood, { shake: number; bounce: number }> = {
   neutral: { shake: 0, bounce: 0 }, happy: { shake: 0, bounce: 0 }, elated: { shake: 0, bounce: 1 }, puzzled: { shake: 0, bounce: 0 },
-  worried: { shake: 0.15, bounce: 0 }, alarmed: { shake: 1, bounce: 0 }, sleepy: { shake: 0, bounce: 0 },
+  worried: { shake: 0.15, bounce: 0 }, concerned: { shake: 0, bounce: 0 }, alarmed: { shake: 1, bounce: 0 }, sleepy: { shake: 0, bounce: 0 },
 };
 
-/** What the base feels and whether it's mid-sentence: its line's mood, else neutral, else sleepy. */
+/**
+ * What the base feels and whether it's mid-sentence: its line's mood, else concerned while the
+ * boiler is dry (too uneasy to nod off), else neutral, else sleepy.
+ */
 function moodOf(game: Game): { mood: Mood; talking: boolean } {
   if (game.intro.phase === 'drill') return { mood: 'worried', talking: false };
   const v = game.voice;
   if (v) return { mood: v.mood, talking: game.time < v.talkUntil };
+  if (game.boilerAlarm === 'dry') return { mood: 'concerned', talking: false };
   return { mood: game.time - game.lastSpoke > 40 ? 'sleepy' : 'neutral', talking: false };
 }
 
@@ -87,6 +91,8 @@ const ANTICS: Record<Mood, { beat: number; frames: string[] }> = {
   elated: { beat: 0.25, frames: ['\\(^o^)/', '_(^o^)_', '\\(^o^)/', '~(^o^)~'] },
   puzzled: { beat: 0.7, frames: ['(・・ )?', '( ・・)?', '(・・ )??'] },
   worried: { beat: 0.6, frames: ['(・_・;)', '(・_・;;)', '(・_・;;;)'] },
+  // Brows knit, glancing about and back: uneasy rather than flustered.
+  concerned: { beat: 1.2, frames: ['(´・_・`)', '(´・_・`)', '( ´・_・)', '(´・_・`)', '(・_・` )'] },
   alarmed: { beat: 0.12, frames: ['ヽ(°〇°)ﾉ', 'ヽ(°□°)ﾉ'] },
   sleepy: { beat: 0.8, frames: ['(-_-) z', '(-_-) zZ', '(-_-) zZz', '(-.-) zZ'] },
 };

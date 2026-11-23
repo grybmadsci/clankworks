@@ -19,6 +19,11 @@ export const MAIN_PADS = 1;
 export const FACE = { x: -0.38, w: 0.9, top: HUB.h + 0.52, scale: 1.25 };
 /** Half the landing deck's width (see PadDeck). */
 export const DECK_HALF = 0.95;
+/**
+ * The boiler's sight window (from the base's origin): its opening's centre, size and bezel. The
+ * HUD's boiler alarm hangs over it.
+ */
+export const SIGHT = { x: 0.365, y: 0.52, w: 0.1, h: 0.22, f: 0.02 };
 /** Where the pad is on the deck, from the base's centre: in the middle of the room right of the face. */
 export const PAD_X = (FACE.x + (FACE.w * FACE.scale) / 2 + DECK_HALF) / 2;
 
