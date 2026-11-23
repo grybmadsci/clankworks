@@ -123,8 +123,8 @@ export interface HudState {
   bubbles: ({ id: number; text: string; ttl: number } & Ndc)[];
   /** Beacons (see Game.beacons), each tagged with its number where it stands. */
   beacons: ({ id: number; n: number } & Ndc)[];
-  /** Where K.O.I.'s scans say the nearest water is, during the Find water objective (Game.waterHint). */
-  waterHint: null | ({ x: number; y: number } & Ndc);
+  /** Where K.O.I.'s scans point during the Find water and More copper objectives (Game.scanHint). */
+  scanHint: null | ({ x: number; y: number; what: 'water' | 'copper' } & Ndc);
   /**
    * The breadboard, while it's open on a depot's vehicle program: the program, the vehicle out
    * running it (if any) and what it's doing, what it's fitted with, and why it can't run, if it can't.

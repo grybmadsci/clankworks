@@ -147,7 +147,7 @@ export function hudState(game: Game, now: number): HudState {
     },
     beacons: game.beacons.map((b) => ({ id: b.id, n: b.n, ...ndc(b.x, b.y + 0.7, -0.95) })),
     program: programState(game),
-    waterHint: (() => { const w = game.waterHint; return w && { ...w, ...ndc(w.x, w.y, 0) }; })(),
+    scanHint: (() => { const w = game.scanHint; return w && { ...w, ...ndc(w.x, w.y, 0) }; })(),
     bubbles: game.bubbles.map((b) => ({ id: b.id, text: b.text, ttl: b.ttl, ...ndc(b.x, b.y + 0.45, Z_ACTORS) })),
     wings: { furnace: game.smelters.length > 0, depot: game.depots.some((p) => p.wing) },
     voice: game.voice && game.intro.phase === 'done' ? {

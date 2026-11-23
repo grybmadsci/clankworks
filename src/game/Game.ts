@@ -26,6 +26,8 @@ type Vec = { x: number; y: number };
 const BOT_RADIUS = 0.14;
 const BOT_SPEED = 2.2;
 const DRILL_RATE = 3.2;
+/** Rows under the start cavern's floor that copper must be to count as found for More copper (the start's deposit is above it). */
+const COPPER_BELOW = 8;
 /** Mining-laser range. */
 const DRILL_REACH = 1.2;
 /** How close (world units) a drone's route gets to a dig target, so it can see it to cut it. */
@@ -169,7 +171,8 @@ export interface Debris {
  * can stretch to and no longer hold anything up; `atRisk` ones would be, once pending dig orders
  * are done.
  */
-export interface Strut { id: number; i: number; j0: number; j1: number; broken: boolean; atRisk: boolean }
+/** A steel strut in column `i`, rows j0..j1; `cost` is the scrap it took, all of which Scrap gives back. */
+export interface Strut { id: number; i: number; j0: number; j1: number; broken: boolean; atRisk: boolean; cost: number }
 /**
  * A smelter. While `crafting`, `smeltTimer` counts up to SMELT.time and the batch's ore has
  * already been taken; `hotUntil` keeps it glowing a little after a batch.
@@ -399,6 +402,8 @@ export class Game {
    * the boiler (`waterSupplied`).
    */
   foundWater = false;
+  /** Copper found below the base (a cell of it revealed well under the cavern's floor): the step after the water arc. */
+  foundCopper = false;
   waterHauled = 0;
   waterPumped = 0;
   get waterSupplied() { return this.waterPumped >= WATER_SUPPLY; }
@@ -553,14 +558,14 @@ export class Game {
     this.terrain.structuralDirty = null;
     this.deepestY = layout.depot.y;
     this.reveal(layout.depot.x, layout.depot.y + 1, 9);
-    this.reveal(layout.grotto.x, layout.grotto.y + 1, 4);
 
     this.spawnBot(false);
-    // The base cavern struts from worldgen become real struts.
+    // The base cavern struts from worldgen become real struts, as if bought: scrapped, they give
+    // back what a strut costs.
     for (const i of layout.strutCols) {
       let j0 = -1, j1 = -1;
       for (let j = 0; j < H; j++) if (this.terrain.strut[cellIndex(i, j)]) { if (j0 < 0) j0 = j; j1 = j; }
-      if (j0 >= 0) this.struts.push({ id: nextId++, i, j0, j1, broken: false, atRisk: false });
+      if (j0 >= 0) this.struts.push({ id: nextId++, i, j0, j1, broken: false, atRisk: false, cost: COST.strut.scrap });
     }
     this.info('Drilling down to the dig site…');
   }
@@ -584,6 +589,7 @@ export class Game {
     this.skipIntro();
     this.skipTutorial();
     for (const r of Object.keys(this.resources) as Resource[]) this.resources[r] = 100;
+    this.digDepotSite();
     this.deployFurnace();
     this.deployDepot();
     this.voiceQueue = [];
@@ -801,6 +807,7 @@ export class Game {
         marks[k] |= EXPLORED_BIT;
         changed = true;
         if (!this.foundWater && this.gpu && this.gpu.fluidSnapshot[k * 4] > 0.5 && this.intro.phase === 'done') this.waterFound();
+        if (!this.foundCopper && t.material[k] === Mat.Copper && t.density[k] > 0.5 && j < toCell(this.layout.depot.y) - COPPER_BELOW && this.intro.phase === 'done') this.copperFound();
       }
     }
     if (changed) t.touchMarks(Math.floor(ci - r), Math.floor(cj - r), Math.ceil(ci + r), Math.ceil(cj + r));
@@ -992,19 +999,22 @@ export class Game {
   }
 
   /**
-   * Where K.O.I.'s scans put the nearest water, while the Find water step is on and none has been
-   * found: the HUD points the way to it from the screen's edge.
+   * Where K.O.I.'s scans point, while an objective is to find something: the nearest water during
+   * Find water, the copper deposit below the base during More copper. The HUD points the way to it
+   * from the screen's edge until it's found.
    */
-  get waterHint() {
-    if (this.foundWater || TUTORIAL[this.tutorial.step]?.title !== 'Find water') return null;
-    const d = this.layout.depot;
-    let best: Vec | null = null, bestD = Infinity;
-    for (const p of this.layout.pockets) {
-      if (p.fluid !== Fluid.Water) continue;
-      const at = { x: (p.x + 0.5) * CELL, y: (p.y + 0.5) * CELL }, dd = dist(at, d);
-      if (dd < bestD) { bestD = dd; best = at; }
+  get scanHint(): { x: number; y: number; what: 'water' | 'copper' } | null {
+    const step = TUTORIAL[this.tutorial.step]?.title, d = this.layout.depot;
+    const nearest = (spots: Vec[]) => spots.reduce<Vec | null>((best, p) => (!best || dist(p, d) < dist(best, d) ? p : best), null);
+    if (step === 'Find water' && !this.foundWater) {
+      const at = nearest(this.layout.pockets.filter((p) => p.fluid === Fluid.Water).map((p) => ({ x: (p.x + 0.5) * CELL, y: (p.y + 0.5) * CELL })));
+      return at && { ...at, what: 'water' };
     }
-    return best;
+    if (step === 'More copper' && !this.foundCopper) {
+      const at = nearest(this.layout.deposits.filter((p) => p.mat === Mat.Copper && p.y < d.y - COPPER_BELOW * CELL));
+      return at && { x: at.x, y: at.y, what: 'copper' };
+    }
+    return null;
   }
 
   /** Move to the next step (when its checklist is complete, or the player skips it). */
@@ -1837,11 +1847,11 @@ export class Game {
     this.boilerInflow += (inflow / Math.max(dt, 1e-3) - this.boilerInflow) * Math.min(1, dt * 0.5);
   }
 
-  /** Scrap a span of pipe or wire: half its copper comes back. */
+  /** Scrap a span of pipe or wire: all its copper comes back. */
   private scrapSpan(id: number) {
     const s = this.lines.spans.get(id);
     if (!s) return;
-    const back = Math.round(serviceCost(s.kind, this.lines.length(s)) / 2);
+    const back = serviceCost(s.kind, this.lines.length(s));
     this.lines.remove(id);
     this.resources.plates += back;
     this.entityVersion++;
@@ -2015,6 +2025,12 @@ export class Game {
     }
   }
 
+  /** Copper revealed well below the cavern's floor: more to mine once the start's deposit runs out. */
+  private copperFound() {
+    this.foundCopper = true;
+    this.info('Copper, down there! A good seam of it. Worth the trip, once the deposit by the depot runs low.', undefined, 'happy');
+  }
+
   /** The first water revealed: K.O.I. is delighted. */
   private waterFound() {
     this.foundWater = true;
@@ -2170,7 +2186,6 @@ export class Game {
       if (on && !this.inDigRange(cellCenter(i), cellCenter(j))) { outOfRange = true; continue; }
       if (!on && !(marks[k] & DIG_BIT)) continue;
       marks[k] = on ? marks[k] | DIG_BIT : marks[k] & ~(DIG_BIT | REACH_BIT);
-      if (on && this.terrain.material[k] === Mat.Copper) this.tutorialNote('order:copper');
       if (on) this.marked.add(k); else this.marked.delete(k);
       changed = true;
     }
@@ -2246,27 +2261,28 @@ export class Game {
     return this.struts.find((s) => Math.abs(s.i - i) <= 1 && y >= s.j0 * CELL - 0.2 && y <= (s.j1 + 1) * CELL + 0.2);
   }
 
-  /** Take a strut down (the one round (x, y), or `s`) for half its scrap back. Whatever it held up is re-checked. */
+  /** Take a strut down (the one round (x, y), or `s`) for all its scrap back. Whatever it held up is re-checked. */
   scrapStrut(x: number, y: number, s = this.strutAt(x, y)) {
     if (!s) return this.warn('No strut there to scrap.', 'hints');
     const t = this.terrain;
     if (!s.broken) for (let j = s.j0; j <= s.j1; j++) t.strut[cellIndex(s.i, j)] = 0;
     this.struts = this.struts.filter((o) => o !== s);
-    this.resources.scrap += 1;
+    this.resources.scrap += s.cost;
     const r = t.structuralDirty, i0 = s.i - 2, i1 = s.i + 2, j0 = s.j0 - 2, j1 = s.j1 + 2;
     t.structuralDirty = r ? { i0: Math.min(r.i0, i0), j0: Math.min(r.j0, j0), i1: Math.max(r.i1, i1), j1: Math.max(r.j1, j1) } : { i0, j0, i1, j1 };
     this.pendingCheckAt = 0;
     this.entityVersion++;
-    this.info('Strut scrapped (+1 scrap).');
+    this.info(`Strut scrapped (+${s.cost} scrap).`);
     this.gpu?.burst((s.i + 0.5) * CELL, (s.j0 + s.j1 + 1) * CELL / 2, 40, ParticleKind.Spark, 2.5, 0.3);
   }
 
   placeStrut(x: number, y: number) {
     const t = this.terrain;
     const { i, j0, j1, error } = this.strutSite(x, y);
-    if (error || !this.pay(this.strutCost)) return this.warn(error ?? `Insufficient scrap for a strut (${this.strutCost.scrap}).`, 'hints');
+    const cost = this.strutCost;
+    if (error || !this.pay(cost)) return this.warn(error ?? `Insufficient scrap for a strut (${cost.scrap}).`, 'hints');
     for (let j = j0; j <= j1; j++) t.strut[cellIndex(i, j)] = 1;
-    this.struts.push({ id: nextId++, i, j0, j1, broken: false, atRisk: false });
+    this.struts.push({ id: nextId++, i, j0, j1, broken: false, atRisk: false, cost: cost.scrap });
     // A strut may have saved cracking rock; re-evaluate straight away.
     this.pendingCheckAt = 0;
     this.entityVersion++;
@@ -2362,10 +2378,10 @@ export class Game {
     this.gpu?.burst((g.i0 + g.i1 + 1) * CELL / 2, (g.j + 0.5) * CELL, 40, ParticleKind.Spark, 2.5, (g.i1 - g.i0) * CELL / 2);
   }
 
-  /** Take a girder down for half its plates back. */
+  /** Take a girder down for all its plates back. */
   scrapGirder(g: Girder) {
     this.removeGirder(g);
-    const back = Math.floor(g.cost / 2);
+    const back = g.cost;
     this.resources.plates += back;
     this.info(`Girder scrapped (+${back} plates).`);
   }
@@ -2521,10 +2537,10 @@ export class Game {
     this.entityVersion++;
   }
 
-  /** Take a ramp down for half its plates back. */
+  /** Take a ramp down for all its plates back. */
   scrapRamp(r: Ramp) {
     this.removeRamp(r);
-    const back = Math.floor(r.cost / 2);
+    const back = r.cost;
     this.resources.plates += back;
     this.info(`Ramp scrapped (+${back} plates).`);
   }
@@ -2609,9 +2625,10 @@ export class Game {
    * Where a vehicle depot would stand for a click at (x, y), and why it can't, if it can't. The
    * platform sits on the highest ground under the shed, on a foundation down to the lowest
    * (`foot`). `sides` is, left then right, the ramp down (or up) to the ground, or null where there
-   * is no ground within reach beside it, or no headroom, and it gets a fence instead.
+   * is no ground within reach beside it, or no headroom, and it gets a fence instead. `free`
+   * leaves out whether it's affordable (only where it can go).
    */
-  depotSite(x: number, y: number, wing = false): DepotSite {
+  depotSite(x: number, y: number, wing = false, free = false): DepotSite {
     const t = this.terrain;
     const i = toCell(x);
     let j = toCell(y);
@@ -2675,7 +2692,7 @@ export class Game {
       if (best) sides[n] = { run: best.run, y: best.y };
     });
     if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${metres(DEPOT.climb).toFixed(1)}m up or down at one end at least, to ramp down (or up) to.` };
-    if (!this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
+    if (!free && !this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
     return site;
   }
 
@@ -3651,6 +3668,26 @@ export class Game {
     if (site.error) return this.warn(`The depot can't unfold there: ${site.error.charAt(0).toLowerCase()}${site.error.slice(1)}`, 'hints');
     this.placeDepot(site.x, site.y + 0.1, true);
     if (this.depots.some((o) => o.wing)) this.gpu?.burst(site.x - 0.6, site.y + 0.6, 12, ParticleKind.Steam, 0.8, 0.3);
+  }
+
+  /**
+   * Whether the base's depot could unfold now, cost aside: the start cavern stops short of its
+   * site, which the tutorial has the player level first (see worldgen).
+   */
+  get depotSiteClear() {
+    if (this.depots.some((o) => o.wing)) return true;
+    const d = this.layout.depot;
+    return !this.depotSite(d.x + WINGS.depot, d.y + 0.1, true, true).error;
+  }
+
+  /** Dig out the depot's site at once, as levelling it would (the face demo, and tests). */
+  digDepotSite() {
+    const d = this.layout.depot, t = this.terrain, j0 = toCell(d.y), cells: number[] = [];
+    for (let j = j0; j < j0 + 7; j++) for (let i = toCell(d.x + 1.9); i <= toCell(d.x + 5.8); i++) {
+      const k = cellIndex(i, j);
+      if (t.density[k] > 0 && t.material[k] !== Mat.Bedrock) cells.push(k);
+    }
+    t.clearCells(cells);
   }
 
   buildBot() {

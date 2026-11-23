@@ -24,7 +24,7 @@ const ORDERS: ToolDef[] = [
   { id: 'dig', key: '1', label: 'Dig', hint: 'Paint rock for the drones to mine, inside the dashed range ring. Amber hatching: drones can reach it. Red: no access yet' },
   { id: 'level', key: 'L', label: 'Level', hint: 'Dig everything in the brush down to the lowest ground under it when you click: drag to carve a level floor at that height' },
   { id: 'cancel', key: '2', label: 'Cancel', hint: 'Erase dig designations' },
-  { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down whatever you point at (it lights up red): a strut (1 scrap back), a girder, ramp, pump or line (half back), a beacon, or a vehicle for its full cost; its bucket spills onto the ground' },
+  { id: 'scrap', key: 'X', label: 'Scrap', hint: 'Take down whatever you point at (it lights up red) for everything it cost back: a strut, girder, ramp, pump, beacon, span of pipe or wire, or a vehicle (its bucket spills onto the ground)' },
 ];
 const BUILDINGS: ToolDef[] = [
   { id: 'strut', key: '3', label: 'Strut', hint: 'Floor-to-ceiling steel support up to 4m; stretches when its ends are dug out; braces cracking rock (2 scrap, 1 with Pressed struts)' },
@@ -550,7 +550,8 @@ function ToolGroup({ title, hint, children }: { title: string; hint?: string; ch
 const PRICES: Partial<Record<Tool | 'drone' | 'vehicle' | 'furnace' | 'depot', { cost: Record<string, number>; refund?: boolean }>> = {
   furnace: { cost: COST.smelter },
   drone: { cost: COST.bot },
-  scrap: { cost: { scrap: 1 }, refund: true },
+  // A strut's refund, as the commonest thing scrapped: everything gives back what it cost.
+  scrap: { cost: COST.strut, refund: true },
   outpost: { cost: OUTPOST.cost as Record<string, number> },
   girder: { cost: { plates: GIRDER.platesPerMetre } },
   ramp: { cost: { plates: GIRDER.platesPerMetre } },
@@ -843,16 +844,16 @@ function Bubbles() {
         const p = toScreen(s, W, H);
         el.style.transform = `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`;
       }
-      // K.O.I.'s scan of the nearest water, while it's the objective: pinned to the screen's edge
-      // with an arrow pointing the way while it's off screen. Clicking it looks there.
-      if (game.waterHint) {
-        const w = game.waterHint, id = 'water';
+      // K.O.I.'s scan of what an objective is to find (water, then copper): pinned to the screen's
+      // edge with an arrow pointing the way while it's off screen. Clicking it looks there.
+      if (game.scanHint) {
+        const w = game.scanHint, id = `scan-${w.what}`, name = w.what === 'water' ? 'Water' : 'Copper';
         seen.add(id);
         let el = els.get(id);
         if (!el) {
           el = document.createElement('div');
-          el.className = 'bubble scan';
-          el.title = 'K.O.I.\'s scans: water this way. Click to look';
+          el.className = `bubble scan ${w.what}`;
+          el.title = `K.O.I.'s scans: ${w.what} this way. Click to look`;
           el.onclick = () => sim.goto(w.x, w.y);
           host.appendChild(el);
           els.set(id, el);
@@ -867,7 +868,7 @@ function Bubbles() {
           sx = cx + dx * k; sy = cy + dy * k;
           arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
         }
-        el.textContent = off ? `${arrow} Water` : `${arrow} Water, by my scans`;
+        el.textContent = off ? `${arrow} ${name}` : `${arrow} ${name}, by my scans`;
         el.classList.toggle('offscreen', off);
         el.style.transform = `translate(-50%, -50%) translate(${sx}px, ${sy}px)`;
       }

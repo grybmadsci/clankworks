@@ -38,15 +38,20 @@ K.O.I. can also hold a conversation (`Game.koiConverse`): lines the player click
 can make an offer (`makeKoiOffer`), which waits in the bubble to be taken up (Yes, please) or
 turned down; taking it up starts the conversation the offer brings.
 
-Objectives follow: order a dig on copper ore and deliver 5 ore, deploy the furnace and make 3
-plates, then save 4 plates and deploy the vehicle depot. Then the water arc, the early game's
+Objectives follow: **clear a site for the depot** (the start cavern stops just right of the
+boiler; pick Level and flatten the dirt beyond it, about 5m out, `Game.depotSiteClear`, and
+deliver 5 ore from the copper in it), deploy the furnace and make 3 plates, then save 4 plates
+and deploy the vehicle depot onto the levelled ground. Then the water arc, the early game's
 goal: the boiler is drinking its reserve, so **find water** (build a vehicle and explore until a
-pocket of water is revealed: the first, an ice-rimmed aquifer down and to the right of the start,
-is out of the base's sight; K.O.I.'s scans point the way to the nearest water with a blue tag
-pinned to the screen's edge, `Game.waterHint`, until it's found), **get a water tank** (research it, then refit the vehicle with one),
+pocket of water is revealed: the first, an ice-rimmed aquifer off to the right of the start, its
+top about level with the cavern's floor, is out of the base's sight; K.O.I.'s scans point the way
+to the nearest water with a blue tag pinned to the screen's edge, `Game.scanHint`, until it's found), **get a water tank** (research it, then refit the vehicle with one),
 **haul water** (1,000 litres into the boiler by tank), and finally **pump and pipe** it (hang a
 pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be
-researched until that's done (`Game.waterSupplied`). Objectives draw no pointer lines and can't be skipped.
+researched until that's done (`Game.waterSupplied`). Then **more copper**: the start's deposit
+won't last, so K.O.I.'s scans point (a copper tag this time) to a richer seam well below the
+base, and suggest ramps to get down to it and back (`Game.foundCopper`: copper revealed well under
+the cavern's floor). Objectives draw no pointer lines and can't be skipped.
 You start with one drone and no plates.
 
 The base is a steam boiler powered by quantum energy, a bit worse for wear
@@ -89,14 +94,21 @@ on the left, beyond the stockpile racks, and smelts the stockpile. **Depot** (`7
 ramped down to the floor at both ends, the left ramp running in front of the boiler. Every depot
 is 2m wide, so even the long chassis fits on it bin to drill tip with both ends fenced; a vehicle is
 built centred on its deck by that whole length. Either can be
-deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern (10m
-of floor) has three struts, clear of them: one between the racks and the furnace, one a little
-right of the boiler and one as far beyond the depot's shed, a small gap either side of it. Against the boiler's left end, the **stockpile** is an iron rack on the wall
+deployed once; a furnace lost to a cave-in or magma can be deployed again. The start cavern (9m
+of floor, from just past the furnace, where Carl lies, to just past the boiler) has three struts,
+set out with the wings so the row along its floor is evenly spaced, about half a unit between
+each: one left of the furnace, one between it and the racks, one between the boiler and the
+depot's shed. The depot's site beyond is soft dirt under a granite roof, levelled by the player
+(the tutorial's first objective). Against the boiler's left end, the **stockpile** is an iron rack on the wall
 with two decks of pallets, one per resource, colour-tagged: heaps of copper, iron and titanium ore
 and scrap in low collars below, stacked copper plates and criss-crossed iron and titanium ingots
 above, each filling as the stock grows (`src/render/stockpile.tsx`).
 
-**Ores and expansion.** Copper ore lies around the starting cavern. Iron ore starts at the edge of
+**Ores and expansion.** Near the base there's one copper deposit, in the depot's site: about 70
+ore, enough for the depot, the first vehicle, the water arc and a few early projects. Every other
+bit of copper lies below the cavern's floor, none of it within 12m of the base, so more copper
+means going down for it (a richer seam lies about 13m below, which K.O.I. points to once the water's
+flowing). Iron ore starts at the edge of
 the starting dig range and becomes common further out; titanium ore only appears 28m or more from
 the start, and deeper. The furnace cooks whichever ore you have most of: copper into plates
 (2.5 s), iron into iron bars (4 s), titanium into titanium bars (6 s). To reach further, build an
@@ -157,7 +169,7 @@ raise or lower it; it swings slowly, carrying whatever is on it. It won't come d
 vehicle: lowering is refused with one underneath, and one that drives under it on the way down
 stops it short until it's clear (`rampObstacle`). The hologram and label show
 where it will rest, and warn when it's steeper than 26° (a loaded vehicle may not climb it). It
-costs as a girder of its length plus 2 plates for the hinge, scraps for half, and falls to pieces
+costs as a girder of its length plus 2 plates for the hinge, scraps for its full cost, and falls to pieces
 if its hinge's floor is dug away.
 
 **Pipes and wires** are service lines hung on the back wall point to point (`src/game/services.ts`,
@@ -179,7 +191,7 @@ dot marks any node or span the pointer would snap to. A line joins a building th
 building's cells, but the ports are where to aim. A span runs only through open cells: rubble
 settling into a cell cuts any span through it there, leaving what's either side, and so does
 falling rock where it lands; the base warns when a line is cut. Scrap takes down the span it
-points at (lit up red), for half its copper back. The Pipe and Wire tools (and the Pump) work
+points at (lit up red), for all its copper back. The Pipe and Wire tools (and the Pump) work
 where the pointer's ray meets their plane on the back wall, not the cutaway face, so a line goes
 where the pointer shows it. Lines stay up while their chunks are unloaded. The **lines demo**
 (`?level=lines`) is the debug level in a taller bedrock cavern, with pipes and wires at all sorts
@@ -425,7 +437,7 @@ then red, as they approach their limit. Cracking rock flashes.
 
 **Debug level.** The main menu's *Load debug level* (or `?level=debug`) starts with the base
 already deployed and the tutorial skipped, 100 of every resource, and a 17m-wide start cavern,
-3m tall with its ends rounding over into the roof, braced by seven struts, with the furnace and vehicle depot already deployed and every vehicle part unlocked. *Restart shift* goes
+3m tall with its ends rounding over into the roof, braced by six struts, with the furnace and vehicle depot already deployed and every vehicle part unlocked. *Restart shift* goes
 back to the normal game.
 
 **Vehicle showroom.** *Load vehicle showroom* (or `?level=vehicles`) opens on a gallery cut in
@@ -479,7 +491,7 @@ The toolbar has three sections:
 | Orders | `I` Info | Hover anything (a drone, strut, the base, rock or open cave) for a card of basic facts about it |
 | Orders | `1` Dig / `2` Cancel | Paint or erase dig designations (left-drag). Dig orders go through the whole depth, so the brush shows as a cylinder through the cave, and the rock it would dig (or the orders it would erase) is hatched where it is, on the cutaway and the cave walls: amber to dig, red to erase or when out of range |
 | Orders | `L` Level | Dig down to the lowest ground in the brush where you first click, and no lower: drag to carve a level floor at that height. The cylinder is cut off at that floor |
-| Orders | `X` Scrap | Take down what the crosshair points at, picked by the pointer's ray against the models themselves (`src/render/pick.ts`) and highlighted red: a strut for 1 scrap back (whatever it held up is re-checked), a girder, ramp or pump for half, a beacon, a span of pipe or wire, or a vehicle for its full cost (whatever it was built of), spilling its bucket. The plain cursor picks vehicles, ramps and depots the same way |
+| Orders | `X` Scrap | Take down what the crosshair points at, picked by the pointer's ray against the models themselves (`src/render/pick.ts`) and highlighted red, for everything it cost back (whatever it was built of): a strut (whatever it held up is re-checked), a girder, ramp, pump, beacon, span of pipe or wire, or a vehicle, spilling its bucket. The plain cursor picks vehicles, ramps and depots the same way |
 | Buildings | `3` Strut | Floor-to-ceiling steel support, up to 4m, hung with small lamps (2 scrap). A hologram previews the span. Wide ceilings collapse without them; one placed under cracking rock saves it |
 | Buildings | `4` Furnace | Unfold the furnace left of the stockpile racks (8 scrap): ore → plates or bars, one ore per batch, picking whichever ore you have most of. The Info tool shows the batch's progress and the recipe |
 | Buildings | `8` Pipe / `9` Wire | Click and drag: a straight span on the back wall through open cave, 1 plate a metre (wire half that). Ends snap to the base's and pumps' ports (glowing while the tool's out), to line ends (a bend) and onto lines (a branch). A hologram and a label show its length, price and what it connects to |
@@ -497,7 +509,7 @@ The toolbar has three sections:
 | | Right-drag / WASD, wheel | Pan, zoom |
 
 Drones shout the emotes from the design doc when their triggers fire (cave-in
-survivors, Carl's alcove, losses that still increased ore output, and so on). A drone stuck on its
+survivors, passing Carl at the cavern's left end, losses that still increased ore output, and so on). A drone stuck on its
 way for a while quietly gives up on that job for 20s and looks for another.
 
 ## Architecture

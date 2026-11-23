@@ -24,12 +24,12 @@ export const PAD_X = (FACE.x + (FACE.w * FACE.scale) / 2 + DECK_HALF) / 2;
 
 /**
  * Where the base's wings stand, from its centre (world units): the stockpile racks against the
- * boiler's left end, the furnace further left past them (and past the cavern's left strut, at
- * -3.25, which stands between the two), and the vehicle depot unfolding from the base's right (its
- * shed's centre, on a cell edge, so the shed runs from 2.125 to 4.125: clear of the strut at 1.75
- * right of the boiler, with another as far beyond it at 4.5).
+ * boiler's left end, the furnace further left, and the vehicle depot unfolding from the base's
+ * right (its shed's centre snaps to the cell edge at 3.23, so the shed runs from 2.23 to 4.23).
+ * With the cavern's struts (worldgen's strutCols: at -5.21, -3.13 and 1.67, and 4.79 once the
+ * depot's site is dug) they make an evenly spaced row, about half a unit between each.
  */
-export const WINGS = { stockpile: -1.9, furnace: -3.95, depot: 3.125 };
+export const WINGS = { stockpile: -1.9, furnace: -4.16, depot: 3.3 };
 
 export function digCenter(depot: Vec): Vec {
   return { x: depot.x, y: depot.y + 4 * CELL };

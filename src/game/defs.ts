@@ -102,11 +102,12 @@ export const TUTORIAL: TutorialStep[] = [
     ],
   },
   {
-    title: 'Mine some ore',
+    title: 'Clear a site for the depot',
     objective: true,
-    text: 'To my right there\'s copper ore: the rusty rock (orange on the Material layer). Pick Dig and paint over it, and our drone will mine it and bring it home. Five should do.',
+    text: 'We\'ll want a vehicle depot on my right, but the rock\'s in the way. Pick Level (L) and paint over it, starting from the floor: our drone digs out everything above where you start, so the ground comes out flat. About 5m out from my side will do. There\'s copper in there too, the rusty rock, and it all comes home as ore.',
     items: [
-      { label: 'Order a dig on copper ore', done: (_, t) => t.flags.has('order:copper') },
+      { label: 'Pick the Level tool (L)', done: (g) => g.tool === 'level' },
+      { label: 'Level the ground right of the base for the depot', done: (g) => g.depotSiteClear },
       { label: 'Deliver 5 ore', done: (g) => g.oreDelivered >= 5, progress: (g) => `${Math.min(5, g.oreDelivered).toFixed(1)} / 5` },
     ],
   },
@@ -122,7 +123,7 @@ export const TUTORIAL: TutorialStep[] = [
   {
     title: 'Deploy the depot',
     objective: true,
-    text: 'We\'ll need wheels. Save up 4 plates and press Depot (7): it unfolds from my right side, for 6 scrap and 4 plates. Click it to design a mining vehicle.',
+    text: 'We\'ll need wheels. Save up 4 plates and press Depot (7): it unfolds from my right side onto the ground you levelled, for 6 scrap and 4 plates. Click it to design a mining vehicle.',
     items: [
       { label: 'Have 4 plates', done: (g) => g.resources.plates >= 4, progress: (g) => `${Math.min(4, Math.floor(g.resources.plates))} / 4` },
       { label: 'Deploy the vehicle depot', done: (g) => g.depots.some((d) => d.wing) },
@@ -164,6 +165,12 @@ export const TUTORIAL: TutorialStep[] = [
       { label: 'Pipe and wire it to the base', done: (g) => g.pumps.some((p) => !['unpowered', 'no pipe', 'not to the boiler'].includes(p.status)) },
       { label: 'Pump 500 litres into the boiler', done: (g) => g.waterSupplied, progress: (g) => `${Math.round(Math.min(4, g.waterPumped) * 125)} / 500 L` },
     ],
+  },
+  {
+    title: 'More copper',
+    objective: true,
+    text: 'Water on tap: lovely! But the copper by the depot won\'t last. My scans show a richer seam well below us, so take a vehicle down and find it. It\'s a long way down and a steep climb back, so you may need ramps (K) to get there and home again.',
+    items: [{ label: 'Find copper below the base', done: (g) => g.foundCopper }],
   },
 ];
 

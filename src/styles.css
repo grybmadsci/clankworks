@@ -178,12 +178,14 @@ kbd { font-size: 10px; color: var(--muted); border: 1px solid var(--edge); borde
 }
 .alerts button.urgent { color: #fff; background: rgba(140, 26, 12, 0.95); animation-duration: 0.25s; }
 .bubble.collapse::after, .bubble.unstable::after { display: none; }
-/* K.O.I.'s scan of the nearest water: a pulsing blue tag that points the way from the screen's edge */
+/* K.O.I.'s scan of what an objective is to find: a pulsing tag (blue for water, copper for copper) that points the way from the screen's edge */
 .bubble.scan {
   pointer-events: auto; cursor: pointer; padding: 5px 11px; color: #e8f8ff; background: #0e3a5a; border: 1px solid #6fd0ff;
   box-shadow: 0 0 12px rgba(80, 190, 255, 0.55), 0 2px 6px rgba(0, 0, 0, 0.5); animation: scan-pulse 1.4s ease-in-out infinite alternate;
 }
 .bubble.scan::after { display: none; }
+.bubble.scan.copper { color: #fff1e6; background: #5a2a12; border-color: #ff9a6b; animation-name: scan-pulse-copper; }
+@keyframes scan-pulse-copper { from { box-shadow: 0 0 6px rgba(255, 140, 80, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5); } to { box-shadow: 0 0 18px rgba(255, 140, 80, 0.85), 0 2px 6px rgba(0, 0, 0, 0.5); } }
 @keyframes scan-pulse { from { box-shadow: 0 0 6px rgba(80, 190, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5); } to { box-shadow: 0 0 18px rgba(80, 190, 255, 0.85), 0 2px 6px rgba(0, 0, 0, 0.5); } }
 .bubble.unstable { background: #2a2206; color: #ffd76b; border: 1px solid #d9a521; font-size: 11px; opacity: 0.9; }
 @keyframes collapse-pulse { from { box-shadow: 0 0 2px #ff6a2b; } to { box-shadow: 0 0 12px #ff6a2b; } }

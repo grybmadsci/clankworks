@@ -17,7 +17,8 @@ type Feature =
   | { kind: 'ellipse'; ci: number; cj: number; rx: number; ry: number; shell?: Mat; fill?: number }
   /** Flatten a floor: solid rock below `floorJ`, open air for a few rows above it. */
   | { kind: 'floor'; i0: number; i1: number; j0: number; floorJ: number; openI0: number; openI1: number }
-  | { kind: 'ore'; i0: number; i1: number; j0: number; j1: number; threshold: number; mat: Mat }
+  /** Ore (or any rock) through a box, where noise clears `threshold`; `round`: only the ellipse inside it. */
+  | { kind: 'ore'; i0: number; i1: number; j0: number; j1: number; threshold: number; mat: Mat; round?: boolean }
   /**
    * Open a flat-floored room (inclusive cell bounds) whose sides curve over into the roof with
    * radius `round` cells, lined with a granite shell `shell` cells thick.
@@ -34,7 +35,6 @@ export interface WorldLayout {
   floorJ: number;
   depot: { x: number; y: number };
   carl: { x: number; y: number };
-  grotto: { x: number; y: number; w: number; h: number };
   strutCols: number[];
   /**
    * Fluid sources placed by world generation. None for now: every pocket holds a fixed amount
@@ -61,6 +61,9 @@ export function geotherm(j: number) {
 }
 
 const wx = (i: number) => (i + 0.5) * CELL;
+
+/** Cells round the base's floor with no stray copper in them: a little past its dig range. */
+const COPPER_CLEAR = 48;
 
 export class WorldGen {
   readonly layout: WorldLayout;
@@ -95,40 +98,43 @@ export class WorldGen {
     const pockets: WorldLayout['pockets'] = [];
     const ellipse = (ci: number, cj: number, rx: number, ry: number, shell?: Mat, fill?: number) =>
       this.add({ kind: 'ellipse', ci, cj, rx, ry, shell, fill });
-    const tunnel = (ia: number, ja: number, ib: number, jb: number, r: number, fill?: number) => {
-      const steps = Math.ceil(Math.hypot(ib - ia, jb - ja));
-      for (let s = 0; s <= steps; s++) ellipse(ia + (ib - ia) * (s / steps), ja + (jb - ja) * (s / steps), r, r, undefined, fill);
-    };
 
-    // Starting cavern with a wide flat floor (room to build beside the base), and Carl's alcove.
-    ellipse(i0, startJ, S(24), S(7), Mat.Granite);
-    this.add({ kind: 'floor', i0: i0 - S(21), i1: i0 + S(21), j0: startJ - S(9), floorJ, openI0: i0 - S(20), openI1: i0 + S(20) });
+    // The start cavern: a flat floor from just past the furnace (with Carl at its left end) to just
+    // past the strut right of the boiler. Right of that is the depot's site, soft dirt the player
+    // levels (the tutorial's first job), roofed in granite so it holds once it's dug out.
+    ellipse(i0 - 9, startJ, 22, S(7), Mat.Granite);
+    this.add({ kind: 'floor', i0: i0 - 32, i1: i0 + 30, j0: startJ - S(9), floorJ, openI0: i0 - 29, openI1: i0 + 10 });
+    this.add({ kind: 'ore', i0: i0 + 9, i1: i0 + 30, j0: floorJ + 7, j1: floorJ + 10, threshold: -1, mat: Mat.Granite });
+    this.add({ kind: 'ore', i0: i0 + 11, i1: i0 + 27, j0: floorJ, j1: floorJ + 6, threshold: -1, mat: Mat.Dirt });
+    // The one copper deposit near the base, in the depot's site: enough for the depot, the first
+    // vehicle, the water arc and a few early projects (about 70 ore). The rest lies deeper.
+    const deposits: WorldLayout['deposits'] = [];
+    const lens = (mat: Mat, ci: number, cj: number, rx: number, ry: number, threshold: number) => {
+      this.add({ kind: 'ore', i0: Math.floor(ci - rx), i1: Math.ceil(ci + rx), j0: Math.floor(cj - ry), j1: Math.ceil(cj + ry), threshold, mat, round: true });
+      deposits.push({ mat, x: wx(ci), y: (cj + 0.5) * CELL });
+    };
+    lens(Mat.Copper, i0 + 19, floorJ + 3, 7, 3.2, 0.35);
+    // The next copper is well below the base: getting at it (and back) takes ramps. K.O.I. points
+    // the way to it once the water's flowing (see Game.scanHint).
+    lens(Mat.Copper, i0 - 20, floorJ - 52, 10, 7, 0.38);
     // The debug level widens it to 17m, 3m tall over most of the floor, its ends rounded over.
     this.roofJ = debug ? floorJ + roomH : 0;
     // The lines demo's is too tall for struts, so it's cut in bedrock, which holds without them.
     const lines = level === 'lines';
     if (debug) this.add({ kind: 'room', i0: i0 - S(32), i1: i0 + S(36), j0: floorJ, j1: floorJ + roomH - 1, round: S(8), shell: 3, shellMat: lines ? Mat.Bedrock : undefined });
-    // Carl's alcove opens off the cavern's left end, under its own granite roof.
-    ellipse(i0 - S(27), startJ - S(2), S(4), S(3), Mat.Granite);
-    this.add({ kind: 'ore', i0: i0 + S(22), i1: i0 + S(36), j0: startJ - S(10), j1: startJ + S(8), threshold: 0.45, mat: Mat.Copper });
     // One iron vein at the edge of the starting dig range, so the first outpost can be paid for.
-    const deposits: WorldLayout['deposits'] = [];
     const vein = (mat: Mat, ci: number, cj: number, w: number, h: number, threshold: number) => {
       this.add({ kind: 'ore', i0: Math.round(ci - w), i1: Math.round(ci + w), j0: Math.round(cj - h), j1: Math.round(cj + h), threshold, mat });
       deposits.push({ mat, x: wx(ci), y: (cj + 0.5) * CELL });
     };
     vein(Mat.Iron, i0 + 34, startJ - 17, 6, 5, 0.42);
-    // An oxygen-rich grotto, joined to Carl's alcove by a narrow tunnel. Kept narrow enough (18 cells
-    // under a granite roof that holds 26) that the start area raises no structural warnings.
-    ellipse(i0 - S(42), terrJ, 9, 5, Mat.Granite, OXYGEN);
-    tunnel(i0 - S(33), terrJ - S(2), i0 - S(29), startJ - S(2), 1.6, OXYGEN);
-    pockets.push({ fluid: OXYGEN, x: i0 - S(42), y: terrJ });
-    // Toxic pocket under the grotto, and the first water: an aquifer with an ice rim down to the
-    // right, out of sight of the start (beyond what the base can see) but a short drill away.
+    // A toxic pocket down to the left, and the first water: an aquifer with an ice rim off to the
+    // right, its top about level with the cavern's floor, out of the base's sight but a short
+    // tunnel away.
     ellipse(i0 - S(38), terrJ - S(24), 8, 4, Mat.Granite, TOXIC);
     pockets.push({ fluid: TOXIC, x: i0 - S(38), y: terrJ - S(24) });
-    ellipse(i0 + 46, startJ - 44, 11, 6, Mat.Ice, WATER);
-    pockets.push({ fluid: WATER, x: i0 + 46, y: startJ - 44 });
+    ellipse(i0 + 60, floorJ - 5, 11, 6, Mat.Ice, WATER);
+    pockets.push({ fluid: WATER, x: i0 + 60, y: floorJ - 5 });
 
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.
@@ -140,9 +146,10 @@ export class WorldGen {
         if (!nearStart(ci, cj, keepOut)) return [ci, cj];
       }
     };
-    // Higher-tier metal lies further out: copper anywhere, iron from 12m, titanium from 28m and deep.
+    // Higher-tier metal lies further out: copper below the base (so more of it means going down),
+    // iron from 12m, titanium from 28m and deep.
     for (let n = 0; n < 16; n++) {
-      const [ci, cj] = spot(40, surfaceRow - 30, 70);
+      const [ci, cj] = spot(40, floorJ - 16, 70);
       this.add({ kind: 'ore', i0: Math.round(ci - 8), i1: Math.round(ci + 8), j0: Math.round(cj - 10), j1: Math.round(cj + 10), threshold: 0.45, mat: Mat.Copper });
     }
     for (let n = 0; n < 14; n++) {
@@ -191,11 +198,12 @@ export class WorldGen {
         : undefined,
       depot: { x: wx(i0), y: floorJ * CELL },
       // Refined once the start chunks exist (see locate()).
-      carl: { x: wx(i0 - S(27)), y: (startJ - S(5)) * CELL },
-      grotto: { x: wx(i0 - S(42)), y: (terrJ - S(5)) * CELL, w: 2.8, h: 2.2 },
-      // Clear of the base's wings (see WINGS): the left one between the stockpile racks and the
-      // furnace, the right ones either side of the depot's shed, one just right of the boiler.
-      strutCols: (lines ? [] : debug ? [-28, -13, 7, 18, 28] : [-13, 7, 18]).map((c) => i0 + S(c)),
+      carl: { x: wx(i0 - 27), y: floorJ * CELL },
+      // Set out with the base's wings (see WINGS) so the row along the floor is evenly spaced: one
+      // left of the furnace, one between it and the stockpile racks, one between the boiler and the
+      // depot's shed, and (in the debug cavern, where the depot's site is open) one past the shed.
+      // Cells from the base's centre column: these line up with the wings, which are in world units.
+      strutCols: (lines ? [] : debug ? [-34, -25, -15, 8, 23, 34] : [-25, -15, 8]).map((c) => i0 + c),
       emitters,
       pockets,
       deposits,
@@ -232,8 +240,10 @@ export class WorldGen {
         if (depth < 18) m = Mat.Dirt;
         else if (depth < 60) m = strata > 0.55 ? Mat.Granite : Mat.Dirt;
         else m = strata < 0.3 ? Mat.Dirt : Mat.Granite;
+        // Copper flecks only below the base, and none round it (its one deposit is planned, above):
+        // more copper means going down for it.
         const ore = nC(i * 0.09, j * 0.09);
-        if (depth > 12 && ore > 0.74 - Math.min(depth, 150) * 0.0006) m = Mat.Copper;
+        if (j < floorJ - 8 && ore > 0.74 - Math.min(depth, 150) * 0.0006 && Math.hypot(i - W / 2, j - floorJ) > COPPER_CLEAR) m = Mat.Copper;
         const ice = nD(i * 0.07, j * 0.07);
         if (depth > 50 && depth < 400 && ice > 0.78) m = Mat.Ice;
         // Scrap lies in specks a cell or two across, scattered through old dumping grounds: a
@@ -289,6 +299,8 @@ export class WorldGen {
           } else if (out < f.shell) {
             t.density[k] = Math.max(t.density[k], target); t.material[k] = f.shellMat ?? Mat.Granite;
           }
+        } else if (f.round && Math.hypot((i - (f.i0 + f.i1) / 2) / ((f.i1 - f.i0) / 2), (j - (f.j0 + f.j1) / 2) / ((f.j1 - f.j0) / 2)) > 1) {
+          continue;
         } else if (t.density[k] > 0.5 && t.material[k] !== Mat.Ice && nC(i * 0.3 + f.mat * 17, j * 0.3) > f.threshold) {
           t.material[k] = f.mat;
         }
@@ -312,7 +324,6 @@ export class WorldGen {
     const floorBelow = (i: number, j: number) => { while (j > 0 && t.isOpen(i, j - 1)) j--; return j; };
     const { startJ } = this.layout;
     const i0 = W / 2;
-    this.layout.carl = { x: wx(i0 - S(27)), y: floorBelow(i0 - S(27), startJ - S(2)) * CELL };
-    this.layout.grotto.y = floorBelow(i0 - S(42), startJ + 1) * CELL;
+    this.layout.carl = { x: wx(i0 - 27), y: floorBelow(i0 - 27, startJ) * CELL };
   }
 }

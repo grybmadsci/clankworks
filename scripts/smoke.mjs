@@ -239,21 +239,13 @@ try {
   }));
   check(/Objective 1/.test(objectiveUi.title) && objectiveUi.skips === 0 && objectiveUi.lines === 0, `objectives can't be skipped and draw no pointer lines (${objectiveUi.title})`);
   await sim((d) => window.__view.goto(d.x, d.y + 1), d0);
-  await doStep(() => sim(() => {
-    const g = window.__game, t = g.terrain, d = g.layout.depot;
-    // Order a dig on the nearest copper ore in range, and pretend the drone has brought ore home.
-    for (let r = 4; r < 44; r++) for (let j = Math.floor(d.y / __CELL) - r; j <= Math.floor(d.y / __CELL) + r; j++) for (const i of [Math.floor(d.x / __CELL) - r, Math.floor(d.x / __CELL) + r]) {
-      const k = j * 512 + i;
-      if (t.material[k] === 3 && t.density[k] > 0.5 && g.inDigRange((i + 0.5) * __CELL, (j + 0.5) * __CELL)) {
-        g.designate((i + 0.5) * __CELL, (j + 0.5) * __CELL, 0.2, true);
-        window.__copperOrder = { x: (i + 0.5) * __CELL, y: (j + 0.5) * __CELL };
-        r = 99; break;
-      }
-    }
-    g.oreDelivered = 5;
-  }));
-  // Withdraw that order again so it doesn't skew the mining checks below.
-  await sim(() => { const o = window.__copperOrder; if (o) window.__game.designate(o.x, o.y, 0.3, false); });
+  // Clear the depot's site: pick Level, then dig the site out at once and pretend the drone has
+  // brought its copper home.
+  await doStep(async () => {
+    await page.keyboard.press('l');
+    await page.waitForTimeout(150);
+    await sim(() => { const g = window.__game; g.digDepotSite(); g.oreDelivered = 5; });
+  });
   await doStep(() => sim(() => {
     const g = window.__game, d = g.layout.depot;
     g.resources.scrap += 8;
@@ -318,7 +310,8 @@ try {
     const c = g.digCenter;
     const count = () => g.terrain.digMark.reduce((n, v) => n + (v & 1), 0);
     const n0 = count();
-    g.designate(c.x + g.digRadius + 2, c.y - 2, 0.7, true);
+    // Up in the rock right of the cavern, over the first water pocket (orders on water add nothing).
+    g.designate(c.x + g.digRadius + 2, c.y + 1.5, 0.7, true);
     return { added: count() - n0, warned: /out of drone range/i.test(g.log.at(-1).text) };
   });
   check(range.added === 0 && range.warned, 'dig orders beyond the range ring are refused');
@@ -607,9 +600,9 @@ try {
     g.tool = 'scrap';
     g.useTool((s.i + 0.5) * __CELL, (s.j0 + s.j1 + 1) * __CELL / 2, false);
     g.tool = 'dig';
-    return { removed: n - g.struts.length, refund: g.resources.scrap - scrap, bits: g.terrain.strut[((s.j0 + s.j1) >> 1) * 512 + s.i] };
+    return { removed: n - g.struts.length, refund: g.resources.scrap - scrap, cost: s.cost, bits: g.terrain.strut[((s.j0 + s.j1) >> 1) * 512 + s.i] };
   });
-  check(scrapped.removed === 1 && scrapped.refund === 1 && scrapped.bits === 0, 'Scrap tool removes a strut and refunds 1 scrap');
+  check(scrapped.removed === 1 && scrapped.refund === scrapped.cost && scrapped.cost > 0 && scrapped.bits === 0, `Scrap tool removes a strut and refunds all it cost (${scrapped.refund} scrap)`);
 
   // Struts are limited in height: the shaft above the base is far too tall to brace.
   const tall = await sim(() => {
@@ -976,9 +969,9 @@ try {
     const p = v.body.translation(), plates = g.resources.plates, s1 = solid();
     g.tool = 'scrap'; g.scrapAt(p.x, p.y);
     const scrapped = { refund: g.resources.plates - plates, vehicles: g.vehicles.length, driving: g.driving, spilled: solid() - s1 };
-    const gd = g.girders.at(-1), pl = g.resources.plates;
+    const gd = g.girders.at(-1), pl = g.resources.plates, cost = gd.cost;
     g.scrapAt((gd.i0 + 0.5) * __CELL, (gd.j + 0.5) * __CELL);
-    const girderBack = { left: g.girders.length, refund: g.resources.plates - pl };
+    const girderBack = { left: g.girders.length, refund: g.resources.plates - pl, cost };
     g.tool = 'select';
     window.__view.goto(g.layout.depot.x, g.layout.depot.y + 1);
     for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
@@ -988,7 +981,7 @@ try {
   check(wrecked.dumped.locked && wrecked.dumped.empty && wrecked.dumped.cells === 5, 'the bin only tips out on the spot (E) once the Tipping bin is researched');
   check(wrecked.scrapped.refund === 8 && wrecked.scrapped.vehicles === 0 && wrecked.scrapped.driving === null && wrecked.scrapped.spilled === 7,
     'scrapping a vehicle refunds its full cost and spills its bucket');
-  check(wrecked.girderBack.left === 0 && wrecked.girderBack.refund === 0, 'girders can be scrapped (half of a 1-plate girder rounds to nothing)');
+  check(wrecked.girderBack.left === 0 && wrecked.girderBack.refund === wrecked.girderBack.cost && wrecked.girderBack.cost > 0, `girders can be scrapped, for all they cost (${wrecked.girderBack.refund} plates)`);
 
   // Real input path: toolbar button, canvas click, and hotkeys.
   const ui = await sim(() => {

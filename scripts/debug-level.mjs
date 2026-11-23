@@ -398,7 +398,7 @@ try {
   check(rescue.away && rescue.home && rescue.name && rescue.empty && rescue.spilled === 5 && rescue.focused >= 6 && rescue.focusAfter === null,
     `Recover brings a vehicle home to its depot, dumping its load where it stood, the camera following along (${JSON.stringify(rescue)})`);
   // Pipes and wires: spans hung point to point through open cave, crossing without joining;
-  // dragging on from a line's end bends it there; Scrap takes a span down, for some copper back;
+  // dragging on from a line's end bends it there; Scrap takes a span down, for all its copper back;
   // a cell filling in cuts a span there, leaving what's either side.
   const lines = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
@@ -415,15 +415,17 @@ try {
     const pipe = drag('pipe', [i0, j], [i1, j]), wire = drag('wire', [ic, j - 4], [ic + 3, j + 4]);
     g.update(1 / 30);
     const laid = { pipe, wire, pipes: g.lines.nets.pipe.length - 1, wires: g.lines.nets.wire.length - 1, spans: g.lines.spans.size, paid: plates0 - g.resources.plates };
+    const pb = g.resources.plates;
     drag('pipe', [i1, j], [i1 + 4, j + 4]);
     g.update(1 / 30);
+    const bentCost = pb - g.resources.plates;
     const bent = { pipes: g.lines.nets.pipe.length - 1, spans: g.lines.spans.size, nodes: g.lines.nodes.size };
     const blocked = drag('pipe', [i0, j], [i0, j - 12]);
     g.tool = 'scrap';
     const p1 = g.resources.plates;
     g.useTool(...at(i1 + 2, j + 2), false);
     g.update(1 / 30);
-    const scrapped = { spans: g.lines.spans.size, refund: g.resources.plates - p1 };
+    const scrapped = { spans: g.lines.spans.size, refund: g.resources.plates - p1, cost: bentCost };
     const k = j * 512 + i1 - 6;
     t.density[k] = 1; t.material[k] = 6; t.markDirty(i1 - 6, j, i1 - 6, j, false);
     g.update(1 / 30);
@@ -438,7 +440,7 @@ try {
     `a pipe and a slanting wire hang point to point, crossing without joining, one network each (${JSON.stringify(lines.laid)})`);
   check(lines.bent.pipes === 1 && lines.bent.spans === 3 && lines.bent.nodes === 5 && !!lines.blocked,
     `dragging on from a pipe's end bends it there, one network still; it won't go through rock (${JSON.stringify(lines.bent)}, ${lines.blocked})`);
-  check(lines.scrapped.spans === 2 && lines.scrapped.refund > 0, `Scrap takes a span down, for some copper back (${JSON.stringify(lines.scrapped)})`);
+  check(lines.scrapped.spans === 2 && lines.scrapped.refund > 0 && lines.scrapped.refund === lines.scrapped.cost, `Scrap takes a span down, for all its copper back (${JSON.stringify(lines.scrapped)})`);
   check(lines.cut.warned && lines.cut.pipes === 2 && !lines.cut.through, `rubble filling a cell on a pipe cuts it there (${JSON.stringify(lines.cut)})`);
   // Pumps: hung over a pit of water beside the base, piped and wired to it, a pump fills the
   // boiler with what it draws out of the pit. A pipe climbing higher than it can lift stops it,
@@ -719,8 +721,8 @@ try {
     // The Find water objective's pointer.
     g.foundWater = false;
     let hintStep = -1;
-    for (let n = 0; n < 20 && hintStep < 0; n++) { g.tutorial.step = n; if (g.waterHint) hintStep = n; }
-    const hint = g.waterHint && { x: g.waterHint.x, y: g.waterHint.y };
+    for (let n = 0; n < 20 && hintStep < 0; n++) { g.tutorial.step = n; if (g.scanHint) hintStep = n; }
+    const hint = g.scanHint && { x: g.scanHint.x, y: g.scanHint.y };
     window.__view.goto(d.x, d.y + 1);
     g.queueCollapses = queue;
     g.paused = false;

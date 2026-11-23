@@ -63,6 +63,11 @@ architecture; read its sections only when a task needs them. This file is the ma
   bedrock gallery of rows of 16 (`showroomRows`), `layout.gallery`, with a depot at its left end), `turns` (the turn demo: a
   vehicle per `TURN_STYLES` entry on each wheelbase, on autopilot via `Vehicle.demo`) and `faces`
   (the face demo: the base talking through a line in each mood).
+- **The start is laid out for the tutorial** (worldgen.ts): the cavern stops just right of the
+  boiler, and the depot's site beyond is dirt the player levels first (`Game.depotSiteClear`;
+  `digDepotSite` clears it at once for the face demo and tests). Its copper lens is the only copper
+  near the base (`COPPER_CLEAR`); the rest lies below the floor. The struts (`strutCols`, in cells)
+  and `WINGS` are set out together, evenly spaced: move one, re-space the others.
 - **The base keeps one drone** (`MAIN_PADS`, one pad at `PAD_X`, derived from `FACE` so it sits
   in the deck's room right of the face). The furnace (a `Smelter`) and its vehicle depot aren't
   placed: `deployFurnace`/`deployDepot` unfold them left of the stockpile racks and from the
