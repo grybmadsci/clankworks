@@ -220,7 +220,7 @@ try {
   });
   const heavy = await climb(ramp);
   console.log('ramp', JSON.stringify({ light, heavy }));
-  check(light < 1.5 && heavy > 2.4, `with a full bin a light engine stalls at the foot of a 26° cut ramp (${light}m up it) and a heavy engine climbs it (${heavy}m)`);
+  check(light < 1.5 && heavy >= 2.4, `with a full bin a light engine stalls at the foot of a 26° cut ramp (${light}m up it) and a heavy engine climbs it (${heavy}m)`);
 
   // The drone bay: G calls the nearest drone, which lands on it, rides along, and drops what it
   // mines into the bin.

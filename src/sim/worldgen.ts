@@ -129,12 +129,12 @@ export class WorldGen {
     };
     vein(Mat.Iron, i0 + 34, startJ - 17, 6, 5, 0.42);
     // A toxic pocket down to the left, and the first water: an aquifer with an ice rim off to the
-    // right, its top about level with the cavern's floor, out of the base's sight but a short
-    // tunnel away.
+    // right, the top of its water a little below the cavern's floor, out of the base's sight but a
+    // short tunnel away.
     ellipse(i0 - S(38), terrJ - S(24), 8, 4, Mat.Granite, TOXIC);
     pockets.push({ fluid: TOXIC, x: i0 - S(38), y: terrJ - S(24) });
-    ellipse(i0 + 60, floorJ - 5, 11, 6, Mat.Ice, WATER);
-    pockets.push({ fluid: WATER, x: i0 + 60, y: floorJ - 5 });
+    ellipse(i0 + 60, floorJ - 8, 11, 6, Mat.Ice, WATER);
+    pockets.push({ fluid: WATER, x: i0 + 60, y: floorJ - 8 });
 
     // The wider world: voids, ore veins, aquifers, gas pockets, and magma at depth.
     // Keep random features clear of the start and of the column the base drills down.

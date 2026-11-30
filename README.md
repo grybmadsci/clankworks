@@ -44,7 +44,7 @@ deliver 5 ore from the copper in it), deploy the furnace and make 3 plates, then
 and deploy the vehicle depot onto the levelled ground. Then the water arc, the early game's
 goal: the boiler is drinking its reserve, so **find water** (build a vehicle and explore until a
 pocket of water is revealed: the first, an ice-rimmed aquifer off to the right of the start, its
-top about level with the cavern's floor, is out of the base's sight; K.O.I.'s scans point the way
+water a little below the cavern's floor, is out of the base's sight; K.O.I.'s scans point the way
 to the nearest water with a blue tag pinned to the screen's edge, `Game.scanHint`, until it's found), **get a water tank** (research it, then refit the vehicle with one),
 **haul water** (1,000 litres into the boiler by tank), and finally **pump and pipe** it (hang a
 pump over the water, pipe and wire it to the base, and pump 500 litres). Outposts can't be

@@ -294,9 +294,11 @@ export interface Vehicle {
   /**
    * The line the bore's floor follows, fixed in the world: through (x, y) at the drill's aim. It
    * stays put while the aim and direction hold, so a ramp keeps rising at the same slope however
-   * slowly the vehicle creeps up it.
+   * slowly the vehicle creeps up it. Until it has `cut` rock it follows the front wheel, so a
+   * drill switched on before driving off the depot's deck (or a girder) doesn't keep the floor
+   * at the deck's height.
    */
-  bore: { x: number; y: number; aim: number; facing: number } | null;
+  bore: { x: number; y: number; aim: number; facing: number; cut: boolean } | null;
   drilling: boolean;
   bucket: Record<number, number>;
   /** Game time of the strut-laying arm's next look at the ceiling (see Game.braceBore). */
@@ -3690,7 +3692,7 @@ export class Game {
     let b = v.bore;
     const along = (q: Vec) => (q.x - b!.x) * dx + (q.y - b!.y) * dy;
     const off = () => Math.abs((ground.x - b!.x) * dy - (ground.y - b!.y) * dx);
-    if (!b || b.aim !== v.drillAngle || b.facing !== v.facing || off() > 0.2 || along(ground) < -0.5) {
+    if (!b || !b.cut || b.aim !== v.drillAngle || b.facing !== v.facing || off() > 0.2 || along(ground) < -0.5) {
       // Start it at the rock face if there's one just ahead: laid from under the wheel, a ramp
       // meets a face the vehicle stopped short of partway up, leaving a step at its foot taller
       // than the wheel can climb. (Close enough that `off` stays under its limit.)
@@ -3704,10 +3706,10 @@ export class Game {
       // (and the heavy drill's by its `boreFloor` too), so levelling the aim or nudging it leaves
       // a ledge. Not when the wheel has left the line: jammed at the foot of a face, a heavy
       // vehicle held to a line it has sunk under can't climb back onto it.
-      const p = v.bore?.facing === v.facing && v.bore.aim !== v.drillAngle ? v.bore : null;
+      const p = v.bore?.cut && v.bore.facing === v.facing && v.bore.aim !== v.drillAngle ? v.bore : null;
       const onPrev = (px: number) => p!.y + (px - p!.x) * v.facing * Math.tan(p!.aim);
       const y = p && Math.abs(ground.y - onPrev(ground.x)) < CELL * 0.6 ? onPrev(x) : ground.y;
-      b = { x, y, aim: v.drillAngle, facing: v.facing };
+      b = { x, y, aim: v.drillAngle, facing: v.facing, cut: false };
       if (lay) v.bore = b;
     }
     return { b, dx, dy, s0: along(ground), at: (x: number) => b.y + ((x - b.x) / dx) * dy };
@@ -3766,6 +3768,7 @@ export class Game {
       }
     }
     if (j0 <= j1) t.markDirty(i0, j0, i1, j1);
+    if (Object.values(got).some((n) => n > 0)) b.cut = true;
   }
 
   /**
@@ -3960,7 +3963,7 @@ export class Game {
 
       // Unload at the depot.
       const depot = this.depots.find((d) => d.id === v.depotId);
-      v.unloading = !!depot && !v.drilling && load > 0 && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4;
+      v.unloading = !!depot && load > 0 && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4;
       // A tank empties into the main boiler, at the main base's depot.
       if (depot && v.water > 0 && !v.hose.down && depot.baseId === 'main' && dist(p, { x: depot.x, y: depot.y + DEPOT.deck + 0.3 }) < 1.4) {
         const took = this.fillBoilerWith(Math.min(v.water, VEHICLE.unloadWater * dt));
