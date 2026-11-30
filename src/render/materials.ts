@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { CELL, COLLAPSE_DELAY, TERRAIN_UV, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, REACH_BIT, SKY_ROWS, STRESS_MAX, STRESS_SHIFT, W } from '../config';
+import { CELL, COLLAPSE_DELAY, TERRAIN_UV, CRACK_SHIFT, DEPTH, DIG_BIT, EXPLORED_BIT, H, ISO, REACH_BIT, SKY_ROWS, STRESS_MAX, STRESS_SHIFT, W } from '../config';
 import { enabled } from '../debug';
 import { GpuSim } from '../gpu/GpuSim';
 import { noise2 } from '../gpu/kernels';
@@ -12,8 +12,8 @@ import { boundaryWarp, crackMask, rockSurface } from './rock';
 type Node = any;
 // TSL's TypeScript typings don't model swizzles on storage elements; keep the node graph untyped.
 const {
-  abs, cameraPosition, clamp, cos, cross, dFdx, dFdy, dot, float, floor, fract, fwidth, instanceIndex, int, length, max, mix, normalize,
-  positionGeometry, positionLocal, positionView, positionWorld, select, sign, sin, smoothstep, time, uint, uniform, uniformArray,
+  abs, cameraPosition, clamp, cos, cross, dFdx, dFdy, dot, float, floor, fract, fwidth, instanceIndex, int, length, max, min, mix, normalize,
+  positionGeometry, pow, positionLocal, positionView, positionWorld, select, sign, sin, smoothstep, time, uint, uniform, uniformArray,
   varying, vec2, vec3, vertexIndex,
 } = TSL as any;
 const noise = (p: Node) => noise2({ p });
@@ -154,6 +154,8 @@ export function terrainMaterial(gpu: GpuSim) {
   col = select(isWall, col.mul(mix(1, 0.5, clamp(p.z.negate().div(DEPTH), 0, 1))), col.mul(mix(0.93, 1.05, bedding)));
   // Deeper is darker.
   col = col.mul(mix(0.55, 1, smoothstep(0, surfaceY, p.y)));
+  // Light through the water's surface plays over the rock under it.
+  if (!quality.low) col = col.mul(caustics(gpu, p).mul(0.8).add(1));
 
   // Dig orders: fine diagonal hatching, amber where drones can get at it, red where they can't
   // yet. fwidth keeps the lines anti-aliased and fades them to a flat tint when zoomed out.
@@ -211,24 +213,145 @@ function fluidAt(gpu: GpuSim, p: Node) {
   return mix(mix(at(0, 0), at(1, 0), tx), mix(at(0, 1), at(1, 1), tx), ty);
 }
 
+/**
+ * Sunlit-pool caustics on rock under water: two ridged noise networks drifting past each other,
+ * on (x, y + z) so the same pattern runs up the cutaway face and back along the floor. 0 out of
+ * the water; a film too thin to focus light shows none. Scales albedo, so it only shows where lit.
+ */
+function caustics(gpu: GpuSim, p: Node) {
+  const q = p.mul(TERRAIN_UV), uv = vec2(q.x, q.y.add(q.z)).mul(2.4), t = time.mul(0.3);
+  const r1 = float(1).sub(abs(noise(uv.add(vec2(t, t.mul(0.6))))));
+  const r2 = float(1).sub(abs(noise(uv.mul(1.37).add(vec2(t.mul(-0.7), t.mul(0.45)).add(5.2)))));
+  const c = pow(r1, 12).add(pow(r2, 12).mul(0.7));
+  return c.mul(smoothstep(0.15, 0.45, fluidAt(gpu, p.xy).x));
+}
+
+/**
+ * Liquid (water and magma) in cell (i, j), as a level rather than a haze: it fills the cell from
+ * its floor up by its share of the cell. The floor is where the rock below meets the open cell as
+ * the mesher draws it (density crossing ISO between the two cell centres), so a film sits on the
+ * floor you see. `full`: liquid stands in the cell above as well, so this one is under water.
+ * `px` is a pixel's height in world units: a film is never drawn thinner than a pixel and a half.
+ * Only liquid resting on something (the floor, or a full cell of liquid) has a level: what's still
+ * falling is `loose`, drawn as a soft haze instead, or every trickle would draw a line per row.
+ */
+function liquidCell(gpu: GpuSim, i: Node, j: Node, px: Node) {
+  const fl = gpu.fluid[0].ro(), solid = gpu.solid.ro();
+  const at = (b: Node, dj: number) => b.element(uint(j.add(dj).mul(W).add(i)));
+  const f = at(fl, 0), up = at(fl, 1), down = at(fl, -1), dB = at(solid, -1), dC = at(solid, 0);
+  const liq = f.x.add(f.y), cellY = j.mul(CELL);
+  const onRock = dB.greaterThan(ISO).and(dC.lessThanEqual(ISO));
+  const floorY = select(onRock, j.sub(0.5).add(dB.sub(ISO).div(max(dB.sub(dC), 1e-4))).mul(CELL), cellY);
+  const full = up.x.add(up.y).greaterThan(0.02);
+  const level = min(floorY.add(liq.mul(CELL)), cellY.add(CELL));
+  const resting = dB.greaterThan(ISO).or(down.x.add(down.y).greaterThan(0.9)).or(full);
+  // Dry (or still falling), the level sits just under the floor, so nothing shows even at the
+  // edge's half-pixel blend, while a wet neighbour's level still tapers down to it.
+  const dry = floorY.sub(px.mul(2));
+  const film = select(liq.greaterThan(0.01), max(level, floorY.add(px.mul(1.5))), dry);
+  return {
+    f, top: select(resting, select(full, cellY.add(CELL), film), dry), full: select(full, float(1), float(0)), rock: dC.greaterThan(ISO),
+    loose: select(resting, float(0), smoothstep(0.03, 0.35, liq).mul(0.45)),
+    /** The liquid's open surface is in this cell: it rests here with nothing above it. */
+    surface: resting.and(full.not()).and(liq.greaterThan(0.01)),
+    /** 1 where liquid stands in this cell (at rest, or with more above). */
+    wet: select(resting.and(liq.greaterThan(0.01).or(full)), float(1), float(0)),
+  };
+}
+
+/** A slow ripple along an open surface at x: the same for the slices and the lid, so they meet. */
+function surfaceRipple(x: Node) {
+  return noise(vec2(x.mul(TERRAIN_UV * 4).add(time.mul(0.7)), time.mul(0.3))).mul(0.006);
+}
+
+/** Where the fluid slices and the lid run in depth: the front slice and the back one (see Fluids). */
+export const FLUID_Z = { front: -DEPTH * 0.015, back: -DEPTH * 0.8 };
+
+/** The lid's grid of quads round the camera, in cells, and the cell at its lower left (set each frame). */
+export const LID = { cols: 320, rows: 144 };
+export const lidOrigin = uniform(new THREE.Vector2());
+
+/**
+ * The open surface of standing liquid, seen from above: the camera looks a little down into the
+ * slice, so the slices alone show one surface line per slice. One quad per column boundary round
+ * the camera (LID), from the front slice back to the back one at the level the slices draw there,
+ * fills in the surface between; quads with no surface in their row fold away to nothing.
+ */
+export function waterLidMaterial(gpu: GpuSim) {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const n = float(instanceIndex);
+  const gy = floor(n.div(LID.cols)), gx = n.sub(gy.mul(LID.cols));
+  const i0 = clamp(lidOrigin.x.add(gx), 0, W - 2), j = clamp(lidOrigin.y.add(gy), 1, H - 4);
+  // A film lies a few millimetres proud of the floor, clear of it in depth.
+  const a = liquidCell(gpu, i0, j, float(0.004)), b = liquidCell(gpu, i0.add(1), j, float(0.004));
+  const topA = select(a.rock, b.top, a.top), topB = select(b.rock, a.top, b.top);
+  const show = a.surface.or(b.surface).and(a.rock.and(b.rock).not());
+  const u = positionGeometry.x, v = positionGeometry.z;
+  const x = i0.add(0.5).add(u).mul(CELL);
+  const open = float(1).sub(mix(a.full, b.full, u));
+  const y = mix(topA, topB, u).add(surfaceRipple(x).mul(open));
+  m.positionNode = select(show, vec3(x, y, mix(FLUID_Z.front, FLUID_Z.back, v)), vec3(0, -1e4, 0));
+  const f = mix(a.f, b.f, u);
+  const molten = varying(f.y.div(max(f.x.add(f.y), 1e-4)));
+  // A water surface reflects by the angle it's seen at (Fresnel): looked down into it's all but
+  // clear, and toward a glancing view it mirrors the dark cave, with paler streaks where it
+  // catches the light. Over a film that reads as wet rock: darker and glossy.
+  const p = positionWorld, q = p.mul(TERRAIN_UV);
+  const glance = pow(float(1).sub(abs(normalize(cameraPosition.sub(p)).y)), 4);
+  const streak = noise(vec2(q.x.mul(1.5).add(time.mul(0.15)), q.z.mul(9))).mul(0.5).add(0.5);
+  const sheen = mix(vec3(0.012, 0.016, 0.02), vec3(0.2, 0.24, 0.26), pow(streak, 3).mul(0.6).add(glance.mul(0.4)));
+  const lava = noise(vec2(q.x.mul(3).add(time.mul(0.2)), q.z.mul(3).sub(time.mul(0.3))));
+  const magma = mix(vec3(2.5, 0.6, 0.08), vec3(5, 2.2, 0.4), lava.mul(0.5).add(0.5));
+  m.colorNode = mix(sheen, magma, molten);
+  m.opacityNode = mix(mix(float(0.1), float(0.5), glance).add(pow(streak, 3).mul(0.1)), float(0.95), molten).mul(explored(gpu, onFace(p)));
+  return m;
+}
+
 /** One translucent slice of the fluid volume; several are stacked through the diorama depth. */
-export function fluidMaterial(gpu: GpuSim, layer: number) {
+export function fluidMaterial(gpu: GpuSim) {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const p = positionWorld, q = p.mul(TERRAIN_UV);
-  const wobble = vec2(noise(q.xy.mul(2).add(time.mul(0.4)).add(layer * 7)), 0).mul(0.06 / TERRAIN_UV);
-  const f = fluidAt(gpu, p.xy.add(wobble));
-  const above = fluidAt(gpu, p.xy.add(vec2(0, CELL * 0.8)));
-
-  const aw = smoothstep(0.03, 0.35, f.x).mul(0.45);
-  const am = smoothstep(0.03, 0.3, f.y).mul(0.95);
-  const at = smoothstep(0.02, 0.9, f.w).mul(0.3);
-  const surface = smoothstep(0.25, 0.0, above.x).mul(aw).mul(1.6);
+  const px = max(fwidth(p.y), 1e-4);
+  // The level in the two columns either side, interpolated across between their centres so a
+  // surface runs smoothly and a puddle's edge tapers down to the floor. Against a wall a column
+  // carries its neighbour's level rather than dropping into the rock.
+  const fx = p.x.div(CELL).sub(0.5);
+  const i0 = clamp(floor(fx), 0, W - 2), tx = clamp(fx.sub(i0), 0, 1);
+  const j = clamp(floor(p.y.div(CELL)), 1, H - 4);
+  const a = liquidCell(gpu, i0, j, px), b = liquidCell(gpu, i0.add(1), j, px);
+  const topA = select(a.rock, b.top, a.top), topB = select(b.rock, a.top, b.top);
+  const open = float(1).sub(mix(a.full, b.full, tx));
+  const top = mix(topA, topB, tx).add(surfaceRipple(p.x).mul(open));
+  // Only where one of the two columns holds standing liquid: a dry pair's levels sit just under
+  // the floor, which can still be above the bottom of a cell the floor rises into.
+  const cover = clamp(top.sub(p.y).div(px).add(0.5), 0, 1).mul(max(a.wet, b.wet));
+  // How deep this point is: down from the surface in its own cell, plus what stands above it.
+  const fl = gpu.fluid[0].ro(), ic = clamp(floor(p.x.div(CELL)), 0, W - 1);
+  const liqAt = (dj: number) => { const v = fl.element(uint(j.add(dj).mul(W).add(ic))); return min(v.x.add(v.y), 1); };
+  const depth = max(top.sub(p.y), 0).add(liqAt(1).add(liqAt(2)).add(liqAt(3)).mul(CELL));
+  const absorb = float(1).sub(TSL.exp(depth.mul(-2.5)));
+  // Shallow water is clear with a cyan tint; deep water darkens to blue and hides what's behind.
+  // Each of the stacked slices adds its share.
+  // Coloured as a filter rather than a glow: dim teal that drinks the light behind it, lit less
+  // deep underground the way the rock is (see terrainMaterial).
+  const dim = mix(0.55, 1, smoothstep(0, surfaceY, p.y));
+  const water = mix(vec3(0.025, 0.075, 0.09), vec3(0.003, 0.014, 0.035), absorb).mul(dim);
+  const waterAlpha = mix(float(0.18), float(0.7), absorb);
+  // A bright line along the open surface, a pixel or two thick.
+  const shine = smoothstep(px.mul(2.5), float(0), top.sub(p.y)).mul(open);
+  const f = mix(a.f, b.f, tx);
+  const molten = f.y.div(max(f.x.add(f.y), 1e-4));
   const lava = noise(vec2(q.x.mul(3).add(time.mul(0.2)), q.y.mul(3).sub(time.mul(0.3))));
-  const water = vec3(0.12, 0.42, 0.85).add(surface);
   const magma = mix(vec3(2.5, 0.6, 0.08), vec3(5, 2.2, 0.4), lava.mul(0.5).add(0.5));
+  const liquid = mix(water.add(vec3(0.35, 0.45, 0.5).mul(shine).mul(dim)), magma, molten);
+  // Falling liquid in this column: the old soft haze, over the whole cell.
+  const loose = mix(a.loose, b.loose, tx);
+  const liquidAlpha = max(mix(max(waterAlpha, shine.mul(0.8)), float(0.95), molten).mul(cover), loose);
+  // Toxic gas stays a haze, sampled smoothly between cell centres.
+  const at = smoothstep(0.02, 0.9, fluidAt(gpu, p.xy).w).mul(0.3);
   const toxic = vec3(0.45, 0.85, 0.2);
-  const alpha = clamp(aw.add(am).add(at), 0, 1);
-  m.colorNode = water.mul(aw).add(magma.mul(am)).add(toxic.mul(at)).div(max(alpha, 0.001));
+  const alpha = clamp(liquidAlpha.add(at), 0, 1);
+  m.colorNode = liquid.mul(liquidAlpha).add(toxic.mul(at)).div(max(alpha, 0.001));
   m.opacityNode = alpha.mul(explored(gpu, onFace(p)));
   return m;
 }
@@ -274,7 +397,8 @@ export function backWallMaterial(gpu: GpuSim) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
   const p = positionWorld, q = p.mul(TERRAIN_UV);
   const surf = rock(q, uint(1));
-  const wall = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y)));
+  const lit = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y)));
+  const wall = quality.low ? lit : lit.mul(caustics(gpu, p).mul(0.8).add(1));
   const skyMix = smoothstep(surfaceY + 0.2, surfaceY + 0.8, p.y.add(noise(vec2(q.x.mul(0.5), 0)).mul(0.4 / TERRAIN_UV)));
   const vis = explored(gpu, onFace(p));
   m.colorNode = mix(FOG, mix(wall, vec3(0), skyMix), vis);

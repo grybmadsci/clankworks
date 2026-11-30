@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
 import { CELL, DEPTH, H, MAX_PARTICLES, W } from '../config';
 import type { Game } from '../game/Game';
 import { quality } from './quality';
-import { backWallMaterial, fluidMaterial, overlayMaterial, particleMaterial, terrainMaterial } from './materials';
+import { FLUID_Z, LID, backWallMaterial, fluidMaterial, lidOrigin, overlayMaterial, particleMaterial, terrainMaterial, waterLidMaterial } from './materials';
 
 const WORLD_W = W * CELL, WORLD_H = H * CELL;
 
@@ -27,22 +28,43 @@ export function TerrainMesh({ game }: { game: Game }) {
 /**
  * Fluids as translucent slices stacked through the diorama depth, pooling against the back wall.
  * The front one is just behind the cutaway face, in front of the vehicles' lane, so water a
- * vehicle drives into covers its wheels (on low quality it's the only one).
+ * vehicle drives into covers its wheels (on low quality it's the only one). With more than one,
+ * a lid (waterLidMaterial) draws the open surface between them, seen from a little above.
  */
 export function Fluids({ game }: { game: Game }) {
-  const meshes = useMemo(() => (quality.low ? [0.015] : [0.015, 0.44, 0.8]).map((f) => -DEPTH * f).map((z, layer) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), fluidMaterial(game.gpu!, layer));
-    m.position.set(WORLD_W / 2, WORLD_H / 2, z);
-    m.renderOrder = 2 + layer;
+  const meshes = useMemo(() => {
+    // One material for every slice: they differ only in where they stand.
+    const material = fluidMaterial(game.gpu!);
+    return (quality.low ? [FLUID_Z.front] : [FLUID_Z.front, -DEPTH * 0.44, FLUID_Z.back]).map((z, layer) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), material);
+      m.position.set(WORLD_W / 2, WORLD_H / 2, z);
+      m.renderOrder = 2 + layer;
+      return m;
+    });
+  }, [game]);
+  const lid = useMemo(() => {
+    if (quality.low) return null;
+    // A unit quad lying flat, x across a column boundary and z back through the slice.
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1]), 3));
+    geo.setIndex([0, 2, 1, 1, 2, 3]);
+    geo.instanceCount = LID.cols * LID.rows;
+    const m = new THREE.Mesh(geo, waterLidMaterial(game.gpu!));
+    m.frustumCulled = false;
+    // After the slices: it lies in front of the back ones where it shows.
+    m.renderOrder = 5;
     return m;
-  }), [game]);
+  }, [game]);
+  useFrame(({ camera }) => {
+    lidOrigin.value.set(Math.floor(camera.position.x / CELL) - LID.cols / 2, Math.floor(camera.position.y / CELL) - LID.rows / 2);
+  });
   const overlay = useMemo(() => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), overlayMaterial(game.gpu!));
     m.position.set(WORLD_W / 2, WORLD_H / 2, 0.05);
     m.renderOrder = 10;
     return m;
   }, [game]);
-  return <>{meshes.map((m, n) => <primitive key={n} object={m} />)}<primitive object={overlay} /></>;
+  return <>{meshes.map((m, n) => <primitive key={n} object={m} />)}{lid && <primitive object={lid} />}<primitive object={overlay} /></>;
 }
 
 export function Particles({ game }: { game: Game }) {

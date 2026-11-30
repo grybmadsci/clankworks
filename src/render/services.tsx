@@ -12,6 +12,7 @@ import { Z_PIPE, Z_WIRE, type ServiceKind } from '../config';
 import type { Game, Pump } from '../game/Game';
 import { type LineEnd, type LinePort, ServiceLines as Lines } from '../game/services';
 import { hologramMaterial, rustMaterial } from './materials';
+import { WallMount } from './mount';
 import { usePick } from './pick';
 
 const MATS = {
@@ -27,6 +28,12 @@ const WALL = -2;
 const PIPE_R = 0.022, WIRE_R = 0.008;
 /** How tight a pipe bends where a run changes direction (the radius, world units). */
 const BEND_R = 0.11;
+/**
+ * Where a pipe meets a building: the front of the building's back plate on the wall, a spigot
+ * `SPIGOT` long standing out of it, and how tight the pipe bends back into it from its run
+ * along the wall (Z_PIPE), the same smooth quarter turn as a bend along the wall.
+ */
+const PLATE_FRONT = WALL + 0.05, SPIGOT = 0.05, PORT_BEND = 0.08;
 
 type Bits = { geom: THREE.BufferGeometry; span: number }[];
 const Y = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qt = new THREE.Quaternion();
@@ -65,7 +72,7 @@ const sag = (dx: number, dy: number) => { const len = Math.hypot(dx, dy); return
  * bend), a bend at each node where two meet at an angle, a tee where more meet, an end flange
  * where one ends, and brackets along each; for wires, each span sagging, and a stand-off at each node.
  */
-function lineBits(lines: Lines, kind: ServiceKind) {
+function lineBits(lines: Lines, kind: ServiceKind, ports: LinePort[] = []) {
   const main: Bits = [], fix: Bits = [];
   const trim = new Map<string, number>();
   const z = kind === 'pipe' ? Z_PIPE : Z_WIRE;
@@ -76,6 +83,20 @@ function lineBits(lines: Lines, kind: ServiceKind) {
     const p = new THREE.Vector3(n.x, n.y, z);
     const away = at.map((s) => { const [a, b] = lines.ends(s), o = s.a === n.id ? b : a; return new THREE.Vector3(o.x - n.x, o.y - n.y, 0).normalize(); });
     if (kind === 'wire') { fix.push({ geom: box(0.03, 0.03, WALL - z < 0 ? z - WALL : 0.1, n.x, n.y, (z + WALL) / 2), span: at[0].id }); continue; }
+    // At a building's port the pipe turns back into the plate, to the spigot there (portBits):
+    // one run comes in round a quarter bend; where runs join over a port, a tee drops straight in.
+    if (ports.some((q) => q.kind === 'pipe' && Math.abs(q.x - n.x) < 1e-4 && Math.abs(q.y - n.y) < 1e-4)) {
+      const spigot = new THREE.Vector3(n.x, n.y, PLATE_FRONT + SPIGOT);
+      if (at.length === 1) {
+        const r = Math.min(PORT_BEND, 0.45 * lines.length(at[0]));
+        trim.set(`${at[0].id}:${n.id}`, r);
+        const down = p.clone().setZ(z - r);
+        main.push({ geom: new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p.clone().addScaledVector(away[0], r), p, down), 10, PIPE_R, 12, false), span: at[0].id });
+        main.push({ geom: rod(down, spigot, PIPE_R, 12), span: at[0].id });
+        continue;
+      }
+      main.push({ geom: rod(p, spigot, PIPE_R, 12), span: at[0].id });
+    }
     if (at.length === 2) {
       const between = Math.acos(Math.max(-1, Math.min(1, away[0].dot(away[1])))), turn = Math.PI - between;
       if (turn > 0.03) {
@@ -119,11 +140,12 @@ function portBits(ports: LinePort[]) {
   const copper: Bits = [], brass: Bits = [];
   for (const p of ports) {
     if (p.kind === 'pipe') {
-      const end = new THREE.Vector3(p.x, p.y, Z_PIPE), root = end.clone().add(new THREE.Vector3(-p.dx * 0.07, -p.dy * 0.07, 0));
-      copper.push({ geom: rod(root, end, PIPE_R, 12, false), span: 0 });
-      copper.push({ geom: rod(end.clone().add(new THREE.Vector3(-p.dx * 0.012, -p.dy * 0.012, 0)), end, PIPE_R * 1.7, 14, false), span: 0 });
-      // The base's comes out of its back plate, so its stub elbows back to the wall.
-      if (p.owner === 'base') copper.push({ geom: rod(new THREE.Vector3(root.x, root.y, WALL + 0.02), root, PIPE_R, 12), span: 0 });
+      // A flange on the building's plate, a short spigot standing out of it, and a capped collar
+      // on the spigot's end, where a pipe coming in round its bend joins it (see lineBits).
+      const at = (dz: number) => new THREE.Vector3(p.x, p.y, PLATE_FRONT + dz);
+      copper.push({ geom: rod(at(-0.004), at(0.012), PIPE_R * 1.9, 14, false), span: 0 });
+      copper.push({ geom: rod(at(0), at(SPIGOT), PIPE_R, 12), span: 0 });
+      copper.push({ geom: rod(at(SPIGOT - 0.008), at(SPIGOT + 0.006), PIPE_R * 1.3, 14, false), span: 0 });
     } else {
       brass.push({ geom: box(0.045, 0.045, 0.03, p.x, p.y, Z_WIRE), span: 0 });
       brass.push({ geom: rod(new THREE.Vector3(p.x, p.y, WALL), new THREE.Vector3(p.x, p.y, Z_WIRE), 0.012, 8, false), span: 0 });
@@ -185,12 +207,13 @@ export function ServiceLines({ game, sample }: { game: Game; sample?: boolean })
     const src = sample ? (s.version === -1 ? sampleLines() : null) : { lines: game.lines, ports: game.linePorts() };
     if (!src) return;
     const { lines, ports } = src;
-    if (s.version !== lines.version || sample) {
+    // Pipes bend into the ports they end at, so they're rebuilt when the ports change too.
+    const portKey = sample ? 'sample' : ports.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';');
+    if (s.version !== lines.version || portKey !== s.ports || sample) {
       s.version = sample ? 0 : lines.version;
-      const pipe = lineBits(lines, 'pipe'), wire = lineBits(lines, 'wire');
+      const pipe = lineBits(lines, 'pipe', ports), wire = lineBits(lines, 'wire');
       set(meshes.pipe, pipe.main); set(meshes.bracket, pipe.fix); set(meshes.wire, wire.main); set(meshes.clip, wire.fix);
     }
-    const portKey = sample ? 'sample' : ports.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';');
     if (portKey !== s.ports) {
       s.ports = portKey;
       const b = portBits(ports);
@@ -268,6 +291,9 @@ export function PumpModel({ pump, material }: { pump: Pump; material?: THREE.Mat
   usePick(pick, 'pump', pump.id, !material && pump.id >= 0);
   return (
     <group ref={pick} position={[pump.x, pump.y, Z_PIPE]}>
+      {/* A back plate bolted to the wall like the base's, carrying the barrel's bracket and the
+          pipe's spigot (PORTS) beside it. */}
+      <WallMount z={Z_PIPE} width={0.5} height={0.42} bottom={-0.24} material={material} />
       <mesh position={[0, 0, (-2 - Z_PIPE) / 2]} material={m(MATS.bracket)}><boxGeometry args={[0.16, 0.12, -2 - Z_PIPE + 0.02]} /></mesh>
       <mesh position={[0, -0.02, 0.02]} material={m(MATS.bracket)}><cylinderGeometry args={[0.085, 0.085, 0.2, 14]} /></mesh>
       {[-0.08, 0.04].map((y) => <mesh key={y} position={[0, y, 0.02]} material={m(MATS.clip)}><cylinderGeometry args={[0.09, 0.09, 0.016, 14]} /></mesh>)}

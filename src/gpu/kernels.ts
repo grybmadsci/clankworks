@@ -121,8 +121,12 @@ fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4
     let spaceC = max(0.0, 1.0 - c[ch] - c[other]);
     let inflow = o[7] * min(s[7][ch], spaceC) * rate;
     var v = rem[1] + inflow;
-    v += o[3] * k * (rem[0] - rem[1]);
-    v += o[5] * k * (rem[2] - rem[1]);
+    // Surface tension: a cell only spreads what it holds over a thin film, so a spill stops as a
+    // shallow puddle instead of thinning out across every floor it can reach. Written as
+    // max(a, F) - max(b, F), which is antisymmetric, so each pair still swaps exactly.
+    let film = select(0.1, 0.04, ch == 0);
+    v += o[3] * k * (max(rem[0], film) - max(rem[1], film));
+    v += o[5] * k * (max(rem[2], film) - max(rem[1], film));
     outv[ch] = max(v, 0.0);
   }
 

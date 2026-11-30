@@ -55,6 +55,12 @@ export class ServiceLines {
   readonly byCell = new Map<number, number[]>();
   private built = -1;
   private nextId = 1;
+  /**
+   * Whether a pipe is kept out of cell `k`: a building hung on the back wall stands there (the
+   * pipes run along the wall, so they'd go through it). Set by the game; the depot, which stands
+   * out in front of the struts, doesn't count.
+   */
+  walled: (k: number) => boolean = () => false;
 
   constructor(private readonly t: Terrain) {}
 
@@ -174,9 +180,12 @@ export class ServiceLines {
     if (len < SPAN_MIN) return 'Drag out to where the line goes';
     if (len > SERVICE_MAX * CELL) return `Too long for one span: ${SERVICE_MAX / 4}m at most`;
     if (a.node !== undefined && a.node === b.node) return 'Drag out to where the line goes';
+    // A pipe ending at a building's port may cross that building's edge to reach it.
+    const nearPort = (x: number, y: number) => [a, b].some((e) => e.port && Math.hypot(e.x - x, e.y - y) < CELL * 1.3);
     for (const p of samples(a.x, a.y, b.x, b.y)) {
       const i = toCell(p.x), j = toCell(p.y);
       if (i < 0 || j < 0 || i >= W || j >= H || !this.t.isOpen(i, j) || !this.t.isLoadedCell(i, j)) return `No way through for the ${kind} there: it runs only through open cave`;
+      if (kind === 'pipe' && this.walled(cellIndex(i, j)) && !nearPort(p.x, p.y)) return 'A pipe can\'t run through a building on the wall: take it round';
     }
     for (const s of this.spans.values()) if (s.kind === kind && ((s.a === a.node && s.b === b.node) || (s.a === b.node && s.b === a.node))) return `There's a ${kind} there already`;
     return null;
@@ -248,12 +257,13 @@ export class ServiceLines {
 }
 
 /**
- * Where pipes and wires meet the buildings, from the building's origin: the pump's pipe comes out
- * of its barrel's side and its wire into a terminal on its bracket; the base takes both out of the
- * wall just over its back plate, over the face's left end and between the drone pad and the stack,
- * where nothing of the base hides them.
+ * Where pipes and wires meet the buildings, from the building's origin. Pipes come out of the
+ * building's back plate (on the wall), where a pipe meeting one bends back into it: the pump's
+ * beside its barrel, the base's high on its plate between the drone pad and the stack, above the
+ * cells it stands in, where nothing of the base hides it. The pump's wire goes to a terminal on
+ * its bracket; the base's comes out of the wall over its plate, over the face's left end.
  */
 export const PORTS: Record<'pump' | 'base', Record<ServiceKind, { x: number; y: number; dx: number; dy: number }>> = {
-  pump: { pipe: { x: 0.15, y: -0.02, dx: 1, dy: 0 }, wire: { x: -0.13, y: 0.1, dx: -1, dy: 0 } },
-  base: { pipe: { x: 0.88, y: 1.78, dx: 0, dy: 1 }, wire: { x: -0.95, y: 1.78, dx: 0, dy: 1 } },
+  pump: { pipe: { x: 0.17, y: -0.04, dx: 1, dy: 0 }, wire: { x: -0.12, y: 0.05, dx: -1, dy: 0 } },
+  base: { pipe: { x: 0.88, y: 1.32, dx: 0, dy: 1 }, wire: { x: -0.95, y: 1.78, dx: 0, dy: 1 } },
 };

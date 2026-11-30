@@ -463,7 +463,11 @@ try {
     g.boiler.water = 20;
     g.tool = 'pump'; g.useTool(...at(pi, j0 + 1), false);
     const pump = g.pumps[0];
-    line('pipe', [pi, j0 + 1], [bi, j0 + 1]);
+    // Pipes can't run through the base's cells: up beside it, and over into its port high on its
+    // back plate (see PORTS).
+    const port = g.linePorts().find((p) => p.owner === 'base' && p.kind === 'pipe'), pj = Math.floor(port.y / __CELL);
+    line('pipe', [pi, j0 + 1], [pi, pj]);
+    g.tool = 'pipe'; g.useTool(...at(pi, pj), false); g.useTool(port.x, port.y, true); g.toolUp();
     await step(1);
     const unwired = pump.status;
     line('wire', [pi, j0 + 2], [bi, j0 + 2]);
@@ -471,8 +475,9 @@ try {
     await step(8);
     const low = { status: pump.status, gained: g.boiler.water - w0, demand: g.boiler.demand, len: pump.intake.len };
     // Up over the roof's height instead: too high for one pump.
-    g.tool = 'scrap'; g.useTool(...at(pi + 2, j0), false);
-    line('pipe', [pi + 1, j0 + 1], [pi + 1, j0 + 12]); line('pipe', [pi + 1, j0 + 12], [bi, j0 + 12]); line('pipe', [bi, j0 + 12], [bi, j0 + 1]);
+    for (const sp of [...g.lines.spans.values()]) if (sp.kind === 'pipe') g.lines.remove(sp.id);
+    line('pipe', [pi + 1, j0 + 1], [pi + 1, j0 + 12]); line('pipe', [pi + 1, j0 + 12], [bi, j0 + 12]);
+    g.tool = 'pipe'; g.useTool(...at(bi, j0 + 12), false); g.useTool(port.x, port.y, true); g.toolUp();
     await step(1);
     const high = pump.status;
     g.tool = 'pump'; g.useTool(...at(pi + 1, j0 + 9), false);
@@ -652,7 +657,8 @@ try {
     g.placeGirder((s1 - 3 + 0.5) * C, (j0 + 0.5) * C, (s1 + 3 + 0.5) * C);
     g.placeGirder((s2 - 3 + 0.5) * C, (j0 + 0.5) * C, (s2 + 3 + 0.5) * C);
     g.placeStrut((s2 + 0.5) * C, (j0 + 3.5) * C);
-    const cross = { struts: g.struts.length - struts0, girders: g.girders.length, across: across.error ?? null, through: g.struts[g.struts.length - 1]?.j0 === j0 };
+    const cross = { struts: g.struts.length - struts0, girders: g.girders.length, across: across.error ?? null, through: g.struts[g.struts.length - 1]?.j0 === j0,
+      holds: g.girders.flatMap((o) => [g.girderHold(o.i0, o.j, -1).kind, g.girderHold(o.i1, o.j, 1).kind]).join() };
     // The ramp, dragged left from the shelf's edge, comes to rest on the floor below.
     const jUp = j0 + low + th;
     g.tool = 'ramp';
@@ -661,7 +667,7 @@ try {
     const ramp = g.ramps[0];
     await step(3);
     const tip = ramp && ramp.hy + Math.sin(ramp.angle) * ramp.len - j0 * C;
-    const lowered = ramp && { deg: +(ramp.angle * 180 / Math.PI).toFixed(1), tip: +tip.toFixed(3) };
+    const lowered = ramp && { deg: +(ramp.angle * 180 / Math.PI).toFixed(1), tip: +tip.toFixed(3), anchored: !!ramp.anchor };
     const depot = g.depots.find((o) => o.baseId === 'main');
     for (const o of [...g.vehicles]) g.removeVehicle(o);
     g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
@@ -712,6 +718,14 @@ try {
     const x0 = along();
     await step(5);
     const creep = +(along() - x0).toFixed(3);
+    // With a vehicle on it, a click won't raise it.
+    g.useTool(ramp.hx - 1.2, ramp.hy + Math.tan(ramp.angle) * 1.2, false);
+    await step(1);
+    const ridden = { raised: ramp.raised, deg: +(ramp.angle * 180 / Math.PI).toFixed(1), warned: g.log.some((l) => /is on the ramp/.test(l.text)) };
+    // A left-click on nothing in particular while driving keeps driving.
+    g.driving = v; g.tool = 'select';
+    g.useTool(ramp.hx - 9, j0 * C + 2.5, false);
+    const clickKeeps = g.driving === v;
     // Right-click while driving.
     g.driving = v; g.tool = 'girder';
     g.resetCursor();
@@ -726,22 +740,24 @@ try {
     window.__view.goto(d.x, d.y + 1);
     g.queueCollapses = queue;
     g.paused = false;
-    return { cross, lowered, up, raisedFlag, raised, under, refused, held, creep, rc1, rc2, hintStep, hint, ledgeX: ledge * C, jUp: jUp * C };
+    return { cross, lowered, up, raisedFlag, raised, under, refused, held, creep, ridden, clickKeeps, rc1, rc2, hintStep, hint, ledgeX: ledge * C, jUp: jUp * C };
   });
   await page.waitForSelector('.bubble.scan', { timeout: 5000 }).catch(() => null);
   const scanTag = await page.locator('.bubble.scan').innerText().catch(() => '');
   await sim(() => { const g = window.__game; g.tutorial.step = 99; g.foundWater = true; });
   console.log('shelf', JSON.stringify({ shelf, scanTag }));
-  check(shelf.cross.struts === 2 && shelf.cross.girders === 2 && shelf.cross.across === null && shelf.cross.through,
+  check(shelf.cross.struts === 2 && shelf.cross.girders === 2 && shelf.cross.across === null && shelf.cross.through && shelf.cross.holds === 'under,under,under,under',
     `girders run in front of struts: one crosses a strut, and a strut braces through another (${JSON.stringify(shelf.cross)})`);
-  check(shelf.lowered && shelf.lowered.deg < -10 && Math.abs(shelf.lowered.tip) < 0.06 && shelf.up.x > 1 && shelf.up.y > 0,
+  check(shelf.lowered && shelf.lowered.anchored && shelf.lowered.deg < -10 && Math.abs(shelf.lowered.tip) < 0.06 && shelf.up.x > 1 && shelf.up.y > 0,
     `a ramp hinged at a ledge lowers until it rests on the floor below, and a vehicle drives up it onto the upper path (${JSON.stringify(shelf.lowered)}, ended ${JSON.stringify(shelf.up)})`);
   check(shelf.raisedFlag && shelf.raised > 10 && shelf.under.x > 1 && shelf.under.y < -1,
     `clicked, it raises out of the way, and a vehicle drives on under it along the lower path (${shelf.raised}°, ended ${JSON.stringify(shelf.under)})`);
   check(shelf.refused && shelf.held.blocked && shelf.held.deg > shelf.held.rest + 3 && Math.abs(shelf.held.after - shelf.held.rest) < 0.5,
     `a ramp won't lower onto a vehicle under it, stops short of one that drives under it, and carries on once it's clear (${JSON.stringify(shelf.held)})`);
   check(Math.abs(shelf.creep) < 0.05, `a vehicle parked on a ramp's slope with nobody driving holds still (${shelf.creep} in 5s)`);
-  check(shelf.rc1 && shelf.rc2, 'right-click while driving with a tool in hand puts the tool down and keeps driving; again, it gets out');
+  check(!shelf.ridden.raised && Math.abs(shelf.ridden.deg - shelf.held.rest) < 0.5 && shelf.ridden.warned,
+    `a ramp with a vehicle on it won't raise when clicked (${JSON.stringify(shelf.ridden)})`);
+  check(shelf.clickKeeps && shelf.rc1 && shelf.rc2, 'a left-click on nothing while driving keeps driving; right-click with a tool in hand puts the tool down and keeps driving; again, it gets out');
   check(shelf.hintStep >= 0 && shelf.hint && /Water/.test(scanTag), `during Find water, K.O.I.'s scans point the way to the nearest water from the screen's edge ("${scanTag}")`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 

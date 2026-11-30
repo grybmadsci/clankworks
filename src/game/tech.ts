@@ -127,6 +127,21 @@ export const GIRDER = {
 export const RAMP = { hinge: 2, maxAngle: (75 * Math.PI) / 180, speed: 0.8, steep: (26 * Math.PI) / 180, thick: 0.08, clearance: 0.42 };
 
 /**
+ * A ramp's concrete anchor, poured round its hinge when it's set on rock: its top flush with the
+ * floor for `flat` behind the hinge, then easing down into the floor over `taper`, `deep` down into
+ * the rock, its face set back `batter` at the foot. It fills the bevel the terrain's mesh cuts at a
+ * ledge's edge, so a wheel rolls from floor to deck without a dip. Outline in world units relative
+ * to the hinge, for a ramp running to +x (mirror x for one running left): shared by the collider and
+ * the model.
+ */
+export const RAMP_ANCHOR = { flat: 0.24, taper: 0.22, sink: 0.035, deep: 0.24, batter: 0.03 };
+export function rampAnchorOutline(dir: 1 | -1): [number, number][] {
+  const { flat, taper, sink, deep, batter } = RAMP_ANCHOR;
+  return ([[-(flat + taper), -sink], [-flat, 0], [0, 0], [-batter, -deep], [-(flat + taper), -deep]] as [number, number][])
+    .map(([x, y]) => [x * dir, y]);
+}
+
+/**
  * A vehicle depot: one per base, building one mining vehicle at a time, `width` wide so the long
  * chassis fits on it bin to drill tip even with both ends fenced. Its floor is a platform
  * `deck` high, standing on a foundation down to the lowest ground under it (which may vary by

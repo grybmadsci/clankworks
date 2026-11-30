@@ -106,7 +106,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   port, node or span (`snap`), `check` says why a span can't go, `cut` splits spans where cells
   fill in. Pumps (`Game.pumps`, `updatePumps`) join the networks with a span through their 3×3
   cells; the base's cells and ports (`baseCells`) are where pipes reach the boiler and wires take
-  its power. The renderer merges each kind's spans into a few meshes with `userData.pickIds`, so
+  its power. Pipe ports sit on a building's back plate (on the wall, `PLATE_FRONT` in
+  services.tsx): `lineBits` bends a pipe ending at one back into it, so it takes the ports. Pipes
+  can't run through wall-hung buildings' cells (`ServiceLines.walled`; depots are exempt). The renderer merges each kind's spans into a few meshes with `userData.pickIds`, so
   `pickRay` gives a pipe or wire pick the span's id.
 - Stuck vehicles (`checkStuck`) get K.O.I.'s offer of help; the winch is `Vehicle.winch`
   (`toggleWinch`, `fireWinch`, `updateWinch`, a spring capped at `VEHICLE.winch.pull` times its
@@ -121,7 +123,9 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Girders run from the cutaway face to `GIRDER.depth`, in front of the struts: they cross strut
   columns, and struts brace through girder rows (strut search uses `isOpen`, not `isClear`).
   Ramps (`Game.ramps`) are hinged girders with a collider posed by `poseRamp` (an attached
-  collider must be moved with `setTranslationWrtParent`, not `setTranslation`).
+  collider must be moved with `setTranslationWrtParent`, not `setTranslation`); on rock, a fixed
+  anchor collider too (`Ramp.anchor`, `rampAnchorOutline`, shared with the model). A ramp with a
+  vehicle on it can't be swung (`rampRider`). Girder end fittings follow `girderHold`.
   A girder end may also butt against a building's side (an `occupied` cell). Depots' ramps are
   refitted whenever the terrain or girders change (`updateDepotSides`, `girderEdits`); girders may
   run through a depot ramp's cells (`Depot.sideCells`), which then come to meet them. Girders
@@ -137,7 +141,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   cutaway-face point. A vehicle registers its hologram's merged shape, since most of it is drawn
   instanced. Pipe, Wire and Pump take `view.cursor` on their own back-wall plane (`Z_PIPE`/`Z_WIRE`).
 - Right-click (`resetCursor`) puts a tool down first; only with the plain cursor does it get out
-  of the vehicle.
+  of the vehicle. A left-click never gets out (`selectAt`). The plain cursor casts against ramps
+  alone every frame (`pickRay(ray, 'ramp')`, for the hover glow in `ScrapHighlight`): casting
+  against every model each frame slows the worker enough to break the GPU-timed tests.
 - A vehicle's drone bay is a landing pad (`vehicle<id>:0` in `Game.pads`); its drone unloads
   into the bin, not the stockpiles.
 - **Never add a `<pointLight>`.** Use `PoolLight` (`lightPool.tsx`): the scene has a fixed pool of
@@ -157,6 +163,13 @@ architecture; read its sections only when a task needs them. This file is the ma
   a hologram up to a world height (a depot job's progress).
 - Dig orders: cells whose centres are inside the brush; a dug cell is zeroed once it gives way
   (terrain.ts `carve`).
+- Ceilings (integrity.ts `ceilings`) are judged on `span`, which arch credit (`archSpan`) can make
+  less than `width`; use `width` for anything about how wide a ceiling is. Skip ceilings that aren't
+  `whole` (they run into an unloaded chunk, whose cells read as bedrock).
+- Liquid is drawn as a level per cell (`liquidCell` in materials.ts), sitting on the floor the
+  mesher draws; the slices and the lid (`waterLidMaterial`, drawn by `Fluids`) must agree on it, so
+  change the level or the ripple (`surfaceRipple`) in one place. Water colours are linear: keep
+  them dark (a filter over what's behind), or it glows pale in an unlit pit.
 
 ## Testing (WSL)
 - `npm run typecheck`, `npx vite build`.

@@ -59,7 +59,7 @@ export function findCollapses(t: Terrain, region: Rect): number[][] {
   }
 
   // Overhangs: ceilings whose unsupported width exceeds what their weakest material can hold.
-  for (const c of ceilings(t, region)) if (c.span > c.maxSpan) islands.push(slab(t, c.cols, c.rowOf, c.maxSpan));
+  for (const c of ceilings(t, region)) if (c.whole && c.span > c.maxSpan) islands.push(slab(t, c.cols, c.rowOf, c.maxSpan));
   return islands.filter((s) => s.length > 0);
 }
 
@@ -84,14 +84,61 @@ function floodIsland(t: Terrain, start: number): number[] {
   return out;
 }
 
-/** One stretch of ceiling: its columns, the ceiling row in each, and how far it may span. */
-export interface Ceiling { cols: number[]; rowOf: Map<number, number>; span: number; maxSpan: number }
+/**
+ * One stretch of ceiling: its columns, the ceiling row in each, and how far it may span. `width`
+ * is how many columns it covers; `span` is what it counts as against `maxSpan` (see archSpan).
+ * `whole`: the rock beyond both ends is loaded. A ceiling running into a chunk not yet streamed in
+ * (its cells read as bedrock till then) is only partly seen, so it isn't judged.
+ */
+export interface Ceiling { cols: number[]; rowOf: Map<number, number>; width: number; span: number; maxSpan: number; whole: boolean }
+
+/** How far an arch's credit goes: the least share of its width a ceiling ever counts as. */
+const ARCH_FLOOR = 0.35;
+/** How much an arch's rise, as a share of its width, takes off what it counts as. */
+const ARCH_GAIN = 3.5;
+/** Rows of solid rock (or strut) an arch's end must bear down into to take its thrust. */
+const ABUTMENT = 3;
+
+/**
+ * What a ceiling counts as against its material's limit. A flat roof counts its whole width. One
+ * that rises to a crown and comes down again carries its load round to its ends like an arch, so
+ * it counts as less the more it rises (down to about a third of its width once it rises a sixth of it), as long as
+ * both ends bear on solid rock or a strut for a few rows down. Dig under an end and the arch has
+ * nothing to push against, so it counts as flat again. The rise is measured from the higher end:
+ * a roof that only slopes one way is a tilted slab, not an arch. And it must rise to one crown and
+ * come down again (give or take a row): two domes side by side, sagging between, aren't an arch.
+ */
+function archSpan(t: Terrain, cols: number[], rowOf: Map<number, number>) {
+  const width = cols[cols.length - 1] - cols[0] + 1;
+  const first = cols[0], last = cols[cols.length - 1], a = rowOf.get(first)!, b = rowOf.get(last)!;
+  let crown = -Infinity;
+  for (const j of rowOf.values()) crown = Math.max(crown, j);
+  const rise = crown - Math.max(a, b);
+  if (rise <= 0) return width;
+  // Up to the crown from each end, the roof never drops more than a row below how high it's got.
+  const peak = cols.findIndex((i) => rowOf.get(i) === crown);
+  for (const [from, to, step] of [[0, peak, 1], [cols.length - 1, peak, -1]]) {
+    let high = -Infinity;
+    for (let n = from; n !== to + step; n += step) {
+      const j = rowOf.get(cols[n])!;
+      if (j < high - 1) return width;
+      high = Math.max(high, j);
+    }
+  }
+  const bears = (i: number, j: number) => {
+    for (let dj = 1; dj <= ABUTMENT; dj++) if (!t.isLoadBearing(i, j - dj)) return false;
+    return true;
+  };
+  if (!bears(first - 1, a) || !bears(last + 1, b)) return width;
+  return width * Math.max(ARCH_FLOOR, 1 - ARCH_GAIN * rise / width);
+}
 
 /**
  * Ceiling cells (load-bearing with open air below) link to neighbouring columns whose ceiling is
  * within two rows, so a flat or gently curved roof is measured across its full width while steep
  * arch sides break the span. Struts hold up the cell above them, so they split spans naturally.
- * Returns every ceiling that reaches into the region.
+ * A ceiling that arches counts as less than its width (see archSpan). Returns every ceiling that
+ * reaches into the region.
  */
 export function ceilings(t: Terrain, region: Rect): Ceiling[] {
   // Further than any material spans (see maxSpan), so a ceiling at its limit is found whole.
@@ -128,7 +175,9 @@ export function ceilings(t: Terrain, region: Rect): Ceiling[] {
     }
     const cols = [...rowOf.keys()].sort((a, b) => a - b);
     const touchesRegion = cols[0] <= region.i1 + 2 && cols[cols.length - 1] >= region.i0 - 2;
-    if (touchesRegion) out.push({ cols, rowOf, span: cols[cols.length - 1] - cols[0] + 1, maxSpan: weakest });
+    const known = (ni: number, nj: number) => !t.inBounds(ni, nj) || t.isLoadedCell(ni, nj);
+    const whole = known(cols[0] - 1, rowOf.get(cols[0])!) && known(cols[cols.length - 1] + 1, rowOf.get(cols[cols.length - 1])!);
+    if (touchesRegion) out.push({ cols, rowOf, width: cols[cols.length - 1] - cols[0] + 1, span: archSpan(t, cols, rowOf), maxSpan: weakest, whole });
   }
   return out;
 }

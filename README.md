@@ -160,7 +160,11 @@ rock to rock straight through a girder's row. Drag one out sideways with the Gir
 along the row you pressed on, stops at rock and at the length limit (4m, more with research), and
 costs a copper plate a metre. Each end has to rest on rock, butt against a wall, a strut, another
 girder or the side of a building (they all hang off the back wall), be bolted to a strut it crosses, or be bolted under the ceiling; a girder dug free at both
-ends tears loose. Buildings count a girder as flat ground and vehicles drive on it, but drones aren't stopped by
+ends tears loose. Each end is drawn fixed as the game says it's held (`girderHold`): on rock, a
+grout pad poured from the end to the rock beside, under or over it, through the girder's depth,
+with an iron bearing plate (like a ramp's anchor); on a strut, which stands behind the girder, a
+reinforced arm reaching back to a collar bolted round its posts, with knee braces down to the
+bottom chord (`GirderEnds` in Entities.tsx). Buildings count a girder as flat ground and vehicles drive on it, but drones aren't stopped by
 one: a girder fills the slice from the cutaway face almost back to the drones' plane, so a drone
 crossing one eases forward, out past the face, and flies by in front of it (`girderNear`,
 `GIRDER_PASS_Z`). Debris still lands on girders.
@@ -171,10 +175,15 @@ between two paths one above the other. Press on the floor (or a girder) where th
 sideways for its length: it swings fully down, or up, until its deck meets rock (75° at most),
 found by sweeping it a degree at a time and then narrowing in, so it rests flush. Hinged at a
 ledge's edge and lowered, it slopes down to the floor below and a vehicle can drive up onto the
-ledge; raised, it's out of the way and the lower path runs on under it. Click one (Select) to
-raise or lower it; it swings slowly, carrying whatever is on it. It won't come down on a
-vehicle: lowering is refused with one underneath, and one that drives under it on the way down
-stops it short until it's clear (`rampObstacle`). The hologram and label show
+ledge; raised, it's out of the way and the lower path runs on under it. Its truss closes in a V
+at each end (no vertical under the deck's ends). Set on rock, its hinge is poured into a concrete
+anchor (`RAMP_ANCHOR`, `rampAnchorOutline`, a collider and a grout block through the cave's whole
+depth): flush with the floor, tapering into it behind, it fills the bevel the terrain's mesh cuts
+at a ledge's edge so wheels roll smoothly onto the deck. With the Select cursor a ramp under the
+pointer glows faintly amber; click it to raise or lower it; it swings slowly, carrying whatever
+is on it. Not with a vehicle on it, though: a wheel on its deck (`rampRider`) refuses the click.
+It won't come down on a vehicle: lowering is refused with one underneath, and one that drives
+under it on the way down stops it short until it's clear (`rampObstacle`). The hologram and label show
 where it will rest, and warn when it's steeper than 26° (a loaded vehicle may not climb it). It
 costs as a girder of its length plus 2 plates for the hinge, scraps for its full cost, and falls to pieces
 if its hinge's floor is dug away.
@@ -190,12 +199,17 @@ smoothly round where two spans meet at an angle, with a tee where more meet; wir
 between their anchors, more over longer, flatter spans. Either end of a drag snaps to a
 building's port, to a node (drag on from a line's end to bend it there) or onto a span (it's split
 there, for a branch), all of the same kind. Spans sharing a node are one network; spans that only
-cross aren't joined. **Ports** (`PORTS`, `Game.linePorts`) are where lines meet the buildings: on
-the base, a pipe flange and a wire terminal coming out of the wall over its back plate; on a pump,
-a flanged outlet on its barrel's side and a terminal on its bracket. With the Pipe or Wire tool
+cross aren't joined. **Ports** (`PORTS`, `Game.linePorts`) are where lines meet the buildings. A
+pipe port is a flanged spigot standing out of the building's back plate on the wall (the base's
+high on its plate, above the cells it stands in; a pump's beside its barrel, on a plate of its
+own): a pipe ending there turns back into it round a smooth quarter bend, like its bends along
+the wall, and one joining runs over a port drops into it through a tee. Wire ports are a terminal
+coming out of the wall over the base's plate, and one on a pump's bracket. With the Pipe or Wire tool
 out, that kind's ports glow with a pulsing ring, which grows when a drag will snap to it, and a
 dot marks any node or span the pointer would snap to. A line joins a building through any of the
-building's cells, but the ports are where to aim. A span runs only through open cells: rubble
+building's cells, but the ports are where to aim. Pipes run along the wall, so they can't pass
+through a building hung there (any but a depot, which stands out in front; `ServiceLines.walled`),
+except where they come in to its port. A span runs only through open cells: rubble
 settling into a cell cuts any span through it there, leaving what's either side, and so does
 falling rock where it lands; the base warns when a line is cut. Scrap takes down the span it
 points at (lit up red), for all its copper back. The Pipe and Wire tools (and the Pump) work
@@ -204,7 +218,7 @@ where the pointer shows it. Lines stay up while their chunks are unloaded. The *
 (`?level=lines`) is the debug level in a taller bedrock cavern, with pipes and wires at all sorts
 of angles over it, joined at bends, tees and a four-way junction, out to two pumps.
 
-**Pumps** (`0`, 4 plates; `PUMP` in `tech.ts`, `Game.updatePumps`) hang on the back wall over
+**Pumps** (`0`, 4 plates; `PUMP` in `tech.ts`, `Game.updatePumps`) hang on the back wall, bolted to it by a plate, over
 water, their intake pipe dropping straight down up to 1.5m into it. A pump joins the pipes and
 wires through its cells (the 3×3 round it; its ports are in them). Wired to the base (a wire network
 through the base's cells or its ports) it has power, drawing 10 kW at the boiler's share; on a pipe network that reaches the
@@ -390,7 +404,8 @@ base. A bay counts as a landing pad, so a new drone may be built straight onto i
 vehicle is scrapped its drone flies home, or with no pad free is packed away for 3 plates. You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
 about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` tips the bin out behind it once the Tipping bin is researched (until then it empties only at the depot), `P` calls drones
-to fetch the bucket, and right-click gets out; the camera follows it. Driving the other way
+to fetch the bucket, and right-click gets out (a left-click on nothing in particular doesn't;
+on another vehicle it switches to that one); the camera follows it. Driving the other way
 reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turning in the air, and
 anything heavier is lifted on a jack under its middle and spun round (a drone on its bay rides
 up with it). The physics holds the hull and wheels still meanwhile. The drill cuts
@@ -576,7 +591,12 @@ page load starts a new world and clears the old saves; entities and resources ar
 - `integrity.ts`: a flood from bedrock and from rock at the edge of a window around the change
   finds islands that are no longer anchored. Keeping the window local keeps the check cheap in
   a big world. "Ceiling components" measure unsupported spans against each material's limit
-  (dirt 9 cells, granite 26). The same ceilings feed the stress map behind the integrity
+  (dirt 9 cells, granite 26). The span is measured across, not along the slope, and a ceiling
+  that arches (rises to one crown from both ends, both ends bearing on rock or a strut for a few
+  rows down) counts as less than its width, down to about a third of it once it rises a sixth of
+  its width (`archSpan`). A roof that only slopes one way, two domes side by side, or an arch with
+  an end dug out from under it counts its whole width. A ceiling running into a chunk not yet
+  streamed in isn't judged until it's all there (`Ceiling.whole`). The same ceilings feed the stress map behind the integrity
   overlay and the near-collapse warnings. `Game.queueCollapses` turns new failures into pending collapses. Their crack start time
   goes into spare bits of the per-cell `digMark` buffer, so the terrain shader animates the
   cracks and tremble from a game-time uniform with no per-frame uploads. A recheck every 0.4s
@@ -593,7 +613,9 @@ page load starts a new world and clears the old saves; entities and resources ar
   chunks, and unloaded neighbours read as solid rock.
 - `fluidStep`: a cellular automaton for water, magma, oxygen and toxic gas. It is written as a
   *gather* (every cell recomputes its pairwise transfers from the source buffer), so mass is
-  conserved with no atomics or races. It includes boiling and quenching. World generation fills
+  conserved with no atomics or races. Liquids level out sideways only with what a cell holds
+  over a thin film (surface tension: 0.04 of a cell of water, 0.1 of magma), so a spill stops as
+  a shallow puddle rather than thinning out over every floor. It includes boiling and quenching. World generation fills
   its pockets (aquifers, gas pockets, magma chambers) once, with fixed amounts; nothing in the
   world tops them up (the world emitter list is kept for later, but empty).
 - Fluid ports (`src/game/ports.ts`): what the player builds that adds or drains fluid (pump
@@ -612,7 +634,16 @@ page load starts a new world and clears the old saves; entities and resources ar
 - `particleSpawn` / `particleStep`: ring-buffer debris, spark and steam particles that bounce
   off the density field.
 - Fluids, temperature glow, dig marks, fog of war and the overlays are drawn by reading the
-  same storage buffers in TSL fragment shaders. Fog edges blend the explored flags between cells
+  same storage buffers in TSL fragment shaders. Standing liquid is drawn as a level, not a haze:
+  each cell fills from the floor the terrain mesh draws, by its share of the cell (`liquidCell`),
+  smoothed between columns, with thin films kept at least a pixel and a half thick, a bright
+  surface line, and colour and opacity from its depth: water is a dim teal filter that darkens
+  with depth rather than a glow. Falling liquid stays a soft haze. A lid (`waterLidMaterial`, an
+  instanced quad per column boundary round the camera) draws the open surface between the front
+  and back slices, as seen from a little above: nearly clear looked down into, more reflective
+  at a glancing angle (Fresnel), so a film reads as wet, glossy rock. Rock and the back wall
+  under water show drifting caustics (`caustics`, scaling their albedo, so only where lit). The slices and the
+  lid look up the fog where the view ray crosses the cutaway face (`onFace`). Fog edges blend the explored flags between cells
   and drift with noise, so they look like haze rather than squares. Gameplay reads a snapshot of
   the fluid and temperature fields asynchronously twice a second.
 
@@ -676,7 +707,7 @@ the scripts launch a headed Chromium through WSLg instead.
   power upgrades are still to come.
 - The terrain uses extruded marching squares with Z noise, not true 3D marching cubes or surface
   nets.
-- Fluids render as translucent slices rather than surface meshes.
+- Fluids render as translucent slices with a lid over standing liquid, rather than true surface meshes.
 - Insulation, ice melting, and magma solidifying into rock are not simulated.
 - Carving and structural checks run on the CPU because Rapier needs their results in the same
   frame.

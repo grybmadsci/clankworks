@@ -13,7 +13,7 @@ import { EmitterDef, WorldGen, WorldLayout } from '../sim/worldgen';
 import { ChunkStreamer, chunkRows, origin } from './chunks';
 import { alarm, chirp, creak, rumble } from './audio';
 import { DIG_RADIUS, HUB, MAIN_PADS, WINGS, digCenter, dockSlot } from './base';
-import { BEACON, BOILER, RAMP, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
+import { BEACON, BOILER, RAMP, rampAnchorOutline, PART_TECH, POWER_DRAW, PUMP, lockedParts, refitCost, researchTime, techNeeds, type TechCondition, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TECHS, TURN_STYLES, VEHICLE, type Cost, type TurnStyle, type VehicleDesign, type VehicleGeom, type VehicleStats, axleOffsets, showroomRows, axleY, wheelRadii, turnStyleFor, vehicleGeom, vehicleStats } from './tech';
 import { EMOTES, EmoteId } from './emotes';
 import { Fluid, FluidPorts, discCells, type FluidPort } from './ports';
 import { type LineEnd, type LinePort, PORTS, ServiceLines, serviceCost } from './services';
@@ -192,6 +192,8 @@ export interface Girder { id: number; i0: number; i1: number; j: number; cost: n
 export interface Ramp {
   id: number; i: number; j: number; hx: number; hy: number; dir: 1 | -1; len: number; cost: number;
   raised: boolean; angle: number; rest: { up: number; down: number }; collider: RAPIER.Collider; cells: number[];
+  /** Its concrete anchor's collider (RAMP_ANCHOR), when it's hinged on rock (not on a girder). */
+  anchor: RAPIER.Collider | null;
   /** What's in the way of it lowering (a vehicle's name), while something is; when it last said so. */
   blocked: string | null; warnedAt: number;
 }
@@ -544,6 +546,7 @@ export class Game {
     this.layout = gen.layout;
     this.terrain = new Terrain();
     this.lines = new ServiceLines(this.terrain);
+    this.lines.walled = (k) => this.terrain.occupied[k] === 1 && !this.depotCell(k);
     this.physics = new RAPIER.World({ x: 0, y: -9.81 });
     this.terrainBody = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.chunks = new ChunkStreamer(this.terrain, gen, this.fluidInit, this.tempInit, {
@@ -841,9 +844,10 @@ export class Game {
     for (let j = j0; j <= j1; j++) for (let k = j * W + i0; k <= j * W + i1; k++) marks[k] &= ~STRESS_MASK;
     const unstable: Unstable[] = [];
     for (const ceil of ceilings(t, { i0, j0, i1, j1 })) {
+      if (!ceil.whole) continue;
       const ratio = ceil.span / ceil.maxSpan;
       if (ratio < 0.25) continue;
-      const first = ceil.cols[0], mid = (first + ceil.cols[ceil.cols.length - 1]) / 2, half = Math.max(1, ceil.span / 2);
+      const first = ceil.cols[0], mid = (first + ceil.cols[ceil.cols.length - 1]) / 2, half = Math.max(1, ceil.width / 2);
       for (const i of ceil.cols) {
         const centred = 1 - Math.abs(i - mid) / half;
         let s = Math.min(1, ratio * (0.6 + 0.4 * centred));
@@ -1311,7 +1315,7 @@ export class Game {
     else if (this.tool === 'ramp') this.placeRamp(drag.x0, drag.y0, x ?? drag.x1);
   }
 
-  /** The plain cursor: click a vehicle to drive it, anywhere else to stop driving. */
+  /** The plain cursor: click a vehicle to drive it (or switch to it), a ramp to swing it, a depot to design there. */
   private selectAt(x: number, y: number, pick?: Picked | null) {
     const picked = <T extends { id: number }>(kind: Picked['kind'], list: T[]) => (pick?.kind === kind ? list.find((o) => o.id === pick.id) : undefined);
     const v = pick !== undefined ? picked('vehicle', this.vehicles) : this.vehicleAt(x, y);
@@ -1321,8 +1325,9 @@ export class Game {
     const depot = v ? undefined : pick !== undefined ? picked('depot', this.depots) : this.depotAt(x, y);
     if (depot) return this.openDesigner(depot.id);
     this.designing = null;
-    if (v === this.driving) return;
-    this.driving = v ?? null;
+    // Driving, a click on nothing in particular keeps driving: right-click gets out (resetCursor).
+    if (!v || v === this.driving) return;
+    this.driving = v;
     // A tank's hose stays as it was left; Space raises or lowers it.
     this.drive.drill = v?.design.cargo === 'tank' ? v.hose.down : false;
     if (v) this.info(`Driving ${v.name}. ${this.drivingHint(v)}`, 'hints');
@@ -1803,6 +1808,9 @@ export class Game {
    * simulation is what reaches the boiler.
    */
   private updatePumps(dt: number) {
+    // A span laid or scrapped since the last frame (the tools act between them) must be in the
+    // cells' index before it's read; this is a no-op when nothing changed.
+    this.lines.update();
     const lines = this.lines, base = this.baseCells();
     const powerNets = lines.netsAt('wire', base), boilerNets = lines.netsAt('pipe', base);
     const f = this.gpu?.fluidSnapshot;
@@ -2267,6 +2275,16 @@ export class Game {
     return findRoute(this.terrain, ax, ay, bx, by, reach, 40000);
   }
 
+  /**
+   * Whether cell k is one of a depot's (its shed and platform, or a ramp): the one building that
+   * stands out in front of the struts rather than on the back wall, so pipes may run behind it.
+   */
+  private depotCell(k: number) {
+    const i = k % W, j = Math.floor(k / W), hw = DEPOT.width / 2;
+    return this.depots.some((d) => (i >= toCell(d.x - hw + 0.05) && i <= toCell(d.x + hw - 0.05) && j >= toCell(d.y) && j <= toCell(d.y + DEPOT.deck + DEPOT.height))
+      || d.sideCells.some((cells) => cells.includes(k)));
+  }
+
   /** True if a building stands at this world position. */
   buildingAt(x: number, y: number) {
     const i = toCell(x), j = toCell(y);
@@ -2356,6 +2374,21 @@ export class Game {
     const t = this.terrain, k = cellIndex(i + out, j);
     const beyond = t.isLoadBearing(i + out, j) || (t.inBounds(i + out, j) && (t.girder[k] === 1 || t.occupied[k] === 1));
     return beyond || t.isSolid(i, j - 1) || t.isSolid(i, j + 1) || (t.inBounds(i, j) && t.strut[cellIndex(i, j)] === 1);
+  }
+
+  /**
+   * What holds a girder's end cell (i, j), for its model's fitting (`out` is outward): a strut
+   * (in the end cell or just beyond, column `i`), rock beside it (`side`), rock under or over it,
+   * or something else (another girder or a building's side).
+   */
+  girderHold(i: number, j: number, out: number): { kind: 'strut'; i: number } | { kind: 'side' | 'under' | 'over' | 'other' } {
+    const t = this.terrain, open = (i: number) => t.inBounds(i, j) && t.density[cellIndex(i, j)] <= ISO;
+    if (t.inBounds(i, j) && t.strut[cellIndex(i, j)] === 1) return { kind: 'strut', i };
+    if (open(i + out) && t.strut[cellIndex(i + out, j)] === 1) return { kind: 'strut', i: i + out };
+    if (t.inBounds(i + out, j) && !open(i + out)) return { kind: 'side' };
+    if (t.isSolid(i, j - 1)) return { kind: 'under' };
+    if (t.isSolid(i, j + 1)) return { kind: 'over' };
+    return { kind: 'other' };
   }
 
   /**
@@ -2479,7 +2512,7 @@ export class Game {
     const max = Math.round(this.girderMax / metres(CELL));
     const cells = Math.max(2, Math.min(max, Math.round(Math.abs(x1 - hx) / CELL))), len = cells * CELL;
     const cost = this.girderCost(cells) + RAMP.hinge;
-    const site = { i, j, hx, hy, dir, len, cost, rest: { up: 0, down: 0 } };
+    const site = { i, j, hx, hy, dir, len, cost, rest: { up: 0, down: 0 }, anchored: t.isSolid(i, j - 1) };
     if (!t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1) return { ...site, error: 'A ramp\'s hinge goes in open space, on the floor.' };
     if (!t.isFloor(i, j - 1)) return { ...site, error: 'A ramp\'s hinge sits on the floor (or a girder): press just above it.' };
     site.rest = { up: this.rampRest(hx, hy, dir, len, 1), down: this.rampRest(hx, hy, dir, len, -1) };
@@ -2495,7 +2528,13 @@ export class Game {
       RAPIER.ColliderDesc.cuboid(site.len / 2, RAMP.thick / 2).setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
       this.terrainBody,
     );
-    const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, cells: [], blocked: null, warnedAt: -99 };
+    // On rock, a concrete anchor round the hinge, its top flush with the floor (see RAMP_ANCHOR).
+    const anchor = site.anchored ? this.physics.createCollider(
+      RAPIER.ColliderDesc.convexHull(new Float32Array(rampAnchorOutline(site.dir).flat()))!.setTranslation(site.hx, site.hy)
+        .setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
+      this.terrainBody,
+    ) : null;
+    const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, anchor, cells: [], blocked: null, warnedAt: -99 };
     this.ramps.push(r);
     this.poseRamp(r);
     this.entityVersion++;
@@ -2530,8 +2569,26 @@ export class Game {
     });
   }
 
-  /** Raise a ramp, or lower it (not onto anything in the way). */
+  /**
+   * A vehicle with a wheel resting on the ramp's deck: within a wheel's radius (and a little) of
+   * the deck's top face, which runs along the line out from the hinge, on the side a rider sits.
+   */
+  private rampRider(r: Ramp) {
+    const c = Math.cos(r.angle), s = Math.sin(r.angle);
+    for (const v of this.vehicles) {
+      for (let n = 0; n < v.wheels.length; n++) {
+        const p = v.wheels[n].translation(), wr = v.wheelRs[n] ?? v.geom.wheelR;
+        const dx = p.x - r.hx, dy = p.y - r.hy, along = dx * r.dir * c + dy * s, above = -dx * r.dir * s + dy * c;
+        if (along > -wr && along < r.len + wr && above > -0.02 && above < wr + 0.1) return v;
+      }
+    }
+    return null;
+  }
+
+  /** Raise a ramp, or lower it (not onto anything in the way); never with a vehicle on it. */
   toggleRamp(r: Ramp) {
+    const rider = this.rampRider(r);
+    if (rider) return this.warn(`${rider.name} is on the ramp: drive it off before raising or lowering it.`, 'hints');
     if (r.raised) {
       // Anything it would come down on, all the way down to where it rests.
       let v: Vehicle | null = null;
@@ -2569,6 +2626,7 @@ export class Game {
   private removeRamp(r: Ramp) {
     for (const k of r.cells) this.terrain.girder[k] = 0;
     this.physics.removeCollider(r.collider, true);
+    if (r.anchor) this.physics.removeCollider(r.anchor, true);
     this.ramps = this.ramps.filter((o) => o !== r);
     this.girderEdits++;
     this.reachAt = 0;
@@ -3549,7 +3607,7 @@ export class Game {
     // reaching into the area from elsewhere isn't this vehicle's to brace.
     const near = (i: number) => Math.abs(cellCenter(i) - tip.x) <= 3;
     for (const c of ceilings(t, region)) {
-      if (c.span / c.maxSpan <= AUTO_STRUT || !c.cols.some((i) => Math.abs(cellCenter(i) - tip.x) <= 1)) continue;
+      if (!c.whole || c.span / c.maxSpan <= AUTO_STRUT || !c.cols.some((i) => Math.abs(cellCenter(i) - tip.x) <= 1)) continue;
       const mid = (c.cols[0] + c.cols[c.cols.length - 1]) / 2;
       const cols = c.cols.filter((i) => near(i) && (cellCenter(i) < lo || cellCenter(i) > hi)).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
       for (const i of cols) {

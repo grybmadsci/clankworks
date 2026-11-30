@@ -50,11 +50,16 @@ function partId(h: THREE.Intersection) {
 
 const raycaster = new THREE.Raycaster();
 
-/** The first registered thing along `ray`, or null. */
-export function pickRay(ray: THREE.Ray): (Pick & { root: THREE.Object3D }) | null {
+/**
+ * The first registered thing along `ray`, or null; with `only`, the first of that kind (so a
+ * per-frame hover test doesn't cast against every model in the scene).
+ */
+export function pickRay(ray: THREE.Ray, only?: PickKind): (Pick & { root: THREE.Object3D }) | null {
   raycaster.ray.copy(ray);
   raycaster.far = 200;
-  const hits = raycaster.intersectObjects([...targets.keys()], true);
+  const objects = only ? [...targets].filter(([, t]) => t.kind === only).map(([o]) => o) : [...targets.keys()];
+  if (!objects.length) return null;
+  const hits = raycaster.intersectObjects(objects, true);
   for (const h of hits) {
     if (!(h.object as THREE.Mesh).isMesh) continue;
     const owner = ownerOf(h.object);

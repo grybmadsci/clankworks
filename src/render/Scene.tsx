@@ -118,7 +118,9 @@ function CameraRig({ game }: { game: Game }) {
       const hit = new THREE.Vector3();
       view.ray = raycaster.ray.clone();
       view.cursor = raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
-      view.pick = game.tool === 'scrap' ? pickRay(view.ray) : null;
+      // The plain cursor only hovers ramps (to show they can be clicked): cast against those alone,
+      // as it's the default tool and this runs every frame.
+      view.pick = game.tool === 'scrap' ? pickRay(view.ray) : game.tool === 'select' && game.ramps.length ? pickRay(view.ray, 'ramp') : null;
     };
     // Input comes from the page (see render/input): positions are CSS px relative to the canvas.
     return onInput((e) => {
@@ -379,14 +381,14 @@ function PumpHologram({ game }: { game: Game }) {
  */
 function GirderHologram({ game }: { game: Game }) {
   const { material, tint } = useMemo(hologramMaterial, []);
-  const [site, setSite] = useState<{ x: number; y: number; length: number; key: string; ramp?: { angle: number; dir: number } } | null>(null);
+  const [site, setSite] = useState<{ x: number; y: number; length: number; key: string; ramp?: { angle: number; dir: 1 | -1; anchored: boolean } } | null>(null);
   useFrame(() => {
     const c = view.cursor, drag = game.girderDrag;
     let next: typeof site = null;
     // A ramp: drawn where it will come to rest, lowered.
     if (game.tool === 'ramp' && (drag || c)) {
       const r = drag ? game.rampSite(drag.x0, drag.y0, drag.x1) : game.rampSite(c!.x, c!.y, c!.x + CELL);
-      next = { x: r.hx, y: r.hy, length: r.len, key: `r${r.hx}:${r.hy}:${r.dir}:${r.len}:${r.rest.down.toFixed(3)}`, ramp: { angle: r.rest.down, dir: r.dir } };
+      next = { x: r.hx, y: r.hy, length: r.len, key: `r${r.hx}:${r.hy}:${r.dir}:${r.len}:${r.rest.down.toFixed(3)}`, ramp: { angle: r.rest.down, dir: r.dir, anchored: r.anchored } };
       const bad = drag ? !!r.error : /open space|floor/.test(r.error ?? '');
       tint.value.set(bad ? '#ff4a3a' : '#5fe3ff');
     }
@@ -400,32 +402,36 @@ function GirderHologram({ game }: { game: Game }) {
     }
     if (next?.key !== site?.key) setSite(next);
   });
-  if (site?.ramp) return <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><RampBody length={site.length} angle={site.ramp.angle} dir={site.ramp.dir} material={material} /></group>;
+  if (site?.ramp) return <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><RampBody length={site.length} angle={site.ramp.angle} dir={site.ramp.dir} anchored={site.ramp.anchored} material={material} /></group>;
   return site ? <group key={site.key} position={[site.x, site.y, 0]} renderOrder={15}><GirderBody length={site.length} material={material} /></group> : null;
 }
 
 /**
  * With the Scrap tool, whatever the pointer's ray hits first (view.pick) lights up red: the thing
- * itself, as its model's shape, or for a pipe or wire, the span of it Scrap would take down.
+ * itself, as its model's shape, or for a pipe or wire, the span of it Scrap would take down. With
+ * the plain cursor, a ramp under the pointer glows faintly amber, to show a click will swing it.
  */
 function ScrapHighlight({ game }: { game: Game }) {
-  const mesh = useMemo(() => {
+  const { mesh, holo } = useMemo(() => {
     const holo = hologramMaterial();
-    holo.tint.value.set('#ff5a2a');
-    // A whole model's surfaces add up where they overlap: half strength reads as one red glow.
-    holo.fade(0.5);
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), holo.material);
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 15; mesh.frustumCulled = false; mesh.visible = false;
-    return mesh;
+    return { mesh, holo };
   }, []);
   const seen = useRef('');
   useFrame(() => {
-    const p = game.tool === 'scrap' ? view.pick : null;
+    const scrap = game.tool === 'scrap';
+    const p = scrap ? view.pick : game.tool === 'select' && view.pick?.kind === 'ramp' ? view.pick : null;
+    // A whole model's surfaces add up where they overlap: half strength reads as one red glow.
+    holo.tint.value.set(scrap ? '#ff5a2a' : '#ffb347');
+    holo.fade(scrap ? 0.5 : 0.16);
     // A pipe or wire lights up the span Scrap would take down; depots can't be scrapped, so they don't light up.
     const span = p && (p.kind === 'pipe' || p.kind === 'wire') ? game.lines.spans.get(p.id) : undefined;
     const root = p && !span && p.kind !== 'pipe' && p.kind !== 'wire' && p.kind !== 'depot' ? p.root : null;
-    const key = span ? `span:${span.id}:${game.lines.version}` : root ? `${p!.kind}:${p!.id}:${root.uuid}` : '';
+    // A ramp's shape changes as it swings: merged again at each new angle.
+    const swing = p?.kind === 'ramp' ? game.ramps.find((r) => r.id === p.id)?.angle.toFixed(3) : '';
+    const key = span ? `span:${span.id}:${game.lines.version}` : root ? `${p!.kind}:${p!.id}:${root.uuid}:${swing}` : '';
     if (key !== seen.current) {
       // A new thing under the pointer: its shape, merged once while it stays there.
       seen.current = key;

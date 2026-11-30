@@ -8,7 +8,7 @@ import { brickMaterial, groutMaterial, hologramMaterial, rustMaterial } from './
 import { WallMount, wallZ } from './mount';
 import { ELECTRO, ElectroPulse, Finial, GlowRing, Scroll, SurfaceSparks, VacuumTube, arcPath } from './electro';
 import { bucketTotal, cargoTotal, turnLift } from '../game/Game';
-import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, GIRDER, OUTPOST, RECIPES, TURN_STYLES, VEHICLE, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
+import { BOILER_CORE, DEFAULT_DESIGN, DEPOT, rampAnchorOutline, GIRDER, OUTPOST, RECIPES, TURN_STYLES, VEHICLE, type VehicleDesign, axleOffsets, axleY, vehicleGeom, vehicleStats, wheelRadii } from '../game/tech';
 import { ParticleKind } from '../gpu/GpuSim';
 import type { BaseSite, Bot, Debris, Depot, DepotSide, Game, Girder, Ramp, Smelter, Strut, Vehicle } from '../game/Game';
 import { Base, basePreloadMeshes } from './Base';
@@ -41,7 +41,7 @@ export function Entities({ game }: { game: Game }) {
       {game.struts.map((s) => <StrutModel key={`${s.id}:${s.j0}:${s.j1}:${s.broken}`} strut={s} game={game} />)}
       {game.smelters.map((s) => <SmelterModel key={s.id} smelter={s} game={game} />)}
       {game.bases.filter((b) => b.kind === 'outpost').map((b) => <OutpostModel key={b.id} base={b} game={game} />)}
-      {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
+      {game.girders.map((g) => <GirderModel key={g.id} girder={g} game={game} />)}
       {game.ramps.map((r) => <RampModel key={r.id} ramp={r} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
@@ -915,22 +915,46 @@ export function GirderBody({ length, material }: { length: number; material?: TH
  * flush with the hinge line (the floor it's set on), swung up or down by `angle`. Origin at the
  * hinge.
  */
-export function RampBody({ length, angle, dir, material }: { length: number; angle: number; dir: number; material?: THREE.Material }) {
+export function RampBody({ length, angle, dir, anchored = false, material }: { length: number; angle: number; dir: 1 | -1; anchored?: boolean; material?: THREE.Material }) {
   const m = (own: THREE.Material) => material ?? own;
   const geo = useMemo(() => rampTruss(length, 0, 0, -RAMP.depth), [length]);
   useEffect(() => () => { geo.plate.dispose(); geo.web.dispose(); geo.trim.dispose(); }, [geo]);
   return (
-    <group rotation={[0, 0, dir > 0 ? angle : -angle]}>
-      <group scale={[dir, 1, 1]}>
-        <mesh geometry={geo.plate} material={m(DEPOT_MATS.iron)} />
-        <mesh geometry={geo.web} material={m(DEPOT_MATS.frame)} />
-        <mesh geometry={geo.trim} material={m(DEPOT_MATS.brass)} />
+    <>
+      <group rotation={[0, 0, dir > 0 ? angle : -angle]}>
+        <group scale={[dir, 1, 1]}>
+          <mesh geometry={geo.plate} material={m(DEPOT_MATS.iron)} />
+          <mesh geometry={geo.web} material={m(DEPOT_MATS.frame)} />
+          <mesh geometry={geo.trim} material={m(DEPOT_MATS.brass)} />
+        </group>
+        <mesh position={[0, -0.03, Z_LANE]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.brass)}>
+          <cylinderGeometry args={[0.03, 0.03, 0.62, 12]} />
+        </mesh>
       </group>
-      <mesh position={[0, -0.03, Z_LANE]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.brass)}>
-        <cylinderGeometry args={[0.03, 0.03, 0.62, 12]} />
-      </mesh>
-    </group>
+      {anchored && <mesh geometry={rampAnchorGeometry(dir)} material={m(groutMaterial())} />}
+    </>
   );
+}
+
+/**
+ * A ramp's concrete anchor (RAMP_ANCHOR in tech.ts): its outline, the same as its collider's,
+ * run back through the whole depth of the cave from just behind the cutaway face, in the struts'
+ * grout. One per direction, shared by every ramp.
+ */
+const anchorGeometries = new Map<number, THREE.BufferGeometry>();
+function rampAnchorGeometry(dir: 1 | -1) {
+  let g = anchorGeometries.get(dir);
+  if (!g) {
+    const pts = rampAnchorOutline(dir).map(([x, y]) => new THREE.Vector2(x, y));
+    // ExtrudeGeometry wants the outline counter-clockwise; mirroring it for a left-hand ramp flips it.
+    if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
+    g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: DEPTH - 0.01, bevelEnabled: false });
+    // Drawn a centimetre proud of the floor (the collider is flush), so its top doesn't flicker
+    // against the terrain's surface where they'd coincide.
+    g.translate(0, 0.01, -DEPTH);
+    anchorGeometries.set(dir, g);
+  }
+  return g;
 }
 
 function RampModel({ ramp }: { ramp: Ramp }) {
@@ -941,23 +965,116 @@ function RampModel({ ramp }: { ramp: Ramp }) {
   usePick(pick, 'ramp', ramp.id);
   return (
     <group ref={pick} position={[ramp.hx, ramp.hy, 0]}>
-      <RampBody length={ramp.len} angle={angle} dir={ramp.dir} />
-      {/* The hinge's knuckles, bolted to the floor at each track. */}
+      <RampBody length={ramp.len} angle={angle} dir={ramp.dir} anchored={!!ramp.anchor} />
+      {/* The hinge's knuckles, bolted to the floor (or the anchor's top) at each track. */}
       {RAMP.tracks.map((z) => (
-        <mesh key={z} position={[-ramp.dir * 0.05, -0.012, z]} material={DEPOT_MATS.iron}><boxGeometry args={[0.12, 0.024, RAMP.width + 0.04]} /></mesh>
+        <mesh key={z} position={[-ramp.dir * 0.05, 0, z]} material={DEPOT_MATS.iron}><boxGeometry args={[0.12, 0.024, RAMP.width + 0.04]} /></mesh>
       ))}
     </group>
   );
 }
 
-function GirderModel({ girder }: { girder: Girder }) {
+function GirderModel({ girder, game }: { girder: Girder; game: Game }) {
   const length = (girder.i1 - girder.i0 + 1) * CELL;
   const pick = useRef<THREE.Group>(null);
   usePick(pick, 'girder', girder.id);
   return (
-    <group ref={pick} position={[girder.i0 * CELL + length / 2, (girder.j + 0.5) * CELL, 0]}>
-      <GirderBody length={length} />
-    </group>
+    <>
+      <group ref={pick} position={[girder.i0 * CELL + length / 2, (girder.j + 0.5) * CELL, 0]}>
+        <GirderBody length={length} />
+      </group>
+      <GirderEnds girder={girder} game={game} />
+    </>
+  );
+}
+
+/** A straight round bar from a to b (world units), `r` thick. */
+function Rod({ a, b, r, material }: { a: [number, number, number]; b: [number, number, number]; r: number; material: THREE.Material }) {
+  const { pos, quat, len } = useMemo(() => {
+    const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), d = vb.clone().sub(va);
+    return { pos: va.add(vb).multiplyScalar(0.5), len: d.length(), quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()) };
+  }, [...a, ...b]);
+  return <mesh position={pos} quaternion={quat} material={material}><cylinderGeometry args={[r, r, len, 6]} /></mesh>;
+}
+
+/**
+ * How a girder's ends are fixed, as the game says what holds each (`girderHold`), re-measured as
+ * the rock changes. On rock: a grout pad like a ramp's anchor, poured from the end to the rock
+ * beside it (or under or over it), through the girder's whole depth, with an iron bearing plate
+ * against the steel. On a strut: the girder runs in front of it (GIRDER.depth), so a reinforced
+ * arm reaches back from the girder to a collar bolted round the strut's posts, with knee braces
+ * down to the girder's bottom chord. Against another girder or a building, nothing extra.
+ */
+function GirderEnds({ girder, game }: { girder: Girder; game: Game }) {
+  const [key, setKey] = useState('');
+  const next = useRef(0);
+  useFrame(({ clock }) => {
+    if (clock.elapsedTime < next.current) return;
+    next.current = clock.elapsedTime + 0.5;
+    const t = game.terrain, gy = (girder.j + 0.5) * CELL;
+    const ends = ([[girder.i0, -1], [girder.i1, 1]] as const).map(([i, out]) => {
+      const hold = game.girderHold(i, girder.j, out), ex = (out > 0 ? i + 1 : i) * CELL;
+      // How far the rock surface is from the steel, looking the way the pad is poured.
+      const gap = (x: number, y: number, dx: number, dy: number) => { let d = 0; while (d < 0.6 && t.sample(x + dx * d, y + dy * d) <= ISO) d += 0.01; return +d.toFixed(2); };
+      if (hold.kind === 'side') return { ...hold, out, ex, gap: Math.max(gap(ex, gy + CELL * 0.3, out, 0), gap(ex, gy - CELL * 0.3, out, 0)) };
+      if (hold.kind === 'under' || hold.kind === 'over') {
+        const s = hold.kind === 'under' ? -1 : 1, x = ex - out * CELL * 0.5;
+        return { ...hold, out, ex, gap: gap(x, gy + s * CELL * 0.45, 0, s) };
+      }
+      return { ...hold, out, ex, gap: 0 };
+    });
+    const k = JSON.stringify(ends);
+    if (k !== key) setKey(k);
+  });
+  if (!key) return null;
+  const gy = (girder.j + 0.5) * CELL, D = GIRDER.depth, zMid = -D / 2 - 0.01, grout = groutMaterial(), steel = GIRDER_MATS.steel, rivet = GIRDER_MATS.rivet;
+  const ends = JSON.parse(key) as ({ kind: string; i?: number; out: number; ex: number; gap: number })[];
+  return (
+    <>
+      {ends.map((e, n) => {
+        if (e.kind === 'side') {
+          // Poured a little into the rock, so it never stops short of an uneven face.
+          const w = e.gap + 0.08;
+          return (
+            <group key={n}>
+              <mesh position={[e.ex + e.out * w / 2, gy, zMid]} material={grout}><boxGeometry args={[w, CELL * 1.15, D + 0.02]} /></mesh>
+              <mesh position={[e.ex + e.out * 0.012, gy, zMid]} material={steel}><boxGeometry args={[0.024, CELL * 0.98, D - 0.02]} /></mesh>
+            </group>
+          );
+        }
+        if (e.kind === 'under' || e.kind === 'over') {
+          const s = e.kind === 'under' ? -1 : 1, h = e.gap + 0.08, y = gy + s * (CELL * 0.45 + h / 2);
+          return (
+            <group key={n}>
+              <mesh position={[e.ex - e.out * CELL * 0.5, y, zMid]} material={grout}><boxGeometry args={[CELL * 1.05, h, D + 0.02]} /></mesh>
+              <mesh position={[e.ex - e.out * CELL * 0.5, gy + s * (CELL * 0.45 + 0.01), zMid]} material={steel}><boxGeometry args={[CELL * 0.9, 0.02, D - 0.02]} /></mesh>
+            </group>
+          );
+        }
+        if (e.kind === 'strut') {
+          const sx = (e.i! + 0.5) * CELL, back = -D + 0.02, collar = Z_STRUT + 0.08;
+          // The arm spans from just inside the girder's end to the strut's column, from the
+          // girder's back face to the collar, and two knee braces run from under the collar
+          // forward to the bottom chord.
+          const ax0 = e.ex - e.out * 0.12, aw = Math.abs(sx - ax0) + 0.12, ax = (ax0 + sx) / 2;
+          const low = gy - CELL * 0.42;
+          return (
+            <group key={n}>
+              <mesh position={[sx, gy, Z_STRUT]} material={steel}><boxGeometry args={[0.25, CELL * 0.8, 0.16]} /></mesh>
+              <mesh position={[ax, gy, (back + collar) / 2]} material={steel}><boxGeometry args={[aw, CELL * 0.6, Math.abs(collar - back) + 0.04]} /></mesh>
+              {[-0.08, 0.08].map((dx) => <Rod key={dx} a={[sx + dx, gy - CELL * 0.4 - 0.2, collar]} b={[sx + dx * 0.5 - e.out * 0.1, low, -D * 0.72]} r={0.012} material={steel} />)}
+              {[-0.08, 0.08].map((dx) => <mesh key={dx} position={[sx + dx, gy - CELL * 0.4 - 0.2, Z_STRUT]} material={steel}><boxGeometry args={[0.035, 0.05, 0.16]} /></mesh>)}
+              {[-1, 1].flatMap((dx) => [-1, 1].map((dy) => (
+                <mesh key={`${dx}${dy}`} position={[sx + dx * 0.085, gy + dy * CELL * 0.24, collar + 0.002]} rotation={[Math.PI / 2, 0, 0]} material={rivet}>
+                  <cylinderGeometry args={[0.013, 0.013, 0.014, 6]} />
+                </mesh>
+              )))}
+            </group>
+          );
+        }
+        return null;
+      })}
+    </>
   );
 }
 
@@ -1014,23 +1131,27 @@ function rampTruss(run: number, top: number, y: number, low: number) {
     for (const sz of [-1, 1]) {
       const tz = z + sz * (width / 2 - b);
       const under = (x: number) => deckAt(x) - pt - b / 2;
-      // Top chord under the plate's edge, bottom chord along the ground, verticals at the nodes
-      // and diagonals alternating across each panel where the truss is deep enough to hold them.
+      // Top chord under the plate's edge; the bottom chord runs between the first and last panel
+      // points in from the ends, so each end closes in a V: a diagonal from the deck's end down
+      // to the chord, with no vertical under it. Verticals at the inner nodes, and diagonals
+      // alternating across the inner panels, where the truss is deep enough to hold them.
       bar(web, 0, under(0), run, under(run), tz, b);
-      bar(web, 0, low, run, low, tz, b);
-      for (let k = 0; k <= n; k++) {
-        const x = Math.min(run - b / 2, Math.max(b / 2, k * pw));
+      bar(web, pw, low, run - pw, low, tz, b);
+      for (let k = 1; k < n; k++) {
+        const x = k * pw;
         if (under(x) - low > b * 2) bar(web, x, low, x, under(x), tz, b * 0.8);
       }
       for (let k = 0; k < n; k++) {
-        const x0 = k * pw, x1 = x0 + pw, [xa, xb] = k % 2 ? [x0, x1] : [x1, x0];
+        const x0 = k * pw, x1 = x0 + pw;
+        // The end panels slope from the chord up to the deck's end; the rest alternate.
+        const [xa, xb] = k === 0 ? [x1, x0] : k === n - 1 ? [x0, x1] : k % 2 ? [x0, x1] : [x1, x0];
         if (Math.min(under(x0), under(x1)) - low > b * 2) bar(web, xa, low, xb, under(xb), tz, b * 0.7);
       }
     }
-    // Cross ties between a track's two trusses at alternate nodes, along the bottom.
-    for (let k = 0; k <= n; k += 2) {
+    // Cross ties between a track's two trusses at alternate inner nodes, along the bottom.
+    for (let k = 1; k < n; k += 2) {
       const tie = new THREE.BoxGeometry(b, b, width - 2 * b);
-      tie.translate(Math.min(run - b / 2, Math.max(b / 2, k * pw)), low, z);
+      tie.translate(k * pw, low, z);
       web.push(tie);
     }
   }
