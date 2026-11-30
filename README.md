@@ -411,7 +411,8 @@ driving, `G` calls the nearest drone to the bay, or sends the one aboard home to
 base. A bay counts as a landing pad, so a new drone may be built straight onto it; if the
 vehicle is scrapped its drone flies home, or with no pad free is packed away for 3 plates. You drive it
 yourself: click it with the Select cursor, then `A`/`D` drive, `W`/`S` aim the drill (up to
-about 26° above or below level), `Space` switches the drill on or off (a full bucket switches it off), `E` tips the bin out behind it once the Tipping bin is researched (until then it empties only at the depot), `P` calls drones
+about 26° above or below level), `C` swings it back to exactly level (aimed by eye it's always a
+little off, and a long tunnel's floor climbs or sinks), `Space` switches the drill on or off (a full bucket switches it off), `E` tips the bin out behind it once the Tipping bin is researched (until then it empties only at the depot), `P` calls drones
 to fetch the bucket, and right-click gets out (a left-click on nothing in particular doesn't;
 on another vehicle it switches to that one); the camera follows it. Driving the other way
 reverses; `Q` turns it around (`F` too): the short light-duty vehicle hops, turning in the air, and
@@ -425,7 +426,8 @@ the bucket and what it will unload as, and the bucket itself is drawn with its n
 so you can watch it fill. The bore's floor follows the aim along a line laid down when drilling starts (from the
 rock face, if the vehicle has stopped just short of one), and its surface is shaved smooth, so
 aiming up cuts a steady ramp the wheels can climb (and aiming down a steady decline), however
-slowly you creep forward. While the drill is cutting rock the vehicle crawls no faster than it
+slowly you creep forward. Re-aimed, the new line carries on from the floor already cut, so
+levelling off leaves no ledge. While the drill is cutting rock the vehicle crawls no faster than it
 can cut, slower through hard rock, so it can't run up a half-cut face. The arm holds its aim relative to level ground
 as the hull tilts, so the slope doesn't steepen as the vehicle climbs. Parking at its depot empties the
 bucket into the stockpiles (ore as ore, spoil as a little scrap). Within a base's range, `P`
@@ -538,7 +540,7 @@ The toolbar has three sections:
 | Buildings | `R` Research | Open the tech tree |
 | Buildings | `B` Drone | Build a drone (3 plates), one per landing pad: the base's one, an outpost's two, a vehicle's drone bay |
 | Buildings | `V` Vehicle | Open the design panel at a depot without its vehicle out (clicking a depot does too; `Esc` closes it); Build makes the vehicle (from 8 plates) and takes the wheel. If every depot's vehicle is out, take the wheel of one |
-| Driving | `A`/`D`, `W`/`S`, `Space`, `E`, `P`, `G`, `H`, `Q`, right-click | Drive (forward or in reverse), aim the drill (or wind the winch), toggle the drill (or a tank's hose), ready or release the winch (`H`; a click fires it), tip out the bin (Tipping bin research), request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
+| Driving | `A`/`D`, `W`/`S`, `C`, `Space`, `E`, `P`, `G`, `H`, `Q`, right-click | Drive (forward or in reverse), aim the drill (or wind the winch), level the drill, toggle the drill (or a tank's hose), ready or release the winch (`H`; a click fires it), tip out the bin (Tipping bin research), request (or call off) a drone pickup, call a drone to (or send it home from) the drone bay, turn around (`F` too), get out |
 | Layers (top right) | `T` cycles, or click | Normal, heat, oxygen, structural integrity and material views. The material view shows each material in a high-contrast pastel, with a key you can click to hide or show each one |
 | | Right-drag / WASD, wheel | Pan, zoom |
 

@@ -16,7 +16,7 @@ export type InputMsg =
   | { kind: 'keydown' | 'keyup'; key: string; repeat: boolean };
 
 /** Game methods the HUD may call (with plain-data arguments). */
-export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'requestPickup' | 'callDrone'
+export type GameCall = 'skipIntro' | 'buildBot' | 'deployFurnace' | 'deployDepot' | 'buildVehicle' | 'openDesigner' | 'dumpBucket' | 'turnVehicle' | 'levelDrill' | 'requestPickup' | 'callDrone'
   | 'tutorialNote' | 'tutorialNext' | 'skipTutorial' | 'koiClick' | 'koiNext' | 'koiDismiss' | 'resolveStrutConfirm' | 'refitVehicle' | 'recoverVehicle' | 'toggleWinch' | 'research' | 'cancelResearch' | 'giveResources' | 'toggleHitboxes' | 'toggleDirectDeposit' | 'toggleFillBoiler' | 'unlockAllTech'
   | 'openProgram' | 'setProgram' | 'runProgram';
 

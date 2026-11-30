@@ -109,6 +109,7 @@ export function Hud() {
       // Q turns the vehicle round (F too, as it used to); driving the other way reverses.
       if (game.driving && (e.key === 'q' || e.key === 'f')) sim.call('turnVehicle');
       if (game.driving && e.key === 'p') sim.call('requestPickup');
+      if (game.driving && e.key === 'c') sim.call('levelDrill');
       // Space toggles the drill while driving; keep it from pressing the focused button.
       if (game.driving && e.key === ' ') e.preventDefault();
       if (e.key === 'r') setTech(!techRef.current);
@@ -240,7 +241,7 @@ export function Hud() {
           )}
           <p>
             <kbd>A</kbd><kbd>D</kbd> drive (or reverse)
-            {game.driving.hasDrill && <> · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'}</>}
+            {game.driving.hasDrill && <> · <kbd>W</kbd><kbd>S</kbd> aim drill · <kbd>C</kbd> level it · <kbd>Space</kbd> drill {game.driving.drill ? <b className="on">on</b> : 'off'}</>}
             {game.driving.tank && <> · <kbd>Space</kbd> hose {game.driving.tank.hose === 'up' ? 'up' : <b className="on">{game.driving.tank.hose}</b>}</>}
             {game.driving.canTip && <> · <kbd>E</kbd> tip out the bin</>}
             {' '}· <kbd>H</kbd> winch {game.driving.winch.state === 'off' ? '' : game.driving.winch.state === 'aim'

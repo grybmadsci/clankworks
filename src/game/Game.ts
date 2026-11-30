@@ -287,6 +287,8 @@ export interface Vehicle {
    * swings to hold it), so a ramp it cuts keeps one slope.
    */
   drillAngle: number;
+  /** Swinging the drill back to level (`levelDrill`, C), until it gets there or the driver aims it. */
+  levelling: boolean;
   /** The driver has asked for drones to come and empty the bucket. */
   pickup: boolean;
   /**
@@ -3394,7 +3396,7 @@ export class Game {
     });
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
-      body, wheels, motors, carriers, mounts, springMass: geom.wheelXs.map(() => -1), facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      body, wheels, motors, carriers, mounts, springMass: geom.wheelXs.map(() => -1), facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, levelling: false, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
       winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null, brake: 1,
     };
@@ -3590,6 +3592,12 @@ export class Game {
     return -v.turn.to + 2 * v.turn.to * e;
   }
 
+  /** Swing the driven vehicle's drill back to level (C). */
+  levelDrill() {
+    const v = this.driving;
+    if (v && v.design.drill !== 'none') v.levelling = true;
+  }
+
   /** Turn the vehicle being driven around (Q), so the drill points the other way. */
   turnVehicle() {
     if (this.driving) this.startTurn(this.driving);
@@ -3691,7 +3699,15 @@ export class Game {
         const k = cellIndex(toCell(ground.x + v.facing * d), toCell(ground.y + 0.06));
         if (this.terrain.density[k] > ISO) { x = ground.x + v.facing * d; break; }
       }
-      b = { x, y: ground.y, aim: v.drillAngle, facing: v.facing };
+      // Re-aimed, it carries on from the floor it cut, where the wheel is still on it: laid again
+      // from the wheel each frame of the swing, the floor steps by however much the wheel bounced
+      // (and the heavy drill's by its `boreFloor` too), so levelling the aim or nudging it leaves
+      // a ledge. Not when the wheel has left the line: jammed at the foot of a face, a heavy
+      // vehicle held to a line it has sunk under can't climb back onto it.
+      const p = v.bore?.facing === v.facing && v.bore.aim !== v.drillAngle ? v.bore : null;
+      const onPrev = (px: number) => p!.y + (px - p!.x) * v.facing * Math.tan(p!.aim);
+      const y = p && Math.abs(ground.y - onPrev(ground.x)) < CELL * 0.6 ? onPrev(x) : ground.y;
+      b = { x, y, aim: v.drillAngle, facing: v.facing };
       if (lay) v.bore = b;
     }
     return { b, dx, dy, s0: along(ground), at: (x: number) => b.y + ((x - b.x) / dx) * dy };
@@ -3875,7 +3891,14 @@ export class Game {
         else if (dx || dy) for (const b of this.vehicleBodies(v)) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, false); }
       } else v.parked = null;
       // With the winch hooked on, W/S wind its cable instead of aiming the drill.
-      if (!v.winch.anchor) v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));
+      if (!v.winch.anchor) {
+        // Levelling swings it at the aiming speed and stops exactly on level: aimed by eye it's
+        // always a little off, and the floor it cuts then climbs or sinks along the tunnel.
+        if (input.tilt) v.levelling = false;
+        const turn = v.levelling ? -Math.sign(v.drillAngle) * Math.min(Math.abs(v.drillAngle), dt * 1.2) : input.tilt * dt * 1.2;
+        v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + turn));
+        if (v.drillAngle === 0) v.levelling = false;
+      }
       const p = v.body.translation();
       if (p.y < -2) { this.removeVehicle(v); continue; }
 
