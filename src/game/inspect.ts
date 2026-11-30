@@ -175,7 +175,7 @@ export function inspect(game: Game, at: RayAt): Inspection | null {
   }
   const g = game.girderAt(pg.x, pg.y);
   if (g && Math.floor(pg.y / CELL) === g.j) {
-    return { kind: 'girder', title: 'Steel girder', lines: [`${metres((g.i1 - g.i0 + 1) * CELL).toFixed(2).replace(/\.?0+$/, '')}m long`, 'A floor to build and drive on; drones fly around it'] };
+    return { kind: 'girder', title: 'Steel girder', lines: [`${metres((g.i1 - g.i0 + 1) * CELL).toFixed(2).replace(/\.?0+$/, '')}m long`, 'A floor to build and drive on; drones fly past in front of it'] };
   }
 
   // The rock (or open cave) on the cutaway face.

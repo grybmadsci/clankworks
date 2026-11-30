@@ -122,6 +122,11 @@ architecture; read its sections only when a task needs them. This file is the ma
   columns, and struts brace through girder rows (strut search uses `isOpen`, not `isClear`).
   Ramps (`Game.ramps`) are hinged girders with a collider posed by `poseRamp` (an attached
   collider must be moved with `setTranslationWrtParent`, not `setTranslation`).
+  A girder end may also butt against a building's side (an `occupied` cell). Depots' ramps are
+  refitted whenever the terrain or girders change (`updateDepotSides`, `girderEdits`); girders may
+  run through a depot ramp's cells (`Depot.sideCells`), which then come to meet them. Girders
+  don't block drones (not in `nodeOpen`, no `G_BOT` in their collider): a drone crossing one is
+  drawn in front of the cutaway face (`girderNear`, `GIRDER_PASS_Z` in Entities.tsx).
 - With no throttle the parking brake eases on (`Vehicle.brake`, `VEHICLE.parking`: slowly with a
   driver or program at the wheel, quickly with nobody), up to hard (`VEHICLE.brake`); once it's
   fully on, a vehicle that's all but still is held where it stopped (`Vehicle.parked`). Anything

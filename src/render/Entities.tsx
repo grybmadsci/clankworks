@@ -166,7 +166,7 @@ export function Preload({ game, onDone, onProgress }: { game: Game; onDone: () =
         vehicle, tanker, debris,
         smelter: { id: -1, x: -3.2, y: 0, crafting: false, smeltTimer: 0, recipe: Object.keys(RECIPES)[0], hotUntil: 0, since: -99 } as unknown as Smelter,
         outpost: { id: 'preload', kind: 'outpost', x: -1.4, y: 0 } as BaseSite,
-        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], design: DEFAULT_DESIGN, since: -99, wing: false, job: null, program: { chips: [], wires: [], start: null } } as Depot,
+        depot: { id: -1, baseId: '', x: 1.6, y: 0.3, foot: 0, sides: [{ run: 1, y: 0 }, null], colliders: [], sideCells: [[], []], design: DEFAULT_DESIGN, since: -99, wing: false, job: null, program: { chips: [], wires: [], start: null } } as Depot,
       },
     };
   }, []);
@@ -223,6 +223,11 @@ const hull = '#4a4038';
 /** The base's weathered copper, painted on in the drone's own space so it rides along as it flies. */
 const DRONE_COPPER = rustMaterial('#a65c34', 0.4, undefined, true);
 
+/**
+ * Where a drone flies while it crosses a girder: just in front of the cutaway face, since a girder
+ * fills the slice from there almost back to the drones' plane (GIRDER.depth).
+ */
+const GIRDER_PASS_Z = 0.2;
 const ROTORS: [number, number][] = [[0.11, 0.09], [-0.11, 0.09], [0.11, -0.09], [-0.11, -0.09]];
 
 /**
@@ -259,10 +264,14 @@ function DroneModel({ bot, game }: { bot: Bot; game: Game }) {
     // Drones route around buildings when they can; when they can't, they fly past in front of
     // them (eased forward and back) rather than through them.
     const front = !docked && (game.buildingAt(p.x, p.y) || game.buildingAt(p.x, p.y - 0.12) || game.buildingAt(p.x, p.y + 0.12));
+    // Girders run from the cutaway face nearly back to the drones' plane, and don't stop them: a
+    // drone crossing one comes out past the face, in front of it. It looks a little ahead along
+    // its flight so it's clear of the girder's depth before it reaches it.
+    const girder = !docked && (game.girderNear(p.x, p.y, 0.2, 0.15) || game.girderNear(p.x + v.x * 0.35, p.y + v.y * 0.35, 0.2, 0.15));
     // A drone that calls a vehicle's bay home comes forward into the vehicles' lane to land on it.
     const bay = game.padVehicle(bot.pad), slot = bay && game.padPos(bot.pad);
     const aboard = !!slot && (docked || Math.hypot(p.x - slot.x, p.y - slot.y) < 0.9);
-    state.z += ((aboard ? (bay ? game.laneZ(bay) : Z_LANE) : front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
+    state.z += ((aboard ? (bay ? game.laneZ(bay) : Z_LANE) : girder ? GIRDER_PASS_Z : front ? Z_ACTORS + 0.41 : Z_ACTORS) - state.z) * Math.min(1, dt * 6);
     root.current.position.set(p.x, p.y + hover, state.z);
     const saluting = bot.state === 'salute';
     // Bank into the direction of travel; salute with a barrel roll.
@@ -908,7 +917,7 @@ export function GirderBody({ length, material }: { length: number; material?: TH
  */
 export function RampBody({ length, angle, dir, material }: { length: number; angle: number; dir: number; material?: THREE.Material }) {
   const m = (own: THREE.Material) => material ?? own;
-  const geo = useMemo(() => rampTruss(length, 0, 0, -0.12), [length]);
+  const geo = useMemo(() => rampTruss(length, 0, 0, -RAMP.depth), [length]);
   useEffect(() => () => { geo.plate.dispose(); geo.web.dispose(); geo.trim.dispose(); }, [geo]);
   return (
     <group rotation={[0, 0, dir > 0 ? angle : -angle]}>
@@ -981,7 +990,7 @@ const DEPOT_FRONT = -0.08, DEPOT_BACK = Z_STRUT + 0.26, DEPOT_DEPTH = DEPOT_FRON
  * trusses whose webs face the camera, tied across below. Geometry for the right-hand ramp from the platform's edge (x = 0, deck height `top`) out to
  * (`run`, `y`), down to a bottom chord at `low`; merged per material, as a ramp is many little bars.
  */
-const RAMP = { tracks: [Z_LANE + 0.2, Z_LANE - 0.2], width: 0.17, plate: 0.018, bar: 0.016, panel: 0.13 };
+const RAMP = { tracks: [Z_LANE + 0.2, Z_LANE - 0.2], width: 0.17, plate: 0.018, bar: 0.016, panel: 0.13, depth: DEPOT.rampDepth };
 function rampTruss(run: number, top: number, y: number, low: number) {
   const plate: THREE.BufferGeometry[] = [], web: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
   const slope = (y - top) / run, deckAt = (x: number) => top + slope * x, ang = Math.atan(slope);
@@ -1036,9 +1045,10 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
   const m = (own: THREE.Material) => material ?? own;
   const w = DEPOT.width, h = DEPOT.height, back = DEPOT_BACK + 0.03, top = DEPOT.deck;
   const { foot, sides } = ground;
-  // A pair of trussed tracks per open side from the platform's edge (x = 0, mirrored for the
-  // left) to the ground, the bottom chords sunk a little into it.
-  const ramps = useMemo(() => sides.map((r) => r && rampTruss(r.run, top, r.y, Math.min(r.y, foot) - 0.01)), [top, foot, JSON.stringify(sides)]);
+  // A pair of trussed tracks per open side, built like a player's ramp (RampBody): hinged at the
+  // platform's edge (x = 0, mirrored for the left) and laid at a slant down (or up) to where it
+  // meets the ground, a truss of even depth under its deck rather than one filled in to the ground.
+  const ramps = useMemo(() => sides.map((r) => r && { ...rampTruss(Math.hypot(r.run, r.y - top), 0, 0, -RAMP.depth), angle: Math.atan2(r.y - top, r.run) }), [top, JSON.stringify(sides)]);
   useEffect(() => () => { ramps.forEach((r) => { r?.plate.dispose(); r?.web.dispose(); r?.trim.dispose(); }); }, [ramps]);
   return (
     <>
@@ -1055,11 +1065,14 @@ export function DepotBody({ material, lamp, ground }: { material?: THREE.Materia
         return (
           <group key={sx} position={[sx * (w / 2), 0, 0]} scale={[sx, 1, 1]}>
             {ramp ? (
-              <>
+              <group position={[0, top, 0]} rotation={[0, 0, ramp.angle]}>
                 <mesh geometry={ramp.plate} material={m(DEPOT_MATS.iron)} />
                 <mesh geometry={ramp.web} material={m(DEPOT_MATS.frame)} />
                 <mesh geometry={ramp.trim} material={m(DEPOT_MATS.brass)} />
-              </>
+                <mesh position={[0, -0.03, Z_LANE]} rotation={[Math.PI / 2, 0, 0]} material={m(DEPOT_MATS.brass)}>
+                  <cylinderGeometry args={[0.03, 0.03, 0.62, 12]} />
+                </mesh>
+              </group>
             ) : <DepotFence material={material} />}
           </group>
         );

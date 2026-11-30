@@ -846,7 +846,7 @@ try {
     const plates0 = g.resources.plates;
     g.placeGirder(c(ci + S(-6)), c(cj - 1), c(ci + 2));
     const gd = g.girders.at(-1);
-    const girder = { span: [gd.i0 - ci, gd.i1 - ci, gd.j - cj], paid: plates0 - g.resources.plates, floor: t.isFloor(ci + S(-6) + 1, cj - 1), pitShut: !g.route(c(ci), c(cj + 2), c(ci + S(-4)), c(cj - S(3) + 0.5), 0.3), pit: [S(-6), S(-3)] };
+    const girder = { span: [gd.i0 - ci, gd.i1 - ci, gd.j - cj], paid: plates0 - g.resources.plates, floor: t.isFloor(ci + S(-6) + 1, cj - 1), pitStillOpen: !!g.route(c(ci), c(cj + 2), c(ci + S(-4)), c(cj - S(3) + 0.5), 0.3), pit: [S(-6), S(-3)] };
     g.resources.plates += 8; g.researchNow('girder1');
     const noRange = g.depotSite(c(ci), c(pj + 1)).error ?? 'ok';
     g.placeDepot(c(ci + S(-6)), c(cj + 1));
@@ -859,7 +859,7 @@ try {
   console.log('room', JSON.stringify(room));
   check(/each end/i.test(room.air) && room.longLen === 4 && room.girder.span.join() === `${room.girder.pit.join()},-1` && room.girder.paid === 1 && room.girder.floor,
     `girders need both ends held, stop at 4m and at rock (dragged ${room.longLen}m), cost a plate a metre and make a floor`);
-  check(room.pitOpen && room.girder.pitShut, 'drones can\'t fly through a girder');
+  check(room.pitOpen && room.girder.pitStillOpen, 'drones fly past a girder (in front of it): it doesn\'t shut them out of the pit under it');
   check(room.max === 6, 'research lengthens girders');
   check(/dig range/.test(room.noRange) && /already has/.test(room.second) && room.depots === 1, 'one vehicle depot per base, within its dig range');
   check(room.vehicles === 1 && room.driving && Math.abs(room.y0 - room.floor - 0.41) < 0.08, `the depot builds one vehicle at a time, which sits on its raised floor (${(room.y0 - room.floor).toFixed(2)}m up) and is driven`);

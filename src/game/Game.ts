@@ -198,7 +198,11 @@ export interface Ramp {
 
 /** A vehicle depot, belonging to the base it was built at. It keeps one vehicle at a time. */
 export interface Depot {
-  id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[]; colliders: RAPIER.Collider[];
+  id: number; baseId: string; x: number; y: number; foot: number; sides: DepotSide[];
+  /** Its shed's collider, then each end's (left, right): a ramp or a fence. */
+  colliders: RAPIER.Collider[];
+  /** The cells each end's ramp marked as built on (see occupyDepotSide). */
+  sideCells: number[][];
   /** The design last drawn up here, which the design panel opens with. */
   design: VehicleDesign;
   /** When it went up (game time), for its unfolding; `wing`: unfolded from the main base's side. */
@@ -518,6 +522,8 @@ export class Game {
   private readonly warnedUnstable = new Map<string, number>();
   private strutsVersion = -1;
   private girdersVersion = -1;
+  /** Bumped whenever girder cells come or go (girders, and ramps settling or swinging), for the depots' ramps. */
+  private girderEdits = 0;
   private drillY = 0;
   private drillFxAt = 0;
 
@@ -2267,6 +2273,19 @@ export class Game {
     return this.terrain.inBounds(i, j) && this.terrain.occupied[cellIndex(i, j)] === 1;
   }
 
+  /**
+   * True if a girder (or a ramp's deck at rest) lies within the box round (x, y), `rx` by `ry`
+   * either way: a drone there flies in front of it (see DroneModel), as girders reach from the
+   * cutaway face almost back to where drones fly.
+   */
+  girderNear(x: number, y: number, rx: number, ry: number) {
+    const t = this.terrain;
+    for (let j = toCell(y - ry); j <= toCell(y + ry); j++) for (let i = toCell(x - rx); i <= toCell(x + rx); i++) {
+      if (t.inBounds(i, j) && t.girder[cellIndex(i, j)] === 1) return true;
+    }
+    return false;
+  }
+
   /** The strut under a world position (its column ±1 cell, plates included), if any. */
   strutAt(x: number, y: number) {
     const i = toCell(x);
@@ -2328,12 +2347,14 @@ export class Game {
   girderCost(cells: number) { return Math.max(1, Math.ceil(metres(cells * CELL) * GIRDER.platesPerMetre)); }
 
   /**
-   * Whether a girder end at cell (i, j) is held: rock, a strut or another girder beyond it
-   * (`out` is the outward direction), rock right under or over it, or a strut it's bolted to.
+   * Whether a girder end at cell (i, j) is held: rock, a strut, another girder or the side of a
+   * building beyond it (`out` is the outward direction; buildings hang off the back wall, so
+   * their edges take a girder's end like rock does), rock right under or over it, or a strut it's
+   * bolted to.
    */
   private girderAnchored(i: number, j: number, out: number) {
-    const t = this.terrain;
-    const beyond = t.isLoadBearing(i + out, j) || (t.inBounds(i + out, j) && t.girder[cellIndex(i + out, j)] === 1);
+    const t = this.terrain, k = cellIndex(i + out, j);
+    const beyond = t.isLoadBearing(i + out, j) || (t.inBounds(i + out, j) && (t.girder[k] === 1 || t.occupied[k] === 1));
     return beyond || t.isSolid(i, j - 1) || t.isSolid(i, j + 1) || (t.inBounds(i, j) && t.strut[cellIndex(i, j)] === 1);
   }
 
@@ -2344,8 +2365,10 @@ export class Game {
   girderSite(x0: number, y0: number, x1: number): { i0: number; i1: number; j: number; cost: number; error?: string } {
     const t = this.terrain;
     const j = toCell(y0), start = toCell(x0), want = toCell(x1), dir = want >= start ? 1 : -1;
-    // Girders run in front of the struts (GIRDER.depth), so they cross them freely.
-    const blocked = (i: number) => !t.isClear(i, j) || t.occupied[cellIndex(i, j)] === 1;
+    // Girders run in front of the struts (GIRDER.depth), so they cross them freely. They may run
+    // through a depot's ramp, which then comes to meet them (see updateDepotSides).
+    const ramps = new Set(this.depots.flatMap((d) => d.sideCells.flat()));
+    const blocked = (i: number) => !t.isClear(i, j) || (t.occupied[cellIndex(i, j)] === 1 && !ramps.has(cellIndex(i, j)));
     if (!t.inBounds(start, j) || blocked(start)) return { i0: start, i1: start, j, cost: 1, error: 'Girders must be placed in open space.' };
     const max = Math.round(this.girderMax / metres(CELL));
     let end = start;
@@ -2353,7 +2376,7 @@ export class Game {
     const i0 = Math.min(start, end), i1 = Math.max(start, end), cells = i1 - i0 + 1;
     const site = { i0, i1, j, cost: this.girderCost(cells) };
     if (cells < 2) return { ...site, error: 'Drag sideways to set the girder\'s length.' };
-    if (!this.girderAnchored(i0, j, -1) || !this.girderAnchored(i1, j, 1)) return { ...site, error: 'Each end of a girder must rest on rock or butt against a wall (or a strut or girder).' };
+    if (!this.girderAnchored(i0, j, -1) || !this.girderAnchored(i1, j, 1)) return { ...site, error: 'Each end of a girder must rest on rock or butt against a wall (or a strut, girder or building).' };
     if (!this.canAfford({ plates: site.cost })) return { ...site, error: `A ${metres(cells * CELL).toFixed(2).replace(/\.?0+$/, '')}m girder needs ${site.cost} copper plates.` };
     return site;
   }
@@ -2366,10 +2389,11 @@ export class Game {
     const w = (i1 - i0 + 1) * CELL;
     const collider = this.physics.createCollider(
       RAPIER.ColliderDesc.cuboid(w / 2, CELL / 2).setTranslation(i0 * CELL + w / 2, (j + 0.5) * CELL).setFriction(0.9)
-        .setCollisionGroups(groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE)),
+        .setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
       this.terrainBody,
     );
     this.girders.push({ id: nextId++, i0, i1, j, cost: site.cost, collider });
+    this.girderEdits++;
     this.reachAt = 0;
     this.entityVersion++;
     this.info(`Girder installed (${metres(w).toFixed(2).replace(/\.?0+$/, '')}m).`);
@@ -2385,6 +2409,7 @@ export class Game {
     for (let i = g.i0; i <= g.i1; i++) this.terrain.girder[cellIndex(i, g.j)] = 0;
     this.physics.removeCollider(g.collider, true);
     this.girders = this.girders.filter((o) => o !== g);
+    this.girderEdits++;
     this.reachAt = 0;
     this.entityVersion++;
     this.gpu?.burst((g.i0 + g.i1 + 1) * CELL / 2, (g.j + 0.5) * CELL, 40, ParticleKind.Spark, 2.5, (g.i1 - g.i0) * CELL / 2);
@@ -2467,7 +2492,7 @@ export class Game {
     const site = this.rampSite(x0, y0, x1);
     if (site.error || !this.pay({ plates: site.cost })) return this.warn(site.error ?? 'Not enough copper plates for that ramp.', 'hints');
     const collider = this.physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(site.len / 2, RAMP.thick / 2).setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE)),
+      RAPIER.ColliderDesc.cuboid(site.len / 2, RAMP.thick / 2).setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
       this.terrainBody,
     );
     const r: Ramp = { id: nextId++, i: site.i, j: site.j, hx: site.hx, hy: site.hy, dir: site.dir, len: site.len, cost: site.cost, raised: false, angle: 0, rest: site.rest, collider, cells: [], blocked: null, warnedAt: -99 };
@@ -2545,6 +2570,7 @@ export class Game {
     for (const k of r.cells) this.terrain.girder[k] = 0;
     this.physics.removeCollider(r.collider, true);
     this.ramps = this.ramps.filter((o) => o !== r);
+    this.girderEdits++;
     this.reachAt = 0;
     this.entityVersion++;
   }
@@ -2559,7 +2585,7 @@ export class Game {
 
   /**
    * Ramps each frame: swing toward the resting angle for the way they're set, carrying whatever's
-   * on them; the deck's cells count as girder cells once it's at rest (for drones to fly round and
+   * on them; the deck's cells count as girder cells once it's at rest (for drones to fly in front of and
    * winches to hook). When the ground changes they find their rest again, and one whose floor is
    * dug out from under its hinge falls to pieces.
    */
@@ -2583,6 +2609,7 @@ export class Game {
           r.cells = this.rampCells(r);
           for (const k of r.cells) t.girder[k] = 1;
           this.reachAt = 0;
+          this.girderEdits++;
         }
         continue;
       }
@@ -2592,7 +2619,7 @@ export class Game {
       if (blocker && !r.blocked && this.time - r.warnedAt > 4) { r.warnedAt = this.time; this.warn(`The ramp is stopped: ${blocker.name} is in its way.`, 'hints'); }
       r.blocked = blocker?.name ?? null;
       if (blocker) continue;
-      if (r.cells.length) { for (const k of r.cells) t.girder[k] = 0; r.cells = []; this.reachAt = 0; }
+      if (r.cells.length) { for (const k of r.cells) t.girder[k] = 0; r.cells = []; this.reachAt = 0; this.girderEdits++; }
       r.angle = next;
       this.poseRamp(r);
       // Whatever's on it rides along rather than sleeping through it.
@@ -2668,12 +2695,24 @@ export class Game {
     const room = this.room(i, top, -half, half - 1, 5, false);
     if (room === 'room') return { ...site, error: `Not enough room for a vehicle depot (needs ${metres(DEPOT.width).toFixed(1)}m × ${metres(1.25).toFixed(1)}m).` };
     if (room === 'built') return { ...site, error: 'Something is already built there.' };
-    // Each end: follow the ground out column by column (it may step up or down, as long as it
-    // stays within climb of the platform), then pick where the ramp meets it. Any end will do
-    // where no ground pokes up through the ramp and it has headroom all along; the shortest that
-    // is gentle enough wins, else the least steep.
-    const deckTop = site.y + DEPOT.deck, climb = Math.round(DEPOT.climb / CELL);
-    [-1, 1].forEach((s, n) => {
+    sides.splice(0, 2, ...this.depotSides(i, top, wing));
+    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${metres(DEPOT.climb).toFixed(1)}m up or down at one end at least, to ramp down (or up) to.` };
+    if (!free && !this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
+    return site;
+  }
+
+  /**
+   * A depot's ramp off each end (left, then right) for a shed over columns i - half..i + half - 1
+   * whose platform stands on row `top`: null where it gets a fence. Each end follows the ground
+   * out column by column (it may step up or down, as long as it stays within climb of the
+   * platform), then picks where the ramp meets it. Any end will do where no ground pokes up
+   * through the ramp and it has headroom all along; the shortest that is gentle enough wins, else
+   * the least steep.
+   */
+  private depotSides(i: number, top: number, wing: boolean): DepotSide[] {
+    const half = Math.round(DEPOT.width / 2 / CELL);
+    const deckTop = top * CELL + DEPOT.deck, climb = Math.round(DEPOT.climb / CELL);
+    return [-1, 1].map((s) => {
       // The ramps are narrow enough to run in front of buildings (see DepotBody), so a depot
       // unfolded beside the base ramps down in front of it: the base's cells don't block that end.
       const passes = wing && s < 0;
@@ -2701,11 +2740,8 @@ export class Game {
         if (slope <= DEPOT.slope && e + 1 >= minCells) { best = { run, y, slope }; break; }
         if (!best || slope < best.slope) best = { run, y, slope };
       }
-      if (best) sides[n] = { run: best.run, y: best.y };
+      return best && { run: best.run, y: best.y };
     });
-    if (sides.every((g) => g === null)) return { ...site, error: `A vehicle depot needs ground within ${metres(DEPOT.climb).toFixed(1)}m up or down at one end at least, to ramp down (or up) to.` };
-    if (!free && !this.canAfford(DEPOT.cost)) return { ...site, error: 'A vehicle depot needs 6 scrap and 4 copper plates.' };
-    return site;
   }
 
   /** Build a vehicle depot at (x, y), as the Depot upgrade (`wing`) or anywhere (the showroom, tests). */
@@ -2714,26 +2750,88 @@ export class Game {
     if (site.error || !site.baseId || !this.pay(DEPOT.cost)) return this.warn(site.error ?? 'A vehicle depot needs 6 scrap and 4 copper plates.', 'hints');
     // A raised floor the vehicle drives up onto, on a foundation down to the ground, with a ramp
     // down (or up) to the ground or a fence at each end.
-    const { x, y, foot, sides } = site, hw = DEPOT.width / 2, top = y + DEPOT.deck;
-    const groupsT = groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE);
-    const solid = (desc: RAPIER.ColliderDesc) => this.physics.createCollider(desc.setFriction(0.9).setCollisionGroups(groupsT), this.terrainBody);
-    const bottom = foot - 0.1;
-    const colliders = [solid(RAPIER.ColliderDesc.cuboid(hw, (top - bottom) / 2).setTranslation(x, (top + bottom) / 2))];
-    [-1, 1].forEach((s, n) => {
-      const side = sides[n], ex = x + s * hw;
-      if (side === null) {
-        colliders.push(solid(RAPIER.ColliderDesc.cuboid(0.02, DEPOT.fence / 2).setTranslation(ex - s * 0.02, top + DEPOT.fence / 2)));
-        return;
-      }
-      const fx = ex + s * side.run, g = side.y, under = Math.min(g, foot) - 0.1;
-      colliders.push(solid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, under, ex, under]))!));
-      this.occupy(Math.min(ex, fx) + 0.05, Math.min(g, y), Math.max(ex, fx) - 0.05, Math.max(g, top), 1);
-    });
-    this.depots.push({ id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, design: { ...DEFAULT_DESIGN }, since: this.time, wing, job: null, program: structuredClone(EMPTY_PROGRAM) });
+    const { x, y, foot, sides } = site, hw = DEPOT.width / 2, top = y + DEPOT.deck, bottom = foot - 0.1;
+    const colliders = [this.depotSolid(RAPIER.ColliderDesc.cuboid(hw, (top - bottom) / 2).setTranslation(x, (top + bottom) / 2))];
+    const d: Depot = { id: nextId++, baseId: site.baseId, x, y, foot, sides, colliders, sideCells: [[], []], design: { ...DEFAULT_DESIGN }, since: this.time, wing, job: null, program: structuredClone(EMPTY_PROGRAM) };
+    for (const n of [0, 1]) { colliders.push(this.depotSideCollider(d, n)); this.occupyDepotSide(d, n); }
+    this.depots.push(d);
     this.occupy(x - hw + 0.05, y, x + hw - 0.05, top + DEPOT.height, 1);
     this.entityVersion++;
     this.info(`Vehicle depot ${wing ? 'deployed' : 'built'}. Click it (or press Vehicle, V) to design a mining vehicle there.`, undefined, 'elated');
   }
+
+  /** A piece of a depot's structure: solid ground to vehicles, drones and debris. */
+  private depotSolid(desc: RAPIER.ColliderDesc) {
+    return this.physics.createCollider(desc.setFriction(0.9).setCollisionGroups(groups(G_TERRAIN, G_BOT | G_DEBRIS | G_VEHICLE)), this.terrainBody);
+  }
+
+  /** The collider for a depot's end `n` (0 left, 1 right): its ramp down (or up) to the ground, or a fence. */
+  private depotSideCollider(d: Depot, n: number) {
+    const s = n ? 1 : -1, side = d.sides[n], ex = d.x + s * DEPOT.width / 2, top = d.y + DEPOT.deck;
+    if (side === null) return this.depotSolid(RAPIER.ColliderDesc.cuboid(0.02, DEPOT.fence / 2).setTranslation(ex - s * 0.02, top + DEPOT.fence / 2));
+    // A slab along the deck, as deep as the truss it's drawn as (see DepotBody), not a wedge
+    // filled in to the ground: what's under it stays open.
+    const fx = ex + s * side.run, g = side.y, deep = DEPOT.rampDepth;
+    return this.depotSolid(RAPIER.ColliderDesc.convexHull(new Float32Array([ex, top, fx, g, fx, g - deep, ex, top - deep]))!);
+  }
+
+  /**
+   * Mark the cells a depot's ramp at end `n` stands in as built on, keeping the ones it marked
+   * (`sideCells`) so a refit clears only those: the wing's left ramp runs in front of the base,
+   * whose cells stay its own.
+   */
+  private occupyDepotSide(d: Depot, n: number) {
+    const side = d.sides[n], t = this.terrain, cells: number[] = [];
+    d.sideCells[n] = cells;
+    if (side === null) return;
+    const s = n ? 1 : -1, ex = d.x + s * DEPOT.width / 2, fx = ex + s * side.run, top = d.y + DEPOT.deck;
+    const x0 = Math.min(ex, fx) + 0.05, x1 = Math.max(ex, fx) - 0.05, y0 = Math.min(side.y, d.y), y1 = Math.max(side.y, top);
+    for (let j = toCell(y0); j <= toCell(y1 - 0.001); j++) for (let i = toCell(x0); i <= toCell(x1); i++) {
+      if (!t.inBounds(i, j) || t.occupied[cellIndex(i, j)]) continue;
+      t.occupied[cellIndex(i, j)] = 1;
+      cells.push(cellIndex(i, j));
+    }
+  }
+
+  /**
+   * Depots' ramps each frame the ground or the girders change: each end is fitted again as it
+   * would be for a new depot there, so a ramp whose ground is dug away reaches down to the new
+   * ground (or gives way to a fence), and one that finds a girder or fresh ground in its way
+   * meets that instead.
+   */
+  private updateDepotSides() {
+    const t = this.terrain;
+    if (this.depotSidesAt === t.version && this.depotSidesGirders === this.girderEdits) return;
+    this.depotSidesAt = t.version;
+    this.depotSidesGirders = this.girderEdits;
+    for (const d of this.depots) {
+      const i = Math.round(d.x / CELL), top = Math.round(d.y / CELL);
+      if (!t.isLoadedCell(i, top)) continue;
+      // Its own ramps' cells mustn't count as something built in their way.
+      for (const cells of d.sideCells) for (const k of cells) t.occupied[k] = 0;
+      const sides = this.depotSides(i, top, d.wing);
+      for (const n of [0, 1]) {
+        const was = d.sides[n], now = sides[n];
+        const same = was === null ? now === null : now !== null && Math.abs(was.run - now.run) < 1e-6 && Math.abs(was.y - now.y) < 1e-6;
+        if (!same) {
+          d.sides = d.sides.map((o, m) => (m === n ? now : o));
+          this.physics.removeCollider(d.colliders[1 + n], true);
+          d.colliders[1 + n] = this.depotSideCollider(d, n);
+          // Anything standing on that end isn't held parked on ground that has moved.
+          const ex = d.x + (n ? 1 : -1) * DEPOT.width / 2;
+          for (const v of this.vehicles) {
+            const p = v.body.translation();
+            if (Math.abs(p.x - ex) < DEPOT.ramp + 1 && Math.abs(p.y - d.y) < 2) { v.riding = this.time; v.parked = null; for (const b of [v.body, ...v.wheels]) b.wakeUp(); }
+          }
+          this.reachAt = 0;
+          this.entityVersion++;
+        }
+        this.occupyDepotSide(d, n);
+      }
+    }
+  }
+  private depotSidesAt = -1;
+  private depotSidesGirders = -1;
 
   /** The depot under a world position, if any: its shed, floor to roof. */
   depotAt(x: number, y: number) {
@@ -3775,6 +3873,7 @@ export class Game {
     this.updatePower(dt);
     this.updatePumps(dt);
     this.updateDepots(dt);
+    this.updateDepotSides();
     this.updateRecovery(dt);
     this.updatePours(dt);
     this.updateSmelters(dt);
@@ -4134,6 +4233,8 @@ export class Game {
     if (!this.smelters.includes(s)) return;
     this.smelters = this.smelters.filter((o) => o !== s);
     this.occupy(s.x - 0.45, s.y, s.x + 0.45, s.y + 0.95, 0);
+    // A girder butted against it has lost that end.
+    this.girdersVersion = -1;
     this.gpu?.burst(s.x, s.y + 0.5, 200, ParticleKind.Spark, 5, 0.4);
     this.entityVersion++;
     this.warn(`Smelter ${cause}.`);

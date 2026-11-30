@@ -133,10 +133,11 @@ export const RAMP = { hinge: 2, maxAngle: (75 * Math.PI) / 180, speed: 0.8, stee
  * `reach`). Each end gets a ramp to the ground there, if there is some within `climb` up or down:
  * at least `rampMin` long where there's room, at most `ramp`, as gentle as `slope` (rise over
  * run) if it can be and never steeper than `steepest`. Otherwise that end is fenced, `fence` high.
+ * A ramp is a truss `rampDepth` deep under its deck, like a player's ramp, open beneath.
  */
 export const DEPOT = {
   cost: { scrap: 6, plates: 4 } as Cost, width: 2, height: 1.1, deck: 0.15, reach: 0.75, fence: 0.3,
-  ramp: 2.5, rampMin: 0.75, climb: 1.5, slope: 0.6, steepest: 1.1,
+  ramp: 2.5, rampMin: 0.75, climb: 1.5, slope: 0.6, steepest: 1.1, rampDepth: 0.12,
 };
 
 /**

@@ -158,10 +158,12 @@ below (or double-click it).
 front of the struts (`GIRDER.depth`), so a girder can cross a strut's column and a strut braces
 rock to rock straight through a girder's row. Drag one out sideways with the Girder tool: it runs
 along the row you pressed on, stops at rock and at the length limit (4m, more with research), and
-costs a copper plate a metre. Each end has to rest on rock, butt against a wall, a strut or another
-girder, be bolted to a strut it crosses, or be bolted under the ceiling; a girder dug free at both
-ends tears loose. Buildings count a girder as flat ground, vehicles drive on it, and drones fly
-around it.
+costs a copper plate a metre. Each end has to rest on rock, butt against a wall, a strut, another
+girder or the side of a building (they all hang off the back wall), be bolted to a strut it crosses, or be bolted under the ceiling; a girder dug free at both
+ends tears loose. Buildings count a girder as flat ground and vehicles drive on it, but drones aren't stopped by
+one: a girder fills the slice from the cutaway face almost back to the drones' plane, so a drone
+crossing one eases forward, out past the face, and flies by in front of it (`girderNear`,
+`GIRDER_PASS_Z`). Debris still lands on girders.
 
 **Ramps** (`K`; `RAMP`, `Game.ramps`) are hinged ramps, built like the depot's (a pair of
 brass-edged track plates on trusses, one under each line of wheels), for getting a vehicle
@@ -229,8 +231,9 @@ cutting into rock or a building on the way; failing that, at the least steep poi
 Where there's no such ground (a sheer drop or wall, no headroom), the end is fenced off. Ramps
 and fences are real colliders, so vehicles drive up onto the platform and can't fall off it. It
 needs a ramp on at least one end. Each ramp is a pair of flat ribbed tracks, one under each line
-of wheels, carried on open trusses; they reach only as deep as the vehicles' lane, so one can run
-in front of a building.
+of wheels, carried on open trusses of even depth like a player's ramp (`DEPOT.rampDepth`), hinged at
+the platform's edge and slanting to the ground, open beneath (their colliders are slabs to match);
+they reach only as deep as the vehicles' lane, so one can run in front of a building.
 
 **Lights and loading.** three.js writes each point light's code into every lit material's
 shader, so the number of lights sets how big, and how slow to compile, every shader is, and
@@ -277,7 +280,10 @@ the front 0.75m is a lane where vehicles drive past in front of the base and oth
 depot reaches forward over the lane, so a vehicle parks inside it: its platform, ramps and shed run
 from just behind the cutaway back to just in front of the struts (which stand 1.44m back), hung
 off the wall plate behind on tie rods. Struts can stand behind it in the same columns, and they
-don't count when placing it or choosing its ramps.
+don't count when placing it or choosing its ramps. Its ramps are fitted again whenever the ground
+or the girders change (`updateDepotSides`): dig the ground out from under one and it reaches down
+to the new ground, or gives way to a fence; lay a girder through it (girders may cross a depot's
+ramp) and it comes to meet that instead.
 
 **Vehicles.** The **vehicle depot** (6 scrap + 4 plates, deployed from the base's right side; see
 above) builds one Victorian electro-steam mining vehicle (hubless wheels, a boiler, a

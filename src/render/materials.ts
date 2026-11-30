@@ -12,7 +12,7 @@ import { boundaryWarp, crackMask, rockSurface } from './rock';
 type Node = any;
 // TSL's TypeScript typings don't model swizzles on storage elements; keep the node graph untyped.
 const {
-  abs, clamp, cos, cross, dFdx, dFdy, dot, float, floor, fract, fwidth, instanceIndex, int, length, max, mix, normalize,
+  abs, cameraPosition, clamp, cos, cross, dFdx, dFdy, dot, float, floor, fract, fwidth, instanceIndex, int, length, max, mix, normalize,
   positionGeometry, positionLocal, positionView, positionWorld, select, sign, sin, smoothstep, time, uint, uniform, uniformArray,
   varying, vec2, vec3, vertexIndex,
 } = TSL as any;
@@ -97,6 +97,17 @@ function explored(gpu: GpuSim, p: Node) {
   const at = (di: number, dj: number) =>
     select(marks.element(uint(j.add(dj).mul(W).add(i.add(di)))).bitAnd(uint(EXPLORED_BIT)).greaterThan(uint(0)), float(1), float(0));
   return smoothstep(0.05, 0.95, mix(mix(at(0, 0), at(1, 0), tx), mix(at(0, 1), at(1, 1), tx), ty));
+}
+
+/**
+ * The point on the cutaway face (z = 0) in line with `p` from the camera. Surfaces deep in the slice
+ * (the fluid slices, the back wall) look up the fog there, so its edge lands at the same place on
+ * screen at every depth: looked up at their own x and y, the perspective spreads it into one
+ * edge per slice, and the water's edge with it, worst toward the screen's sides.
+ */
+function onFace(p: Node) {
+  const c = cameraPosition;
+  return c.xy.add(p.xy.sub(c.xy).mul(c.z.div(c.z.sub(p.z))));
 }
 
 /** Near-black for unexplored rock, with a faint cold haze glowing along the fog's edge. */
@@ -218,7 +229,7 @@ export function fluidMaterial(gpu: GpuSim, layer: number) {
   const toxic = vec3(0.45, 0.85, 0.2);
   const alpha = clamp(aw.add(am).add(at), 0, 1);
   m.colorNode = water.mul(aw).add(magma.mul(am)).add(toxic.mul(at)).div(max(alpha, 0.001));
-  m.opacityNode = alpha.mul(explored(gpu, p));
+  m.opacityNode = alpha.mul(explored(gpu, onFace(p)));
   return m;
 }
 
@@ -265,7 +276,7 @@ export function backWallMaterial(gpu: GpuSim) {
   const surf = rock(q, uint(1));
   const wall = surf.xyz.mul(0.7).mul(mix(0.4, 1, smoothstep(0, surfaceY, p.y)));
   const skyMix = smoothstep(surfaceY + 0.2, surfaceY + 0.8, p.y.add(noise(vec2(q.x.mul(0.5), 0)).mul(0.4 / TERRAIN_UV)));
-  const vis = explored(gpu, p);
+  const vis = explored(gpu, onFace(p));
   m.colorNode = mix(FOG, mix(wall, vec3(0), skyMix), vis);
   m.emissiveNode = mix(vec3(0), mix(vec3(0.75, 0.55, 0.4), vec3(0.3, 0.45, 0.75), smoothstep(surfaceY, surfaceY + 3, p.y)), skyMix)
     .mul(vis).add(fogHaze(q, vis));
