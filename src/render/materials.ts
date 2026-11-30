@@ -215,8 +215,9 @@ function fluidAt(gpu: GpuSim, p: Node) {
 
 /**
  * Sunlit-pool caustics on rock under water: two ridged noise networks drifting past each other.
- * Floors, the cutaway face and the back wall take them on (x, y + z), so the same pattern runs up
- * the face and back along the floor; walls facing sideways take (x + z, y), since x doesn't change
+ * Floors and the back wall take them on (x, y + z), so the same pattern runs up the back wall and
+ * along the floor; the cutaway face (facing the camera, at the front) takes none, being the cut
+ * through the rock rather than a surface the light reaches; walls facing sideways take (x + z, y), since x doesn't change
  * across them and (x, y + z) would draw parallel streaks there. They're fainter on those walls.
  * 0 out of the water, measured against the level the water is drawn at (liquidAt), so they stop
  * at its surface; a film too thin to focus light shows none. Scales albedo, so it only shows where lit.
@@ -233,7 +234,8 @@ function caustics(gpu: GpuSim, p: Node) {
   const f = mix(w.a.f, w.b.f, w.tx);
   const water = f.x.div(max(f.x.add(f.y), 1e-4));
   const under = smoothstep(CELL * 0.05, CELL * 0.35, w.top.sub(p.y)).mul(max(w.a.wet, w.b.wet)).mul(water);
-  return c.mul(under).mul(mix(1, 0.4, side));
+  const face = smoothstep(0.55, 0.8, n.z).mul(smoothstep(-DEPTH * 0.3, -DEPTH * 0.1, p.z));
+  return c.mul(under).mul(mix(1, 0.4, side)).mul(float(1).sub(face));
 }
 
 /**
@@ -259,19 +261,29 @@ function liquidBufs(gpu: GpuSim) {
 function liquidCell(gpu: GpuSim, i: Node, j: Node, px: Node) {
   const { fluid: fl, solid } = liquidBufs(gpu);
   const at = (b: Node, dj: number) => b.element(uint(j.add(dj).mul(W).add(i)));
-  const f = at(fl, 0), up = at(fl, 1), down = at(fl, -1), dB = at(solid, -1), dC = at(solid, 0);
+  const f = at(fl, 0), up = at(fl, 1), down = at(fl, -1), dB = at(solid, -1), dC = at(solid, 0), dU = at(solid, 1);
   const liq = f.x.add(f.y), cellY = j.mul(CELL), rock = dC.greaterThan(ISO);
   const onRock = dB.greaterThan(ISO).and(dC.lessThanEqual(ISO));
   const floorY = select(onRock, j.sub(0.5).add(dB.sub(ISO).div(max(dB.sub(dC), 1e-4))).mul(CELL), cellY);
-  const full = up.x.add(up.y).greaterThan(0.02);
-  const level = min(floorY.add(liq.mul(CELL)), cellY.add(CELL));
+  // Filled up to a rock ceiling (an overhang under water), it's as full as a cell with liquid over
+  // it: no open surface, so no shine or ripple along the overhang's underside.
+  const capped = dU.greaterThan(ISO).and(liq.greaterThan(0.9)).and(rock.not());
+  const full = up.x.add(up.y).greaterThan(0.02).or(capped);
+  // The simulation fills a cell from its bottom: where the floor drawn rises into the cell (a
+  // slope), the level is still counted from the bottom, so it lines up with the next column's
+  // rather than standing up the slope. What's under the drawn floor is behind the rock.
+  const level = min(min(floorY, cellY).add(liq.mul(CELL)), cellY.add(CELL));
   const resting = dB.greaterThan(ISO).or(down.x.add(down.y).greaterThan(0.9)).or(full);
   // Dry (or still falling), the level sits just under the floor, so nothing shows even at the
-  // edge's half-pixel blend, while a wet neighbour's level still tapers down to it.
-  const dry = floorY.sub(px.mul(2));
-  const film = select(liq.greaterThan(0.01), max(level, floorY.add(px.mul(1.5))), dry);
+  // edge's half-pixel blend, while a wet neighbour's level still tapers down to it. With no floor
+  // (over a drop) it's a cell lower, so the wet neighbour's edge falls away instead of reaching
+  // out over the drop.
+  const dry = select(onRock, floorY.sub(px.mul(2)), cellY.sub(CELL));
+  const film = select(liq.greaterThan(0.01), max(level, min(floorY, level.add(CELL * 0.1)).add(px.mul(1.5))), dry);
   return {
-    f, top: select(resting, select(full, cellY.add(CELL), film), dry), full: select(full, float(1), float(0)), rock,
+    // Capped, the level runs on up into the rock, past where the ceiling is drawn (at most half
+    // a cell up), so no gap opens between the water and a rough ceiling (see liquidAt).
+    f, top: select(resting, select(full, cellY.add(select(capped, CELL * 1.5, CELL)), film), dry), full: select(full, float(1), float(0)), rock,
     loose: select(resting, float(0), smoothstep(0.03, 0.35, liq).mul(0.45)),
     /** The liquid's open surface is in this cell: it rests here with nothing above it. */
     surface: resting.and(full.not()).and(liq.greaterThan(0.01)).and(rock.not()),
@@ -285,7 +297,7 @@ function liquidCell(gpu: GpuSim, i: Node, j: Node, px: Node) {
  * between their centres so a surface runs smoothly and a puddle's edge tapers down to the floor.
  * Against a wall a column carries its neighbour's level rather than dropping into the rock. A point
  * on a floor can lie in the rock cell under the open one whose floor it is: that's looked up a row
- * higher. `cover` is 1 under the surface, 0 above, blended over `px`; `ripple` adds the surface's.
+ * higher, and one in the rock of a ceiling liquid fills up to, a row lower. `cover` is 1 under the surface, 0 above, blended over `px`; `ripple` adds the surface's.
  */
 function liquidAt(gpu: GpuSim, x: Node, y: Node, px: Node, ripple = true) {
   const { solid } = liquidBufs(gpu);
@@ -293,7 +305,11 @@ function liquidAt(gpu: GpuSim, x: Node, y: Node, px: Node, ripple = true) {
   const i0 = clamp(floor(fx), 0, W - 2), tx = clamp(fx.sub(i0), 0, 1);
   const j0 = clamp(floor(y.div(CELL)), 1, H - 6);
   const rockAt = (i: Node) => solid.element(uint(j0.mul(W).add(i))).greaterThan(ISO);
-  const j = select(rockAt(i0).and(rockAt(i0.add(1))), j0.add(1), j0);
+  // Or, under a ceiling that liquid fills up to, the point lies in the rock cell over the full one
+  // whose ceiling it is: that's looked up a row lower.
+  const { fluid: fl } = liquidBufs(gpu);
+  const fullAt = (i: Node) => { const v = fl.element(uint(j0.sub(1).mul(W).add(i))); return v.x.add(v.y).greaterThan(0.9); };
+  const j = select(rockAt(i0).and(rockAt(i0.add(1))), select(fullAt(i0).or(fullAt(i0.add(1))), j0.sub(1), j0.add(1)), j0);
   const a = liquidCell(gpu, i0, j, px), b = liquidCell(gpu, i0.add(1), j, px);
   const topA = select(a.rock, b.top, a.top), topB = select(b.rock, a.top, b.top);
   // Its neighbour's flag too, or water against a wall would read as open at the top of each row.
@@ -318,7 +334,9 @@ function liquidDepth(gpu: GpuSim, w: ReturnType<typeof liquidAt>, y: Node) {
   const column = (i: Node) => {
     let s: Node = float(0), run: Node = float(1);
     for (let k = 1; k <= N; k++) {
-      const v = fl.element(uint(w.j.add(k).mul(W).add(i))), liq = min(v.x.add(v.y), 1);
+      // Rock over it counts as deep as liquid: under an overhang it's as dark as further out.
+      const at = uint(w.j.add(k).mul(W).add(i)), v = fl.element(at);
+      const liq = select(liquidBufs(gpu).solid.element(at).greaterThan(ISO), float(1), min(v.x.add(v.y), 1));
       s = s.add(liq.mul(run));
       run = run.mul(TSL.step(0.5, liq));
     }
@@ -326,7 +344,7 @@ function liquidDepth(gpu: GpuSim, w: ReturnType<typeof liquidAt>, y: Node) {
   };
   const hA = column(w.i0), hB = column(w.i0.add(1));
   const above = mix(select(w.a.rock, hB, hA), select(w.b.rock, hA, hB), w.tx);
-  return min(max(w.top.sub(y), 0).add(above.mul(CELL)), N * CELL);
+  return min(max(min(w.top, w.j.add(1).mul(CELL)).sub(y), 0).add(above.mul(CELL)), N * CELL);
 }
 
 /** A slow ripple along an open surface at x: the same for the slice and the lid, so they meet. */

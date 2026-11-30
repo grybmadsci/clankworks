@@ -84,6 +84,7 @@ fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4
   // 3x3 neighbourhood. 0 BL, 1 B, 2 BR, 3 L, 4 C, 5 R, 6 TL, 7 T, 8 TR.
   var s: array<vec4f, 9>;
   var o: array<f32, 9>;
+  var d: array<f32, 9>;
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let n = (dx + 1) + (dy + 1) * 3;
@@ -92,10 +93,12 @@ fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4
       if (ni < 0 || ni >= W || nj < 0 || nj >= H) {
         s[n] = vec4f(0.0);
         o[n] = 0.0;
+        d[n] = 1.0;
       } else {
         let k = u32(nj * W + ni);
         s[n] = (*src)[k];
-        o[n] = select(0.0, 1.0, (*solid)[k] <= 0.5);
+        d[n] = (*solid)[k];
+        o[n] = select(0.0, 1.0, d[n] <= 0.5);
       }
     }
   }
@@ -124,9 +127,25 @@ fn fluidStep(src: ptr<storage, array<vec4f>, read>, dst: ptr<storage, array<vec4
     // Surface tension: a cell only spreads what it holds over a thin film, so a spill stops as a
     // shallow puddle instead of thinning out across every floor it can reach. Written as
     // max(a, F) - max(b, F), which is antisymmetric, so each pair still swaps exactly.
+    // Only between two cells resting on floors at the same height: where either has a drop under
+    // it, or the rock under them slopes (its surface, where the density crosses 0.5, lower under
+    // one than the other), a film runs on down, so water doesn't sit on each step of a slope.
+    // Liquid filling the cell below is a floor at the cell's bottom. The test reads the same
+    // cells from either side of the pair, so the exchange stays exact.
     let film = select(0.1, 0.04, ch == 0);
-    v += o[3] * k * (max(rem[0], film) - max(rem[1], film));
-    v += o[5] * k * (max(rem[2], film) - max(rem[1], film));
+    var floorAt: array<f32, 3>;
+    for (var x = 0; x < 3; x++) {
+      var f = -100.0;
+      if (o[x] == 0.0) { f = (d[x] - 0.5) / max(d[x] - d[3 + x], 1e-4) - 0.5; }
+      else if (s[x].x + s[x].y >= 0.9) { f = 0.0; }
+      floorAt[x] = f;
+    }
+    let flatL = floorAt[0] > -50.0 && floorAt[1] > -50.0 && abs(floorAt[0] - floorAt[1]) < 0.15;
+    let flatR = floorAt[1] > -50.0 && floorAt[2] > -50.0 && abs(floorAt[1] - floorAt[2]) < 0.15;
+    let filmL = select(0.0, film, flatL);
+    let filmR = select(0.0, film, flatR);
+    v += o[3] * k * (max(rem[0], filmL) - max(rem[1], filmL));
+    v += o[5] * k * (max(rem[2], filmR) - max(rem[1], filmR));
     outv[ch] = max(v, 0.0);
   }
 

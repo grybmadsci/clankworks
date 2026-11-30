@@ -165,7 +165,8 @@ grout pad poured from the end to the rock beside, under or over it, through the 
 with an iron bearing plate (like a ramp's anchor). The game measures the pads (`Girder.ends`,
 re-fitted as the rock changes) and gives each a collider of the same box, so a vehicle drives
 over the joint instead of dipping into the notch between steel and a rough rim. On a strut, which stands behind the girder, a
-reinforced arm reaching back to a collar bolted round its posts, with knee braces down to the
+reinforced arm, as tall as the girder and from the cutaway face back to a collar bolted round its
+posts (deck that vehicles drive on, like the grout pads), with knee braces down to the
 bottom chord (`GirderEnds` in Entities.tsx). Buildings count a girder as flat ground and vehicles drive on it, but drones aren't stopped by
 one: a girder fills the slice from the cutaway face almost back to the drones' plane, so a drone
 crossing one eases forward, out past the face, and flies by in front of it (`girderNear`,
@@ -398,11 +399,12 @@ torque goes to the wheels held back by the load, not one spinning free on a bump
 keeps a twentieth of it, out of the same total.) The long chassis has a front axle under the drill
 and a double axle at the rear: its middle axle sits just ahead of the rear one, and when it turns
 around the middle axle slides across with it (its wheel rolling along), so the pair is always at
-the back. The rear pair rides on short-travel springs (`VEHICLE.suspension`, `updateSuspension`:
-each axle on a carrier sliding on the hull), the front axle rigid: on a rigid frame of three
-axles, where a ramp meets the flat the hull could end up balanced on its middle wheel, the other
-two spinning nearly free, and crawl. Each spring's stiffness follows the weight on its axle, and
-its sag is preloaded out, so the hull rides at the same height full or empty. A drone that
+the back. All three axles ride on short-travel springs (`VEHICLE.suspension`, `updateSuspension`:
+each axle on a carrier sliding on the hull): on a rigid frame of three axles, where a ramp meets
+the flat the hull could end up balanced on its middle wheel, the other two spinning nearly free,
+and crawl. Each spring's stiffness follows the weight on its axle (the hull's weight shared so
+the axles hold it level about its centre of mass, following the middle axle across in a turn),
+and its sag is preloaded out, so the hull rides at the same height full or empty. A drone that
 calls a vehicle's bay home charges on it, rides along, and drops what it mines into the bin (ore
 as ore, scrap as junk), which unloads at the depot like the rest; it doesn't fetch pickups. While
 driving, `G` calls the nearest drone to the bay, or sends the one aboard home to a free pad at a
@@ -621,7 +623,10 @@ page load starts a new world and clears the old saves; entities and resources ar
   *gather* (every cell recomputes its pairwise transfers from the source buffer), so mass is
   conserved with no atomics or races. Liquids level out sideways only with what a cell holds
   over a thin film (surface tension: 0.04 of a cell of water, 0.1 of magma), so a spill stops as
-  a shallow puddle rather than thinning out over every floor. It includes boiling and quenching. World generation fills
+  a shallow puddle rather than thinning out over every floor. The film holds only between two
+  cells whose floors are level (the rock surface, where the density crosses 0.5, at the same
+  height under both, or liquid filling the cells below): over a drop or down a slope it runs on,
+  so water doesn't sit on each step of a slope. It includes boiling and quenching. World generation fills
   its pockets (aquifers, gas pockets, magma chambers) once, with fixed amounts; nothing in the
   world tops them up (the world emitter list is kept for later, but empty).
 - Fluid ports (`src/game/ports.ts`): what the player builds that adds or drains fluid (pump
@@ -641,20 +646,22 @@ page load starts a new world and clears the old saves; entities and resources ar
   off the density field.
 - Fluids, temperature glow, dig marks, fog of war and the overlays are drawn by reading the
   same storage buffers in TSL fragment shaders. Standing liquid is drawn as a level, not a haze:
-  each cell fills from the floor the terrain mesh draws, by its share of the cell (`liquidCell`),
+  each cell fills by its share of the cell (`liquidCell`) from its bottom, or from the floor the
+  terrain mesh draws where that's lower, so on a slope it lines up with the next column's level;
+  a cell full up to a rock ceiling counts as covered (no surface line under an overhang),
   smoothed between columns (`liquidAt`; a column in the rock takes its neighbour's level and
   flags), with thin films kept at least a pixel and a half thick and a bright surface line. It's
   drawn on one slice just behind the cutaway face, which steps each view ray back to the depth
   buffer's opaque surface or the back wall and adds up the stretch under water: water is a dim
   teal filter whose opacity follows that length and whose colour darkens with depth below the
-  surface (`liquidDepth`, continuous and held at four cells), so it thins smoothly against rock
+  surface (`liquidDepth`, continuous and held at four cells; rock overhead counts as depth), so it thins smoothly against rock
   and submerged machines and has no layers to part in perspective. The low tier draws the slice
   alone. Falling liquid stays a soft haze. A lid (`waterLidMaterial`, an instanced quad per column
   boundary round the camera) draws the open surface from the slice back to the wall, as seen from
   a little above: nearly clear looked down into, more reflective at a glancing angle (Fresnel), so
   a film reads as wet, glossy rock. Rock and the back wall under water show drifting caustics
   (`caustics`, scaling their albedo, so only where lit), cut off at the level the water is drawn
-  at, and laid on along sideways-facing walls rather than across them. The slice and the
+  at, and laid on along sideways-facing walls rather than across them; the cutaway face takes none. The slice and the
   lid look up the fog where the view ray crosses the cutaway face (`onFace`). Fog edges blend the explored flags between cells
   and drift with noise, so they look like haze rather than squares. Gameplay reads a snapshot of
   the fluid and temperature fields asynchronously twice a second.

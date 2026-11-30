@@ -52,7 +52,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
-  Its rear axles are sprung: each wheel hangs on a carrier body sliding on the hull
+  Its axles are sprung: each wheel hangs on a carrier body sliding on the hull
   (`Vehicle.carriers`/`mounts`, `updateSuspension`), so anything that moves a vehicle by hand
   moves `vehicleBodies(v)`, never just the hull and wheels.
   A heavy-duty frame's rear tyres are bigger and swap ends in a turn (`Vehicle.wheelRs`,
@@ -130,7 +130,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   collider must be moved with `setTranslationWrtParent`, not `setTranslation`); on rock, a fixed
   anchor collider too (`Ramp.anchor`, `rampAnchorOutline`, shared with the model). A ramp with a
   vehicle on it can't be swung (`rampRider`). Girder end fittings follow `girderHold`;
-  their grout pads are measured in the game (`Girder.ends`, `fitGirderEnds`) and collide as drawn.
+  their grout pads and strut arms are measured in the game (`Girder.ends`, `fitGirderEnds`) and
+  collide as drawn.
   A girder end may also butt against a building's side (an `occupied` cell). Depots' ramps are
   refitted whenever the terrain or girders change (`updateDepotSides`, `girderEdits`); girders may
   run through a depot ramp's cells (`Depot.sideCells`), which then come to meet them. Girders
@@ -178,7 +179,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   to the depth buffer (`viewportDepthTexture`) or the back wall and tints by the length under water.
   Water colours are linear: keep them dark (a filter over what's behind), or it glows pale in an
   unlit pit. Storage reads in those shaders go through `liquidBufs`: each `Buf.ro()` is a binding
-  of its own, and a fragment shader may have only 8 storage buffers.
+  of its own, and a fragment shader may have only 8 storage buffers. `fluidStep`'s surface-tension
+  film holds only between cells on level floors, so slopes drain.
 
 ## Testing (WSL)
 - `npm run typecheck`, `npx vite build`.

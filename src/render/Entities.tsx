@@ -1002,7 +1002,7 @@ function Rod({ a, b, r, material }: { a: [number, number, number]; b: [number, n
  * the rock changes. On rock: a grout pad like a ramp's anchor, poured from the end to the rock
  * beside it (or under or over it), through the girder's whole depth, with an iron bearing plate
  * against the steel. On a strut: the girder runs in front of it (GIRDER.depth), so a reinforced
- * arm reaches back from the girder to a collar bolted round the strut's posts, with knee braces
+ * arm, as tall as the girder, runs from the cutaway face back to a collar bolted round the strut's posts, with knee braces
  * down to the girder's bottom chord. Against another girder or a building, nothing extra.
  */
 function GirderEnds({ girder }: { girder: Girder }) {
@@ -1036,17 +1036,16 @@ function GirderEnds({ girder }: { girder: Girder }) {
             </group>
           );
         }
-        if (e.kind === 'strut') {
-          const sx = (e.i! + 0.5) * CELL, back = -D + 0.02, collar = Z_STRUT + 0.08;
-          // The arm spans from just inside the girder's end to the strut's column, from the
-          // girder's back face to the collar, and two knee braces run from under the collar
-          // forward to the bottom chord.
-          const ax0 = e.ex - e.out * 0.12, aw = Math.abs(sx - ax0) + 0.12, ax = (ax0 + sx) / 2;
+        if (e.kind === 'strut' && p) {
+          const sx = (e.i! + 0.5) * CELL, collar = Z_STRUT + 0.08, front = -0.01;
+          // The arm (the game's pad, which it drives on too) spans from just inside the girder's
+          // end to the strut's column, as tall as the girder and from the cutaway face back to
+          // the collar, and two knee braces run from under the collar forward to the bottom chord.
           const low = gy - CELL * 0.42;
           return (
             <group key={n}>
               <mesh position={[sx, gy, Z_STRUT]} material={steel}><boxGeometry args={[0.25, CELL * 0.8, 0.16]} /></mesh>
-              <mesh position={[ax, gy, (back + collar) / 2]} material={steel}><boxGeometry args={[aw, CELL * 0.6, Math.abs(collar - back) + 0.04]} /></mesh>
+              <mesh position={[p.x, p.y, (front + collar) / 2]} material={steel}><boxGeometry args={[p.w, p.h, front - collar]} /></mesh>
               {[-0.08, 0.08].map((dx) => <Rod key={dx} a={[sx + dx, gy - CELL * 0.4 - 0.2, collar]} b={[sx + dx * 0.5 - e.out * 0.1, low, -D * 0.72]} r={0.012} material={steel} />)}
               {[-0.08, 0.08].map((dx) => <mesh key={dx} position={[sx + dx, gy - CELL * 0.4 - 0.2, Z_STRUT]} material={steel}><boxGeometry args={[0.035, 0.05, 0.16]} /></mesh>)}
               {[-1, 1].flatMap((dx) => [-1, 1].map((dy) => (

@@ -182,9 +182,10 @@ export interface Smelter { id: number; x: number; y: number; hp: number; smeltTi
 
 /** A horizontal girder filling cells i0..i1 of row j; `cost` is what it cost in plates. */
 /**
- * How one end of a girder is held (`girderHold`) and, on rock, the grout pad poured from it to the
- * rock (`pad`, a box centred at x, y, w by h, in world units), measured by `measureGirderEnds`.
- * The pad is drawn and collides as the same box, so vehicles drive over the joint, not through it.
+ * How one end of a girder is held (`girderHold`) and its fitting's block (`pad`, a box centred at
+ * x, y, w by h, in world units), measured by `measureGirderEnds`: on rock, the grout poured from it
+ * to the rock; on a strut, the arm out to the strut's collar. The pad is drawn and collides as the
+ * same box, so vehicles drive over the joint, not through it.
  */
 export interface GirderEnd {
   kind: 'strut' | 'side' | 'under' | 'over' | 'other'; i?: number; out: -1 | 1; ex: number;
@@ -268,9 +269,8 @@ export interface Vehicle {
    */
   carriers: (RAPIER.RigidBody | null)[];
   mounts: (RAPIER.PrismaticImpulseJoint | null)[];
-  /** Each mount's state as last set: free to travel (a rear axle) or locked (the front one), and the weight it was tuned for. */
-  sprung: boolean[];
-  springMass: number;
+  /** The weight each mount's spring was last tuned for. */
+  springMass: number[];
   /** Which way the drill points: 1 right, -1 left. */
   facing: 1 | -1;
   /**
@@ -2487,7 +2487,7 @@ export class Game {
   /**
    * Each end's fitting, as `girderHold` has it, with its grout pad on rock: poured from the end to
    * the rock beside it (or under or over it), measured from the rock surface and run a little into
-   * it, so it never stops short of an uneven face.
+   * it, so it never stops short of an uneven face. On a strut, the arm reaching to it.
    */
   private measureGirderEnds(g: Girder): GirderEnd[] {
     const t = this.terrain, gy = (g.j + 0.5) * CELL;
@@ -2501,6 +2501,11 @@ export class Game {
       if (hold.kind === 'under' || hold.kind === 'over') {
         const s = hold.kind === 'under' ? -1 : 1, x = ex - out * CELL * 0.5, h = gap(x, gy + s * CELL * 0.45, 0, s) + 0.08;
         return { ...hold, out, ex, pad: { x, y: gy + s * (CELL * 0.45 + h / 2), w: CELL * 1.05, h } };
+      }
+      if (hold.kind === 'strut') {
+        // The arm out to the strut's collar: as deep and as tall as the girder, so it's deck too.
+        const sx = (hold.i + 0.5) * CELL, ax0 = ex - out * 0.12, w = Math.abs(sx - ax0) + 0.12;
+        return { ...hold, out, ex, pad: { x: (ax0 + sx) / 2, y: gy, w, h: CELL } };
       }
       return { ...hold, out, ex, pad: null };
     });
@@ -3368,12 +3373,12 @@ export class Game {
       this.physics.createCollider(RAPIER.ColliderDesc.ball(wheelRs[n]).setMass(wheelMass).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
       let joint: RAPIER.RevoluteImpulseJoint;
       if (sprung) {
-        // Hull → carrier: a slide along the hull's up axis, locked until updateSuspension frees it.
+        // Hull → carrier: a slide along the hull's up axis, `travel` either way, sprung by its motor (updateSuspension).
         const carrier = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + ay)
           .setAdditionalMassProperties(carrierMass, { x: 0, y: 0 }, wheelMass * wheelRs[n] ** 2));
         const slide = RAPIER.JointData.prismatic({ x: wx, y: ay }, { x: 0, y: 0 }, { x: 0, y: 1 });
         slide.limitsEnabled = true;
-        slide.limits = [0, 0];
+        slide.limits = [-VEHICLE.suspension.travel, VEHICLE.suspension.travel];
         const mount = this.physics.createImpulseJoint(slide, body, carrier, true) as RAPIER.PrismaticImpulseJoint;
         mount.configureMotorModel(RAPIER.MotorModel.ForceBased);
         joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: 0, y: 0 }, { x: 0, y: 0 }), carrier, wheel, true) as RAPIER.RevoluteImpulseJoint;
@@ -3389,7 +3394,7 @@ export class Game {
     });
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
-      body, wheels, motors, carriers, mounts, sprung: geom.wheelXs.map(() => false), springMass: -1, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      body, wheels, motors, carriers, mounts, springMass: geom.wheelXs.map(() => -1), facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
       winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null, brake: 1,
     };
@@ -3488,24 +3493,22 @@ export class Game {
    * sags the same (g/ω²) whatever's in the bin, and its rest point is set that far down, so the
    * hull rides at the height a rigid axle would hold it.
    */
-  private updateSuspension(v: Vehicle, side: number) {
+  private updateSuspension(v: Vehicle) {
     if (!v.mounts.some(Boolean)) return;
-    const cfg = VEHICLE.suspension, w = 2 * Math.PI * cfg.freq, last = v.wheels.length - 1;
-    // The weight on each sprung axle: the empty hull's shared over all the axles, and the load's
-    // over the sprung ones (the bin rides over the rear axles). Re-tuned in steps as the bin
-    // fills, like the mass.
-    const load = v.loadMass * (1 - VEHICLE.wheelShare * v.wheels.length), springs = v.mounts.filter(Boolean).length - 1;
-    const m = (v.body.mass() - load) / v.wheels.length + load / springs, retune = Math.abs(m - v.springMass) > 1e-4;
-    if (retune) v.springMass = m;
-    v.mounts.forEach((j, n) => {
+    const cfg = VEHICLE.suspension, w = 2 * Math.PI * cfg.freq, n = v.axles.length;
+    // The weight on each axle: the hull's (with its share of the load) spread over the axles so
+    // that they hold it level about its centre of mass, varying linearly along it. Three axles
+    // on one rigid hull could share it many ways; this is the even one, and it follows the
+    // middle axle as it crosses over in a turn. Re-tuned in steps as the bin fills, like the mass.
+    const M = v.body.mass(), xc = v.body.localCom().x;
+    const sx = v.axles.reduce((a, x) => a + x, 0), sxx = v.axles.reduce((a, x) => a + x * x, 0), det = n * sxx - sx * sx;
+    const b = det > 1e-9 ? M * (n * xc - sx) / det : 0, a0 = (M - b * sx) / n;
+    v.mounts.forEach((j, k) => {
       if (!j) return;
-      const rear = n > 0 && n < last ? 1 : (1 - Math.sign(v.geom.wheelXs[n]) * side) / 2;
-      const sprung = rear >= 0.5;
-      if (sprung !== v.sprung[n]) {
-        v.sprung[n] = sprung;
-        j.setLimits(sprung ? -cfg.travel : 0, sprung ? cfg.travel : 0);
-      }
-      if (retune) j.configureMotorPosition(-9.81 / (w * w), m * w * w, 2 * cfg.damping * m * w);
+      const m = Math.max(0.1 * M / n, a0 + b * v.axles[k]);
+      if (Math.abs(m - v.springMass[k]) < 1e-4) return;
+      v.springMass[k] = m;
+      j.configureMotorPosition(-9.81 / (w * w), m * w * w, 2 * cfg.damping * m * w);
     });
   }
 
@@ -3859,7 +3862,7 @@ export class Game {
         v.wheelRs[n] = r;
         v.wheels[n].wakeUp();
       });
-      this.updateSuspension(v, side);
+      this.updateSuspension(v);
       if (throttle) for (const w of v.wheels) w.wakeUp();
       // Parked (no throttle) and all but still: held where it came to rest. Even hard brakes let
       // a vehicle creep down a slope through the joints' give, so each frame's slip is undone;
