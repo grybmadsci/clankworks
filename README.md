@@ -392,11 +392,15 @@ so a big bin on a light engine can stall on the ramps it cuts once it's full. Th
 steepest climb empty and full against the 26° a fully raised drill cuts, and says when it falls
 short. (The mass is shared between hull and wheels in fixed proportions: on wheels too light for
 the hull rapier's joints go soft and it stalls whatever the engine. The axles are locked, so the
-torque goes to the wheels held back by the load, not one spinning free on a bump; even so a long
-hull rocks between its axles on a bumpy climb, which the panel's figures allow for.) The long
-chassis has a front axle under the drill and a double axle at the rear: its middle axle sits just
-ahead of the rear one, and when it turns around the middle axle slides across with it (its wheel
-rolling along), so the pair is always at the back. A drone that
+torque goes to the wheels held back by the load, not one spinning free on a bump; a free wheel
+keeps a twentieth of it, out of the same total.) The long chassis has a front axle under the drill
+and a double axle at the rear: its middle axle sits just ahead of the rear one, and when it turns
+around the middle axle slides across with it (its wheel rolling along), so the pair is always at
+the back. The rear pair rides on short-travel springs (`VEHICLE.suspension`, `updateSuspension`:
+each axle on a carrier sliding on the hull), the front axle rigid: on a rigid frame of three
+axles, where a ramp meets the flat the hull could end up balanced on its middle wheel, the other
+two spinning nearly free, and crawl. Each spring's stiffness follows the weight on its axle, and
+its sag is preloaded out, so the hull rides at the same height full or empty. A drone that
 calls a vehicle's bay home charges on it, rides along, and drops what it mines into the bin (ore
 as ore, scrap as junk), which unloads at the depot like the rest; it doesn't fetch pickups. While
 driving, `G` calls the nearest drone to the bay, or sends the one aboard home to a free pad at a

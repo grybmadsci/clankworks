@@ -248,7 +248,17 @@ export interface Vehicle {
   wheelRs: number[];
   body: RAPIER.RigidBody;
   wheels: RAPIER.RigidBody[];
+  /** Each wheel's drive motor: its axle, on the hull, or on its carrier where it's sprung. */
   motors: RAPIER.RevoluteImpulseJoint[];
+  /**
+   * The long chassis's sprung axles (VEHICLE.suspension): each wheel's axle rides on a carrier
+   * that slides on the hull, `mounts` the slide (its spring). Null on a rigid axle.
+   */
+  carriers: (RAPIER.RigidBody | null)[];
+  mounts: (RAPIER.PrismaticImpulseJoint | null)[];
+  /** Each mount's state as last set: free to travel (a rear axle) or locked (the front one), and the weight it was tuned for. */
+  sprung: boolean[];
+  springMass: number;
   /** Which way the drill points: 1 right, -1 left. */
   facing: 1 | -1;
   /**
@@ -2685,7 +2695,7 @@ export class Game {
       // Whatever's on it rides along rather than sleeping through it.
       for (const v of this.vehicles) {
         const p = v.body.translation();
-        if (Math.abs(p.x - (r.hx + r.dir * r.len / 2)) < r.len / 2 + 1 && Math.abs(p.y - r.hy) < r.len + 1) { v.body.wakeUp(); for (const w of v.wheels) w.wakeUp(); v.riding = this.time; }
+        if (Math.abs(p.x - (r.hx + r.dir * r.len / 2)) < r.len / 2 + 1 && Math.abs(p.y - r.hy) < r.len + 1) { for (const b of this.vehicleBodies(v)) b.wakeUp(); v.riding = this.time; }
       }
     }
   }
@@ -2881,7 +2891,7 @@ export class Game {
           const ex = d.x + (n ? 1 : -1) * DEPOT.width / 2;
           for (const v of this.vehicles) {
             const p = v.body.translation();
-            if (Math.abs(p.x - ex) < DEPOT.ramp + 1 && Math.abs(p.y - d.y) < 2) { v.riding = this.time; v.parked = null; for (const b of [v.body, ...v.wheels]) b.wakeUp(); }
+            if (Math.abs(p.x - ex) < DEPOT.ramp + 1 && Math.abs(p.y - d.y) < 2) { v.riding = this.time; v.parked = null; for (const b of this.vehicleBodies(v)) b.wakeUp(); }
           }
           this.reachAt = 0;
           this.entityVersion++;
@@ -3130,7 +3140,7 @@ export class Game {
     const p = v.body.translation(), under = a.j * CELL, top = p.y + v.geom.hh + 0.12;
     if (a.kind === 'girder' && p.y < under && top >= under - 0.08 && Math.abs(p.x - a.x) < v.geom.hw + 0.3) {
       const lift = (a.j + 1) * CELL - (p.y + v.geom.wheelY - v.geom.wheelR) + 0.06;
-      for (const b of [v.body, ...v.wheels]) {
+      for (const b of this.vehicleBodies(v)) {
         const q = b.translation();
         b.setTranslation({ x: q.x, y: q.y + lift }, true);
         b.setLinvel({ x: 0, y: 1.2 }, true);
@@ -3291,22 +3301,44 @@ export class Game {
     const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true).setAngularDamping(1.5));
     // The design's whole mass (fittings and all), shared between the hull and the wheels (see
     // VEHICLE.wheelShare), so a heavier design is harder for its engine to haul uphill.
-    const mass = stats.mass * VEHICLE.massScale, hullShare = 1 - VEHICLE.wheelShare * geom.wheelXs.length;
-    this.physics.createCollider(RAPIER.ColliderDesc.cuboid(geom.hw, geom.hh).setDensity((mass * hullShare) / (4 * geom.hw * geom.hh)).setFriction(0.05).setCollisionGroups(chassisGroups), body);
+    // The long chassis's axles sit on carriers that slide on the hull (see VEHICLE.suspension),
+    // whose mass comes out of the hull's.
+    const mass = stats.mass * VEHICLE.massScale, sprung = design.length === 'long', wheelMass = mass * VEHICLE.wheelShare;
+    const carrierMass = sprung ? wheelMass * VEHICLE.suspension.carrier : 0;
+    const hullMass = mass * (1 - VEHICLE.wheelShare * geom.wheelXs.length) - carrierMass * geom.wheelXs.length;
+    this.physics.createCollider(RAPIER.ColliderDesc.cuboid(geom.hw, geom.hh).setDensity(hullMass / (4 * geom.hw * geom.hh)).setFriction(0.05).setCollisionGroups(chassisGroups), body);
     // Each wheel's mass is set rather than its density, so it keeps it as it changes size in a turn.
     const wheelRs = wheelRadii(geom, 1);
     const wheels: RAPIER.RigidBody[] = [], motors: RAPIER.RevoluteImpulseJoint[] = [];
+    const carriers: (RAPIER.RigidBody | null)[] = [], mounts: (RAPIER.PrismaticImpulseJoint | null)[] = [];
     geom.wheelXs.forEach((wx, n) => {
       const ay = axleY(geom, wheelRs[n]);
       const wheel = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + ay).setCcdEnabled(true));
-      this.physics.createCollider(RAPIER.ColliderDesc.ball(wheelRs[n]).setMass(mass * VEHICLE.wheelShare).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
-      const joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: ay }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
+      this.physics.createCollider(RAPIER.ColliderDesc.ball(wheelRs[n]).setMass(wheelMass).setFriction(1.6).setRestitution(0).setCollisionGroups(chassisGroups), wheel);
+      let joint: RAPIER.RevoluteImpulseJoint;
+      if (sprung) {
+        // Hull → carrier: a slide along the hull's up axis, locked until updateSuspension frees it.
+        const carrier = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + wx, y + ay)
+          .setAdditionalMassProperties(carrierMass, { x: 0, y: 0 }, wheelMass * wheelRs[n] ** 2));
+        const slide = RAPIER.JointData.prismatic({ x: wx, y: ay }, { x: 0, y: 0 }, { x: 0, y: 1 });
+        slide.limitsEnabled = true;
+        slide.limits = [0, 0];
+        const mount = this.physics.createImpulseJoint(slide, body, carrier, true) as RAPIER.PrismaticImpulseJoint;
+        mount.configureMotorModel(RAPIER.MotorModel.ForceBased);
+        joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: 0, y: 0 }, { x: 0, y: 0 }), carrier, wheel, true) as RAPIER.RevoluteImpulseJoint;
+        carriers.push(carrier);
+        mounts.push(mount);
+      } else {
+        joint = this.physics.createImpulseJoint(RAPIER.JointData.revolute({ x: wx, y: ay }, { x: 0, y: 0 }), body, wheel, true) as RAPIER.RevoluteImpulseJoint;
+        carriers.push(null);
+        mounts.push(null);
+      }
       wheels.push(wheel);
       motors.push(joint);
     });
     const v: Vehicle = {
       id: nextId++, name: name ?? this.nextVehicleName, depotId, design: { ...design }, geom, stats, motorCap: geom.wheelXs.map(() => -1), loadMass: 0, axles: [...geom.wheelXs], wheelRs,
-      body, wheels, motors, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
+      body, wheels, motors, carriers, mounts, sprung: geom.wheelXs.map(() => false), springMass: -1, facing: 1, turn: null, turnStyle: turnStyleFor(design), drillAngle: 0, pickup: false, bore: null, drilling: false, bucket: {}, braceAt: 0, crawl: Infinity, slipping: false, upset: 0, unloading: false, fullWarned: false, removed: false,
       water: 0, hose: { down: false, len: 0, port: null, idle: 0 }, age: 0,
       winch: { aim: false, anchor: null, len: 0, strain: 0 }, stuck: { samples: [], offered: false, since: null }, ghost: 0, auto: idleAuto(), lane: 0, yielding: null, riding: -1e9, parked: null, brake: 1,
     };
@@ -3398,12 +3430,44 @@ export class Game {
     return this.vehicles.find((v) => dist(v.body.translation(), { x, y }) < 0.55);
   }
 
+  /**
+   * The long chassis's rear axles on their springs (VEHICLE.suspension), the front one locked:
+   * which is which follows `side` through a turn, the way the bigger rear tyres do (wheelRadii).
+   * Each spring is as stiff as the weight on its axle needs for the same natural frequency, so it
+   * sags the same (g/ω²) whatever's in the bin, and its rest point is set that far down, so the
+   * hull rides at the height a rigid axle would hold it.
+   */
+  private updateSuspension(v: Vehicle, side: number) {
+    if (!v.mounts.some(Boolean)) return;
+    const cfg = VEHICLE.suspension, w = 2 * Math.PI * cfg.freq, last = v.wheels.length - 1;
+    // The weight on each sprung axle: the empty hull's shared over all the axles, and the load's
+    // over the sprung ones (the bin rides over the rear axles). Re-tuned in steps as the bin
+    // fills, like the mass.
+    const load = v.loadMass * (1 - VEHICLE.wheelShare * v.wheels.length), springs = v.mounts.filter(Boolean).length - 1;
+    const m = (v.body.mass() - load) / v.wheels.length + load / springs, retune = Math.abs(m - v.springMass) > 1e-4;
+    if (retune) v.springMass = m;
+    v.mounts.forEach((j, n) => {
+      if (!j) return;
+      const rear = n > 0 && n < last ? 1 : (1 - Math.sign(v.geom.wheelXs[n]) * side) / 2;
+      const sprung = rear >= 0.5;
+      if (sprung !== v.sprung[n]) {
+        v.sprung[n] = sprung;
+        j.setLimits(sprung ? -cfg.travel : 0, sprung ? cfg.travel : 0);
+      }
+      if (retune) j.configureMotorPosition(-9.81 / (w * w), m * w * w, 2 * cfg.damping * m * w);
+    });
+  }
+
+  /** Every rigid body a vehicle is made of: hull, axle carriers and wheels. Move them together. */
+  vehicleBodies(v: Vehicle): RAPIER.RigidBody[] {
+    return [v.body, ...v.carriers.filter((c): c is RAPIER.RigidBody => !!c), ...v.wheels];
+  }
+
   private removeVehicle(v: Vehicle) {
     v.removed = true;
     if (v.hose.port) { this.ports.close(v.hose.port); v.hose.port = null; }
     const crew = this.bayDrone(v);
-    for (const w of v.wheels) this.physics.removeRigidBody(w);
-    this.physics.removeRigidBody(v.body);
+    for (const b of this.vehicleBodies(v)) this.physics.removeRigidBody(b);
     this.vehicles = this.vehicles.filter((o) => o !== v);
     if (this.driving === v) this.driving = null;
     if (crew) this.rehome(crew, `${v.name} is gone`);
@@ -3738,12 +3802,13 @@ export class Game {
         const r = radii[n];
         if (Math.abs(x - v.axles[n]) < 1e-5 && Math.abs(r - v.wheelRs[n]) < 1e-5) return;
         if (r !== v.wheelRs[n]) v.wheels[n].collider(0).setRadius(r);
-        v.motors[n].setAnchor1({ x, y: axleY(v.geom, r) });
+        (v.mounts[n] ?? v.motors[n]).setAnchor1({ x, y: axleY(v.geom, r) });
         v.motors[n].configureMotorVelocity(-(x - v.axles[n]) / dt / r, 40);
         v.axles[n] = x;
         v.wheelRs[n] = r;
         v.wheels[n].wakeUp();
       });
+      this.updateSuspension(v, side);
       if (throttle) for (const w of v.wheels) w.wakeUp();
       // Parked (no throttle) and all but still: held where it came to rest. Even hard brakes let
       // a vehicle creep down a slope through the joints' give, so each frame's slip is undone;
@@ -3753,7 +3818,7 @@ export class Game {
         if (!v.parked) v.parked = { x: at.x, y: at.y };
         const dx = v.parked.x - at.x, dy = v.parked.y - at.y;
         if (Math.hypot(dx, dy) > 0.05) v.parked = { x: at.x, y: at.y };
-        else if (dx || dy) for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, false); }
+        else if (dx || dy) for (const b of this.vehicleBodies(v)) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, false); }
       } else v.parked = null;
       // With the winch hooked on, W/S wind its cable instead of aiming the drill.
       if (!v.winch.anchor) v.drillAngle = Math.max(-DRILL_AIM, Math.min(DRILL_AIM, v.drillAngle + input.tilt * dt * 1.2));

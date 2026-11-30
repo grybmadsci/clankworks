@@ -52,6 +52,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
   chassis's middle axle moves (`Vehicle.axles`, `axleOffsets`): use those, not `geom.wheelXs`.
+  Its rear axles are sprung: each wheel hangs on a carrier body sliding on the hull
+  (`Vehicle.carriers`/`mounts`, `updateSuspension`), so anything that moves a vehicle by hand
+  moves `vehicleBodies(v)`, never just the hull and wheels.
   A heavy-duty frame's rear tyres are bigger and swap ends in a turn (`Vehicle.wheelRs`,
   `wheelRadii`, `axleY`): `geom.wheelR` is only the front one's. Fittings are set out from the
   front (`geom.foreX`, `boilerX`, `stacks`, the same on every design; `panelX`, the circuit panel); the long chassis carries its bin on the frame
@@ -190,9 +193,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   for each fluid readback where it falls due, so what the game sees of the GPU's fluids is the
   same however busy the GPU is (played live, readbacks land whenever the GPU gets to them).
   `g.settleFluids()` before comparing a fluid snapshot with what ports or vehicles were credited.
-- The ramp climb (debug-level) runs until the vehicle is clearly up or clearly rolling back: the
-  long chassis sometimes rides on its middle axle near a ramp's foot and crawls (cause not yet
-  found; its hull doesn't touch the ground), so how long a climb takes varies from run to run.
+- The ramp climb (debug-level) runs until the vehicle is clearly up or clearly rolling back, so
+  how long the heavy engine takes doesn't decide it.
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
   (`smoke-*.png`, `check-*.png`) aren't committed.
 

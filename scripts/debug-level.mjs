@@ -199,9 +199,7 @@ try {
     g.drive = { throttle: 1, tilt: 0, drill: false };
     let maxX = -1e9, filled = false;
     // Until it's clearly made it or clearly stalled: past 2.4m up, or rolled back from its highest
-    // point (a crawl can dip back a few cm). The heavy engine takes 6-10s, longer when the long
-    // chassis rides on its middle axle for a while near the foot and crawls, so a fixed 10s often
-    // cut it short.
+    // point (a crawl can dip back a few cm), so how long the heavy engine takes doesn't decide it.
     await g.advance(20, () => {
       // Filled once it's clear of the depot (or it would unload there), just short of the ramp.
       if (!filled && v.body.translation().x > ramp.footX - 0.9) { v.bucket = { 1: g.bucketCap(v) }; filled = true; }
@@ -356,7 +354,7 @@ try {
     await step(1);
     g.koiOffer = null; g.koiTalk = null;
     // Off the depot, then held fast with the throttle down.
-    for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + 2.2, y: q.y }, true); }
+    for (const b of g.vehicleBodies(v)) { const q = b.translation(); b.setTranslation({ x: q.x + 2.2, y: q.y }, true); }
     await step(1.5);
     g.driving = v;
     v.body.lockTranslations(true, true);
@@ -561,7 +559,7 @@ try {
     // interrupt, it halts.
     g.runProgram(id, false);
     const sp = g.depotSpawn(d, v.design), p0 = v.body.translation();
-    for (const b of [v.body, ...v.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + sp.x - p0.x, y: q.y + sp.y - p0.y }, true); b.setLinvel({ x: 0, y: 0 }, true); }
+    for (const b of g.vehicleBodies(v)) { const q = b.translation(); b.setTranslation({ x: q.x + sp.x - p0.x, y: q.y + sp.y - p0.y }, true); b.setLinvel({ x: 0, y: 0 }, true); }
     await step(1);
     g.runProgram(id, true);
     v.body.lockTranslations(true, true);
@@ -583,7 +581,7 @@ try {
     const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), paused = g.paused;
     g.paused = true;
     const step = (s, f) => g.advance(s, () => { f?.(); });
-    const move = (veh, x, y) => { const p0 = veh.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const b of [veh.body, ...veh.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, true); b.setLinvel({ x: 0, y: 0 }, true); } };
+    const move = (veh, x, y) => { const p0 = veh.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const b of g.vehicleBodies(veh)) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, true); b.setLinvel({ x: 0, y: 0 }, true); } };
     const watch = (out) => { let last = ''; return () => { const ph = v.yielding?.phase ?? 'none'; if (ph !== last) { last = ph; out.phases.push(ph); } out.lane = Math.max(out.lane, v.lane); }; };
     g.runProgram(id, false);
     v.bucket = {};
@@ -678,7 +676,7 @@ try {
     for (const o of [...g.vehicles]) g.removeVehicle(o);
     g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
     const v = g.vehicleOf(depot), sp = g.depotSpawn(depot, v.design);
-    const move = (x, y, rot = 0) => { const p0 = v.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const bd of [v.body, ...v.wheels]) { const q = bd.translation(); bd.setTranslation({ x: q.x + dx, y: q.y + dy }, true); bd.setLinvel({ x: 0, y: 0 }, true); bd.setAngvel(0, true); } v.body.setRotation(rot, true); };
+    const move = (x, y, rot = 0) => { const p0 = v.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const bd of g.vehicleBodies(v)) { const q = bd.translation(); bd.setTranslation({ x: q.x + dx, y: q.y + dy }, true); bd.setLinvel({ x: 0, y: 0 }, true); bd.setAngvel(0, true); } v.body.setRotation(rot, true); };
     const drive = async (s) => { g.driving = v; g.drive = { throttle: 1, tilt: 0, drill: false }; await step(s); g.drive = { throttle: 0, tilt: 0, drill: false }; const p = v.body.translation(); return { x: +(p.x - ledge * C).toFixed(2), y: +(p.y - jUp * C).toFixed(2) }; };
     const up = await drive(12);
     move(sp.x, sp.y);

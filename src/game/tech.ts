@@ -207,6 +207,14 @@ export const VEHICLE = {
    */
   massScale: 0.3085,
   wheelShare: 0.15,
+  /**
+   * The long chassis's rear axles ride on springs (the front one stays rigid): each axle slides
+   * up and down `travel` either way on a spring-damper. Its stiffness follows the weight the axle
+   * carries (`freq`, Hz, and `damping`, of critical, stay the same), so it sags the same however
+   * full the bin, and that sag is preloaded out: it rides at the same height loaded or empty.
+   * `carrier` is the axle's own mass, as a share of its wheel's.
+   */
+  suspension: { travel: 0.035, freq: 3, damping: 0.6, carrier: 0.3 },
   /** Tonnes a cell of rock in the bin weighs, so a full bin is harder to haul uphill. */
   loadPerCell: 0.015,
   /** Full cells of water the tank holds, and what each weighs (t): a full tank weighs about what a full small bin does. */
