@@ -41,7 +41,7 @@ export function Entities({ game }: { game: Game }) {
       {game.struts.map((s) => <StrutModel key={`${s.id}:${s.j0}:${s.j1}:${s.broken}`} strut={s} game={game} />)}
       {game.smelters.map((s) => <SmelterModel key={s.id} smelter={s} game={game} />)}
       {game.bases.filter((b) => b.kind === 'outpost').map((b) => <OutpostModel key={b.id} base={b} game={game} />)}
-      {game.girders.map((g) => <GirderModel key={g.id} girder={g} game={game} />)}
+      {game.girders.map((g) => <GirderModel key={g.id} girder={g} />)}
       {game.ramps.map((r) => <RampModel key={r.id} ramp={r} />)}
       {game.depots.map((d) => <DepotModel key={d.id} depot={d} game={game} />)}
       {game.vehicles.map((v) => <VehicleModel key={v.id} vehicle={v} game={game} />)}
@@ -974,7 +974,7 @@ function RampModel({ ramp }: { ramp: Ramp }) {
   );
 }
 
-function GirderModel({ girder, game }: { girder: Girder; game: Game }) {
+function GirderModel({ girder }: { girder: Girder }) {
   const length = (girder.i1 - girder.i0 + 1) * CELL;
   const pick = useRef<THREE.Group>(null);
   usePick(pick, 'girder', girder.id);
@@ -983,7 +983,7 @@ function GirderModel({ girder, game }: { girder: Girder; game: Game }) {
       <group ref={pick} position={[girder.i0 * CELL + length / 2, (girder.j + 0.5) * CELL, 0]}>
         <GirderBody length={length} />
       </group>
-      <GirderEnds girder={girder} game={game} />
+      <GirderEnds girder={girder} />
     </>
   );
 }
@@ -998,55 +998,40 @@ function Rod({ a, b, r, material }: { a: [number, number, number]; b: [number, n
 }
 
 /**
- * How a girder's ends are fixed, as the game says what holds each (`girderHold`), re-measured as
+ * How a girder's ends are fixed, as the game measures them (`Girder.ends`, which also gives the pads colliders), re-measured as
  * the rock changes. On rock: a grout pad like a ramp's anchor, poured from the end to the rock
  * beside it (or under or over it), through the girder's whole depth, with an iron bearing plate
  * against the steel. On a strut: the girder runs in front of it (GIRDER.depth), so a reinforced
  * arm reaches back from the girder to a collar bolted round the strut's posts, with knee braces
  * down to the girder's bottom chord. Against another girder or a building, nothing extra.
  */
-function GirderEnds({ girder, game }: { girder: Girder; game: Game }) {
+function GirderEnds({ girder }: { girder: Girder }) {
+  // The game measures the ends (and gives their pads colliders); redraw when that changes.
   const [key, setKey] = useState('');
-  const next = useRef(0);
-  useFrame(({ clock }) => {
-    if (clock.elapsedTime < next.current) return;
-    next.current = clock.elapsedTime + 0.5;
-    const t = game.terrain, gy = (girder.j + 0.5) * CELL;
-    const ends = ([[girder.i0, -1], [girder.i1, 1]] as const).map(([i, out]) => {
-      const hold = game.girderHold(i, girder.j, out), ex = (out > 0 ? i + 1 : i) * CELL;
-      // How far the rock surface is from the steel, looking the way the pad is poured.
-      const gap = (x: number, y: number, dx: number, dy: number) => { let d = 0; while (d < 0.6 && t.sample(x + dx * d, y + dy * d) <= ISO) d += 0.01; return +d.toFixed(2); };
-      if (hold.kind === 'side') return { ...hold, out, ex, gap: Math.max(gap(ex, gy + CELL * 0.3, out, 0), gap(ex, gy - CELL * 0.3, out, 0)) };
-      if (hold.kind === 'under' || hold.kind === 'over') {
-        const s = hold.kind === 'under' ? -1 : 1, x = ex - out * CELL * 0.5;
-        return { ...hold, out, ex, gap: gap(x, gy + s * CELL * 0.45, 0, s) };
-      }
-      return { ...hold, out, ex, gap: 0 };
-    });
-    const k = JSON.stringify(ends);
+  useFrame(() => {
+    const k = JSON.stringify(girder.ends);
     if (k !== key) setKey(k);
   });
   if (!key) return null;
   const gy = (girder.j + 0.5) * CELL, D = GIRDER.depth, zMid = -D / 2 - 0.01, grout = groutMaterial(), steel = GIRDER_MATS.steel, rivet = GIRDER_MATS.rivet;
-  const ends = JSON.parse(key) as ({ kind: string; i?: number; out: number; ex: number; gap: number })[];
+  const ends = JSON.parse(key) as Girder['ends'];
   return (
     <>
       {ends.map((e, n) => {
-        if (e.kind === 'side') {
-          // Poured a little into the rock, so it never stops short of an uneven face.
-          const w = e.gap + 0.08;
+        const p = e.pad;
+        if (e.kind === 'side' && p) {
           return (
             <group key={n}>
-              <mesh position={[e.ex + e.out * w / 2, gy, zMid]} material={grout}><boxGeometry args={[w, CELL * 1.15, D + 0.02]} /></mesh>
+              <mesh position={[p.x, p.y, zMid]} material={grout}><boxGeometry args={[p.w, p.h, D + 0.02]} /></mesh>
               <mesh position={[e.ex + e.out * 0.012, gy, zMid]} material={steel}><boxGeometry args={[0.024, CELL * 0.98, D - 0.02]} /></mesh>
             </group>
           );
         }
-        if (e.kind === 'under' || e.kind === 'over') {
-          const s = e.kind === 'under' ? -1 : 1, h = e.gap + 0.08, y = gy + s * (CELL * 0.45 + h / 2);
+        if ((e.kind === 'under' || e.kind === 'over') && p) {
+          const s = e.kind === 'under' ? -1 : 1;
           return (
             <group key={n}>
-              <mesh position={[e.ex - e.out * CELL * 0.5, y, zMid]} material={grout}><boxGeometry args={[CELL * 1.05, h, D + 0.02]} /></mesh>
+              <mesh position={[p.x, p.y, zMid]} material={grout}><boxGeometry args={[p.w, p.h, D + 0.02]} /></mesh>
               <mesh position={[e.ex - e.out * CELL * 0.5, gy + s * (CELL * 0.45 + 0.01), zMid]} material={steel}><boxGeometry args={[CELL * 0.9, 0.02, D - 0.02]} /></mesh>
             </group>
           );

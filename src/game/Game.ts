@@ -181,7 +181,19 @@ export interface Strut { id: number; i: number; j0: number; j1: number; broken: 
 export interface Smelter { id: number; x: number; y: number; hp: number; smeltTimer: number; hotUntil: number; crafting: boolean; recipe: number; since: number }
 
 /** A horizontal girder filling cells i0..i1 of row j; `cost` is what it cost in plates. */
-export interface Girder { id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider }
+/**
+ * How one end of a girder is held (`girderHold`) and, on rock, the grout pad poured from it to the
+ * rock (`pad`, a box centred at x, y, w by h, in world units), measured by `measureGirderEnds`.
+ * The pad is drawn and collides as the same box, so vehicles drive over the joint, not through it.
+ */
+export interface GirderEnd {
+  kind: 'strut' | 'side' | 'under' | 'over' | 'other'; i?: number; out: -1 | 1; ex: number;
+  pad: { x: number; y: number; w: number; h: number } | null;
+}
+export interface Girder {
+  id: number; i0: number; i1: number; j: number; cost: number; collider: RAPIER.Collider;
+  ends: GirderEnd[]; pads: RAPIER.Collider[];
+}
 
 /**
  * A ramp (see RAMP): a girder `len` long hinged at (hx, hy), on the floor of cell (i, j - 1),
@@ -536,6 +548,7 @@ export class Game {
   private readonly warnedUnstable = new Map<string, number>();
   private strutsVersion = -1;
   private girdersVersion = -1;
+  private girderEndsAt = 0;
   /** Bumped whenever girder cells come or go (girders, and ramps settling or swinging), for the depots' ramps. */
   private girderEdits = 0;
   private drillY = 0;
@@ -2437,7 +2450,9 @@ export class Game {
         .setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
       this.terrainBody,
     );
-    this.girders.push({ id: nextId++, i0, i1, j, cost: site.cost, collider });
+    const girder: Girder = { id: nextId++, i0, i1, j, cost: site.cost, collider, ends: [], pads: [] };
+    this.girders.push(girder);
+    this.fitGirderEnds(girder);
     this.girderEdits++;
     this.reachAt = 0;
     this.entityVersion++;
@@ -2453,6 +2468,7 @@ export class Game {
   private removeGirder(g: Girder) {
     for (let i = g.i0; i <= g.i1; i++) this.terrain.girder[cellIndex(i, g.j)] = 0;
     this.physics.removeCollider(g.collider, true);
+    for (const c of g.pads) this.physics.removeCollider(c, true);
     this.girders = this.girders.filter((o) => o !== g);
     this.girderEdits++;
     this.reachAt = 0;
@@ -2466,6 +2482,41 @@ export class Game {
     const back = g.cost;
     this.resources.plates += back;
     this.info(`Girder scrapped (+${back} plates).`);
+  }
+
+  /**
+   * Each end's fitting, as `girderHold` has it, with its grout pad on rock: poured from the end to
+   * the rock beside it (or under or over it), measured from the rock surface and run a little into
+   * it, so it never stops short of an uneven face.
+   */
+  private measureGirderEnds(g: Girder): GirderEnd[] {
+    const t = this.terrain, gy = (g.j + 0.5) * CELL;
+    const gap = (x: number, y: number, dx: number, dy: number) => { let d = 0; while (d < 0.6 && t.sample(x + dx * d, y + dy * d) <= ISO) d += 0.01; return +d.toFixed(2); };
+    return ([[g.i0, -1], [g.i1, 1]] as const).map(([i, out]) => {
+      const hold = this.girderHold(i, g.j, out), ex = (out > 0 ? i + 1 : i) * CELL;
+      if (hold.kind === 'side') {
+        const w = Math.max(gap(ex, gy + CELL * 0.3, out, 0), gap(ex, gy - CELL * 0.3, out, 0)) + 0.08;
+        return { ...hold, out, ex, pad: { x: ex + out * w / 2, y: gy, w, h: CELL * 1.15 } };
+      }
+      if (hold.kind === 'under' || hold.kind === 'over') {
+        const s = hold.kind === 'under' ? -1 : 1, x = ex - out * CELL * 0.5, h = gap(x, gy + s * CELL * 0.45, 0, s) + 0.08;
+        return { ...hold, out, ex, pad: { x, y: gy + s * (CELL * 0.45 + h / 2), w: CELL * 1.05, h } };
+      }
+      return { ...hold, out, ex, pad: null };
+    });
+  }
+
+  /** Re-measure a girder's ends and, where they changed, rebuild their pads' colliders. */
+  private fitGirderEnds(g: Girder) {
+    const ends = this.measureGirderEnds(g);
+    if (JSON.stringify(ends) === JSON.stringify(g.ends)) return;
+    for (const c of g.pads) this.physics.removeCollider(c, true);
+    g.ends = ends;
+    g.pads = ends.flatMap((e) => e.pad ? [this.physics.createCollider(
+      RAPIER.ColliderDesc.cuboid(e.pad.w / 2, e.pad.h / 2).setTranslation(e.pad.x, e.pad.y).setFriction(0.9)
+        .setCollisionGroups(groups(G_TERRAIN, G_DEBRIS | G_VEHICLE)),
+      this.terrainBody,
+    )] : []);
   }
 
   /** A girder whose ends have both been dug free tears loose. */
@@ -4066,7 +4117,14 @@ export class Game {
     }
     this.updateStressMap();
     this.updateStruts();
-    if (this.girdersVersion !== this.terrain.version) { this.girdersVersion = this.terrain.version; this.updateGirders(); }
+    // Girder ends are re-fitted as the rock changes, and every half second for struts and
+    // girders built or scrapped beside them.
+    if (this.girdersVersion !== this.terrain.version || this.time >= this.girderEndsAt) {
+      if (this.girdersVersion !== this.terrain.version) this.updateGirders();
+      this.girdersVersion = this.terrain.version;
+      this.girderEndsAt = this.time + 0.5;
+      for (const g of this.girders) if (this.terrain.isLoadedCell(g.i0, g.j)) this.fitGirderEnds(g);
+    }
     this.updateTutorial();
     if (this.strutConfirm) {
       this.strutConfirm.strutIds = this.strutConfirm.strutIds.filter((id) => this.struts.some((s) => s.id === id && s.atRisk));

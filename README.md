@@ -162,7 +162,9 @@ costs a copper plate a metre. Each end has to rest on rock, butt against a wall,
 girder or the side of a building (they all hang off the back wall), be bolted to a strut it crosses, or be bolted under the ceiling; a girder dug free at both
 ends tears loose. Each end is drawn fixed as the game says it's held (`girderHold`): on rock, a
 grout pad poured from the end to the rock beside, under or over it, through the girder's depth,
-with an iron bearing plate (like a ramp's anchor); on a strut, which stands behind the girder, a
+with an iron bearing plate (like a ramp's anchor). The game measures the pads (`Girder.ends`,
+re-fitted as the rock changes) and gives each a collider of the same box, so a vehicle drives
+over the joint instead of dipping into the notch between steel and a rough rim. On a strut, which stands behind the girder, a
 reinforced arm reaching back to a collar bolted round its posts, with knee braces down to the
 bottom chord (`GirderEnds` in Entities.tsx). Buildings count a girder as flat ground and vehicles drive on it, but drones aren't stopped by
 one: a girder fills the slice from the cutaway face almost back to the drones' plane, so a drone

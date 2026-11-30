@@ -129,7 +129,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   Ramps (`Game.ramps`) are hinged girders with a collider posed by `poseRamp` (an attached
   collider must be moved with `setTranslationWrtParent`, not `setTranslation`); on rock, a fixed
   anchor collider too (`Ramp.anchor`, `rampAnchorOutline`, shared with the model). A ramp with a
-  vehicle on it can't be swung (`rampRider`). Girder end fittings follow `girderHold`.
+  vehicle on it can't be swung (`rampRider`). Girder end fittings follow `girderHold`;
+  their grout pads are measured in the game (`Girder.ends`, `fitGirderEnds`) and collide as drawn.
   A girder end may also butt against a building's side (an `occupied` cell). Depots' ramps are
   refitted whenever the terrain or girders change (`updateDepotSides`, `girderEdits`); girders may
   run through a depot ramp's cells (`Depot.sideCells`), which then come to meet them. Girders
@@ -183,7 +184,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `npm run typecheck`, `npx vite build`.
 - Browser tests run in Windows Chrome on the real GPU (WSL Chromium can't do WebGPU):
   `VIEWPORT=1280x800 HEADLESS=1 node scripts/win.mjs scripts/smoke.mjs` (80 checks, ~4 min) and
-  `... scripts/debug-level.mjs` (46 checks). `HEADLESS=0` for profiling.
+  `... scripts/debug-level.mjs` (49 checks). `HEADLESS=0` for profiling.
 - The game lives in the worker: tests use `inSim(page, fn, arg)` / `waitForSim` from
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`, and `__CELL`, which the scripts also copy to Node's global).

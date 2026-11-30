@@ -765,6 +765,56 @@ try {
   check(shelf.hintStep >= 0 && shelf.hint && /Water/.test(scanTag), `during Find water, K.O.I.'s scans point the way to the nearest water from the screen's edge ("${scanTag}")`);
   check(errors.length === 0, `no console errors (${errors.length})`);
 
+  // A girder bridging a pit in the floor, on a fresh debug level: its ends are grouted against the
+  // pit's dug (rough) rims, and the grout collides, so a vehicle drives over the joints instead of
+  // dropping into the notch between the steel and the rock (about 7cm deep here without it).
+  await page.keyboard.press('Escape');
+  await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Load debug level' }).click()]);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  await waitSim(() => !!window.__game?.debug && window.__game.time > 1, null, { timeout: 60000 });
+  const joint = await sim(async () => {
+    const g = window.__game, t = g.terrain, d = g.layout.depot, i0 = Math.floor(d.x / __CELL), j0 = Math.round(d.y / __CELL), C = __CELL;
+    const S = (n) => Math.round((n * 0.25) / __CELL);
+    g.paused = true; g.koiOffer = null; g.koiTalk = null;
+    const queue = g.queueCollapses;
+    g.queueCollapses = () => {};
+    const a = i0 + S(10), b = i0 + S(60), p0 = i0 + S(26), p1 = i0 + S(34);
+    for (let i = a; i <= b; i++) for (let j = j0 - S(4); j <= j0 + S(10); j++) {
+      const k = j * 512 + i, solid = (j < j0 && !(i >= p0 && i <= p1 && j >= j0 - 3)) || j > j0 + S(8);
+      t.density[k] = solid ? 1 : 0; t.material[k] = solid ? 2 : 0;
+    }
+    for (const i of [p0 - 1, p1 + 1]) t.density[(j0 - 1) * 512 + i] = 0.62;
+    t.markDirty(a - 1, j0 - S(4) - 1, b + 1, j0 + S(11));
+    await g.advance(0.5);
+    g.researchNow('girder1');
+    g.placeGirder((p0 + 0.5) * C, (j0 - 0.5) * C, (p1 + 0.5) * C);
+    await g.advance(0.6);
+    const gd = g.girders[g.girders.length - 1], depot = g.depots.find((o) => o.baseId === 'main');
+    for (const o of [...g.vehicles]) g.removeVehicle(o);
+    g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
+    const v = g.vehicleOf(depot), p = v.body.translation(), dx = (p0 - S(8)) * C - p.x, dy = j0 * C + 0.4 - p.y;
+    for (const bd of g.vehicleBodies(v)) { const q = bd.translation(); bd.setTranslation({ x: q.x + dx, y: q.y + dy }, true); bd.setLinvel({ x: 0, y: 0 }, true); bd.setAngvel(0, true); }
+    v.body.setRotation(0, true);
+    await g.advance(1);
+    g.driving = v; g.drive = { throttle: 1, tilt: 0, drill: false };
+    // The lowest any wheel's rim gets below the floor over each joint.
+    const low = gd.ends.map(() => Infinity);
+    await g.advance(10, () => {
+      v.wheels.forEach((w, n) => {
+        const q = w.translation(), r = v.wheelRs[n];
+        gd.ends.forEach((e, m) => { if (Math.abs(q.x - e.ex) < 0.12) low[m] = Math.min(low[m], q.y - r - j0 * C); });
+      });
+      return v.body.translation().x > (p1 + S(10)) * C;
+    });
+    g.drive = { throttle: 0, tilt: 0, drill: false }; g.driving = null;
+    g.queueCollapses = queue;
+    g.paused = false;
+    return { holds: gd.ends.map((e) => e.kind).join(), pads: gd.pads.length, low: low.map((l) => +l.toFixed(3)), across: v.body.translation().x > (p1 + S(10)) * C };
+  });
+  console.log('joint', JSON.stringify(joint));
+  check(joint.holds === 'side,side' && joint.pads === 2 && joint.across && joint.low.every((l) => l > -0.03),
+    `a vehicle drives over a girder's grouted joints with the rock, not down into them (${JSON.stringify(joint)})`);
+
   // The vehicle showroom, from the main menu: one of every buildable design, all parked and upright, and a depot.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Load vehicle showroom' }).click();
