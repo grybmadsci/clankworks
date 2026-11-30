@@ -21,22 +21,11 @@ page.on('pageerror', (e) => errors.push(e.message));
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) failed = true; };
 /**
- * Advance the game with fixed 1/30s steps, yielding so readbacks and rendering can happen. The
- * game's own frame loop is paused meanwhile, so exactly `seconds` pass: it runs in its worker
- * alongside these steps, and would otherwise add however much real time they take.
+ * Advance the game with fixed 1/30s steps (Game.advance): its own frame loop is paused meanwhile,
+ * so exactly `seconds` pass, and each fluid readback is waited for where it falls due, so the
+ * fluids come out the same however busy the GPU is.
  */
-const fastForward = (seconds) => sim(async (s) => {
-  const g = window.__game, paused = g.paused;
-  g.paused = true;
-  try {
-    for (let n = 0; n < s * 30; n++) {
-      g.update(1 / 30);
-      if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30));
-    }
-  } finally {
-    g.paused = paused;
-  }
-}, seconds);
+const fastForward = (seconds) => sim((s) => window.__game.advance(s), seconds);
 /** Hold the game's own frame loop paused (or let it go), so input lands between exact steps. */
 const hold = (on) => sim((on) => { window.__game.paused = on; }, on);
 const shot = async (name) => { await page.waitForTimeout(600); await page.screenshot({ path: `smoke-${name}.png` }); };
@@ -52,7 +41,7 @@ try {
     const start = g.intro.offset;
     const shaftCell = () => g.terrain.density[Math.floor((d.y + start / 2) / __CELL) * 512 + Math.floor(d.x / __CELL)];
     const before = shaftCell();
-    for (let n = 0; n < 30 * 24 && g.intro.phase !== 'done'; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(24, () => g.intro.phase === 'done');
     return { start, before, after: shaftCell(), phase: g.intro.phase };
   });
   console.log('intro', JSON.stringify(intro));
@@ -98,7 +87,7 @@ try {
     const g = window.__game;
     const e = g.layout.pockets.find((m) => m.fluid === 1);
     window.__view.goto(e.x * __CELL, e.y * __CELL);
-    for (let n = 0; n < 150; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(5);
     await g.gpu.readback();
     const t = g.gpu.tempSnapshot, ci = Math.floor(e.x), cj = Math.floor(e.y);
     let maxRockT = 0;
@@ -107,7 +96,7 @@ try {
       if (g.terrain.isLoadedCell(i, j) && g.terrain.density[k] > 0.5 && g.terrain.material[k] !== 5) maxRockT = Math.max(maxRockT, t[k]);
     }
     window.__view.goto(g.layout.depot.x, g.layout.depot.y + 1);
-    for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(1);
     return maxRockT;
   });
   check(magma > 200, `magma conducts heat into surrounding rock (max rock ${magma.toFixed(0)}°C)`);
@@ -116,7 +105,7 @@ try {
   const ports = await sim(async () => {
     const g = window.__game, p = g.layout.pockets.find((m) => m.fluid === 0);
     window.__view.goto(p.x * __CELL, p.y * __CELL);
-    const step = async (n) => { for (let k = 0; k < n; k++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); } };
+    const step = (n) => g.advance(n / 30);
     const fresh = async () => {
       const c = g.gpu.readbackCount;
       while (g.gpu.readbackCount === c) { await g.gpu.readback(); await new Promise((r) => setTimeout(r, 10)); }
@@ -369,7 +358,7 @@ try {
     b.battery = 24.9;
     for (let n = 0; n < 15; n++) g.update(1 / 30);
     const heading = b.state;
-    for (let n = 0; n < 30 * 20 && b.state !== 'docked'; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(20, () => b.state === 'docked');
     const landed = b.battery;
     for (let n = 0; n < 30 * 2; n++) g.update(1 / 30);
     return { heading, docked: b.state, landed, charged: b.battery, log: g.log.some((l) => /low on battery/.test(l.text)) };
@@ -457,7 +446,7 @@ try {
     const warned = g.pendingCollapses.length;
     g.resources.scrap += 2;
     g.placeStrut(cx, cy + 0.3 * T);
-    for (let n = 0; n < 30 * 8; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30)); }
+    await g.advance(8);
     return { warned, pending: g.pendingCollapses.length, debris: g.debris.length, log: g.log.slice(-12).map((l) => l.text) };
   });
   console.log('braced', JSON.stringify(braced));
@@ -476,7 +465,7 @@ try {
       t.material[j * W + i] = open ? 0 : 1;
     }
     t.markDirty(ci - S(8) - 1, cj - 3, ci + S(8) + 1, cj + 6);
-    for (let n = 0; n < 60; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 30)); }
+    await g.advance(2);
     const stress = (t.digMark[(cj + 2) * W + ci] >> 3) & 31;
     return { unstable: g.unstable.map((u) => Math.round(u.ratio * 100)), stress, pending: g.pendingCollapses.length, warned: g.log.some((l) => /structural warning/i.test(l.text)) };
   });
@@ -501,20 +490,20 @@ try {
     const g = window.__game, d = g.layout.depot;
     const x = d.x - 40, y = d.y - 60;
     window.__view.goto(x, y);
-    for (let n = 0; n < 60; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(2);
     const id = Math.floor(y / (32 * __CELL)) * 16 + Math.floor(x / (32 * __CELL));
     const loadedFar = g.chunks.isLoaded(id);
     g.terrain.carve(x, y, 0.8, 3);
     const sum = () => { let s = 0; const i0 = (id % 16) * 32, j0 = Math.floor(id / 16) * 32; for (let j = j0; j < j0 + 32; j++) for (let i = i0; i < i0 + 32; i++) s += g.terrain.density[j * 512 + i]; return s; };
     const carved = sum();
     window.__view.goto(d.x, d.y + 1);
-    for (let n = 0; n < 150; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(5);
     const unloaded = !g.chunks.isLoaded(id), placeholder = sum();
     window.__view.goto(x, y);
-    for (let n = 0; n < 60; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(2);
     const restored = sum();
     window.__view.goto(d.x, d.y + 1);
-    for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(20 / 30);
     return { loadedFar, carved, unloaded, placeholder, restored, resident: g.chunks.resident.size };
   });
   console.log('streaming', JSON.stringify(away));
@@ -526,7 +515,7 @@ try {
   // confirmation question is checked and answered on the page.
   const telescope = await sim(async () => {
     const g = window.__game, d = g.layout.depot, t = g.terrain, W = 512;
-    const run = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 10 === 0) await new Promise((r) => setTimeout(r, 20)); } };
+    const run = (s) => g.advance(s);
     const ci = Math.floor((d.x + 6) / __CELL), cj = Math.floor((d.y + 2) / __CELL);
     const set = (i, j, open) => { t.density[j * W + i] = open ? 0 : 1; t.material[j * W + i] = open ? 0 : 1; t.digMark[j * W + i] &= 4; };
     for (let j = cj - 30; j <= cj + 12; j++) for (let i = ci - 6; i <= ci + 6; i++) set(i, j, j >= cj && j < cj + 8 && Math.abs(i - ci) <= 4);
@@ -784,7 +773,7 @@ try {
     const near = g.outpostSite(d.x + 1.5, d.y + 1.5).error ?? 'ok';
     const ox = d.x + 22, oy = d.y;
     window.__view.goto(ox, oy + 1);
-    for (let n = 0; n < 40; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(40 / 30);
     const ci = Math.floor(ox / __CELL), cj = Math.floor(oy / __CELL);
     for (let j = cj - 3; j <= cj + 10; j++) for (let i = ci - 8; i <= ci + 8; i++) { const k = j * 512 + i; const open = j >= cj && j < cj + 8; t.density[k] = open ? 0 : 1; t.material[k] = open ? 0 : 2; }
     t.markDirty(ci - 9, cj - 4, ci + 9, cj + 11, false);
@@ -801,7 +790,7 @@ try {
     g.placeOutpost(ox, oy + 0.5);
     const out = { locked, lockedBases, early, gated, sealed, bases: g.bases.length, cap: g.droneCapacity - cap0, range: g.inDigRange(ox + 6, oy), rangeBefore: Math.hypot(6 + 22, 0) };
     window.__view.goto(d.x, d.y + 1);
-    for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(20 / 30);
     return { iron: [Math.min(...iron), iron.length], ti: [Math.min(...ti), ti.length], boost0, boost1, cut1, cut2, bars, near, site, ...out };
   });
   console.log('expansion', JSON.stringify(expand));
@@ -819,7 +808,7 @@ try {
     const g = window.__game, d = g.layout.depot, t = g.terrain;
     const ox = d.x + 4, oy = d.y - 4;
     window.__view.goto(ox, oy + 1);
-    for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(1);
     const ci = Math.floor(ox / __CELL), cj = Math.floor(oy / __CELL), c = (i) => (i + 0.5) * __CELL;
     // Cell counts sized to the vehicle and depot (see MODEL_SCALE in config.ts).
     const S = (n) => Math.round((n * 0.25) / __CELL);
@@ -852,7 +841,7 @@ try {
     g.placeDepot(c(ci + S(-6)), c(cj + 1));
     const second = g.depotSite(c(ci + S(4)), c(cj + 1)).error ?? 'ok';
     g.buildVehicle(); g.buildVehicle(); g.finishDepotJobs();
-    for (let n = 0; n < 30; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 15)); }
+    await g.advance(1);
     const v = g.vehicles[0];
     return { ci, cj, pitOpen, air, longLen: (long.i1 - long.i0 + 1) * 0.25, girder, max: g.girderMax, noRange, second, depots: g.depots.length, vehicles: g.vehicles.length, driving: g.driving === v, y0: v.body.translation().y, floor: cj * __CELL };
   });
@@ -974,7 +963,7 @@ try {
     const girderBack = { left: g.girders.length, refund: g.resources.plates - pl, cost };
     g.tool = 'select';
     window.__view.goto(g.layout.depot.x, g.layout.depot.y + 1);
-    for (let n = 0; n < 20; n++) { g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
+    await g.advance(20 / 30);
     return { dumped, scrapped, girderBack };
   });
   console.log('scrap', JSON.stringify(wrecked));

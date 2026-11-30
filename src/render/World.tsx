@@ -26,21 +26,18 @@ export function TerrainMesh({ game }: { game: Game }) {
 }
 
 /**
- * Fluids as translucent slices stacked through the diorama depth, pooling against the back wall.
- * The front one is just behind the cutaway face, in front of the vehicles' lane, so water a
- * vehicle drives into covers its wheels (on low quality it's the only one). With more than one,
- * a lid (waterLidMaterial) draws the open surface between them, seen from a little above.
+ * Fluids on one translucent slice just behind the cutaway face, in front of the vehicles' lane,
+ * which tints by how far each view ray runs through water behind it (fluidMaterial), pooling
+ * against the back wall. Above the low tier a lid (waterLidMaterial) draws the open surface from
+ * the slice back to the wall, seen from a little above.
  */
 export function Fluids({ game }: { game: Game }) {
   const meshes = useMemo(() => {
-    // One material for every slice: they differ only in where they stand.
-    const material = fluidMaterial(game.gpu!);
-    return (quality.low ? [FLUID_Z.front] : [FLUID_Z.front, -DEPTH * 0.44, FLUID_Z.back]).map((z, layer) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), material);
-      m.position.set(WORLD_W / 2, WORLD_H / 2, z);
-      m.renderOrder = 2 + layer;
-      return m;
-    });
+    // One slice: above the low tier it measures the water behind it along each view ray.
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_H), fluidMaterial(game.gpu!, !quality.low));
+    m.position.set(WORLD_W / 2, WORLD_H / 2, FLUID_Z.front);
+    m.renderOrder = 2;
+    return [m];
   }, [game]);
   const lid = useMemo(() => {
     if (quality.low) return null;
@@ -51,7 +48,7 @@ export function Fluids({ game }: { game: Game }) {
     geo.instanceCount = LID.cols * LID.rows;
     const m = new THREE.Mesh(geo, waterLidMaterial(game.gpu!));
     m.frustumCulled = false;
-    // After the slices: it lies in front of the back ones where it shows.
+    // After the slice: the surface lies in front of the water seen through it.
     m.renderOrder = 5;
     return m;
   }, [game]);

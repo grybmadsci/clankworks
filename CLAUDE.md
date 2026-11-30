@@ -166,10 +166,14 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Ceilings (integrity.ts `ceilings`) are judged on `span`, which arch credit (`archSpan`) can make
   less than `width`; use `width` for anything about how wide a ceiling is. Skip ceilings that aren't
   `whole` (they run into an unloaded chunk, whose cells read as bedrock).
-- Liquid is drawn as a level per cell (`liquidCell` in materials.ts), sitting on the floor the
-  mesher draws; the slices and the lid (`waterLidMaterial`, drawn by `Fluids`) must agree on it, so
-  change the level or the ripple (`surfaceRipple`) in one place. Water colours are linear: keep
-  them dark (a filter over what's behind), or it glows pale in an unlit pit.
+- Liquid is drawn as a level per cell (`liquidCell`, smoothed between columns by `liquidAt` in
+  materials.ts), sitting on the floor the mesher draws; the slice, the lid (`waterLidMaterial`,
+  drawn by `Fluids`) and the caustics must agree on it, so change the level or the ripple
+  (`surfaceRipple`) in one place. Above the low tier the one fluid slice marches each view ray back
+  to the depth buffer (`viewportDepthTexture`) or the back wall and tints by the length under water.
+  Water colours are linear: keep them dark (a filter over what's behind), or it glows pale in an
+  unlit pit. Storage reads in those shaders go through `liquidBufs`: each `Buf.ro()` is a binding
+  of its own, and a fragment shader may have only 8 storage buffers.
 
 ## Testing (WSL)
 - `npm run typecheck`, `npx vite build`.
@@ -180,10 +184,12 @@ architecture; read its sections only when a task needs them. This file is the ma
   `scripts/browser.mjs` (in `fn`, `window` means the worker's globals: `window.__game`,
   `window.__view`, `window.__quality`, and `__CELL`, which the scripts also copy to Node's global).
   Only HUD/DOM checks use `page.evaluate`. Cell offsets laid out round the base or a vehicle scale
-  with the models (`S(n)` in the scripts). Smoke's
-  `fastForward` pauses the live frame loop so steps are exact.
-- Timing-sensitive checks that occasionally flake: the vehicle climbing its drilled ramp, and the
-  tank's hose filling from a pit (debug-level; GPU readback timing).
+  with the models (`S(n)` in the scripts). Step the game with `await g.advance(seconds, each?)`,
+  never a loop of `g.update`: it holds the live frame loop paused, so steps are exact, and waits
+  for each fluid readback where it falls due, so what the game sees of the GPU's fluids is the
+  same however busy the GPU is (played live, readbacks land whenever the GPU gets to them).
+  `g.settleFluids()` before comparing a fluid snapshot with what ports or vehicles were credited.
+- Timing-sensitive check that occasionally flakes: the vehicle climbing its drilled ramp (debug-level).
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
   (`smoke-*.png`, `check-*.png`) aren't committed.
 

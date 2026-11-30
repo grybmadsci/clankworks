@@ -505,6 +505,8 @@ export class Game {
   private readonly claims = new Map<number, number>();
   private structuralAt = 0;
   private readbackAt = 0;
+  /** Set by `advance`: a readback falls due here instead of being started (see `advance`). */
+  private readbackDue: boolean | null = null;
   private emitterAt = 0;
   private carlCooldown = 20;
   private cogCooldown = 0;
@@ -3236,6 +3238,45 @@ export class Game {
     return { x: depot.x + (back - front) / 2, y: depot.y + DEPOT.deck + 0.3 };
   }
 
+  /**
+   * Step the game `seconds` on in frames of 1/30 s (tests). Each readback of the GPU's fluid state
+   * is waited for where it falls due, so what the game sees of the fluids, and what the ports are
+   * credited with, is the same however busy the GPU is. Played live, readbacks land whenever the
+   * GPU gets to them. `each` runs after every frame; returning true stops early.
+   */
+  async advance(seconds: number, each?: (frame: number) => boolean | void) {
+    // The live frame loop holds off meanwhile, or it would step the game between these frames.
+    const outer = this.readbackDue, paused = this.paused;
+    this.readbackDue = false;
+    this.paused = true;
+    try {
+      for (let n = 0; n < Math.round(seconds * 30); n++) {
+        this.update(1 / 30);
+        if (each?.(n)) break;
+        if (this.readbackDue) { this.readbackDue = false; await this.gpu?.readback(); }
+      }
+    } finally {
+      this.readbackDue = outer;
+      this.paused = paused;
+    }
+  }
+
+  /**
+   * Take a fresh readback and pass on what it credits, so the fluid snapshot and what the ports
+   * have moved agree (tests). One frame passes, for the vehicles, pumps and boiler to collect
+   * their ports' credit; no readback is taken in it, so the snapshot stays the one they collected.
+   */
+  async settleFluids() {
+    // The first waits out any readback already on its way, which may predate the last frame.
+    await this.gpu?.readback();
+    await this.gpu?.readback();
+    this.ports.update();
+    const outer = this.readbackDue;
+    this.readbackDue = false;
+    this.update(1 / 30);
+    this.readbackDue = outer;
+  }
+
   /** Finish every depot's job at once (tests). */
   finishDepotJobs() {
     for (const d of this.depots) if (d.job) d.job.progress = 1;
@@ -3981,7 +4022,10 @@ export class Game {
     if (this.gpu) {
       if (this.time >= this.emitterAt) { this.emitterAt = this.time + 0.25; this.gpu.setEmitters(this.emitters()); }
       this.gpu.update(dt);
-      if (this.time >= this.readbackAt) { this.readbackAt = this.time + 0.5; void this.gpu.readback(); }
+      if (this.time >= this.readbackAt) {
+        this.readbackAt = this.time + 0.5;
+        if (this.readbackDue === null) void this.gpu.readback(); else this.readbackDue = true;
+      }
       this.ports.update();
     }
   }

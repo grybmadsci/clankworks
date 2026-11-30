@@ -109,7 +109,7 @@ export class GpuSim {
   portFlowSnapshot = new Uint32Array(MAX_PORTS * 2);
   /** Bumped each time a readback lands. */
   readbackCount = 0;
-  private reading = false;
+  private reading: Promise<void> | null = null;
 
   constructor(readonly renderer: WebGPURenderer, private readonly terrain: Terrain, fluid0: Float32Array, temp0: Float32Array) {
     this.solid = new Buf(terrain.density, 'float');
@@ -295,22 +295,26 @@ export class GpuSim {
     r.compute(this.particleNode);
   }
 
-  /** Copy the GPU fluid and temperature state back for gameplay sampling (non-blocking). */
-  async readback() {
-    if (this.reading || !enabled('readback')) return;
-    this.reading = true;
-    try {
-      const [f, t, p] = await Promise.all([
-        this.renderer.getArrayBufferAsync(this.fluid[0].attr),
-        this.renderer.getArrayBufferAsync(this.temp[0].attr),
-        this.renderer.getArrayBufferAsync(this.portFlow.attr),
-      ]);
-      this.fluidSnapshot = new Float32Array(f);
-      this.tempSnapshot = new Float32Array(t);
-      this.portFlowSnapshot = new Uint32Array(p);
-      this.readbackCount++;
-    } finally {
-      this.reading = false;
-    }
+  /**
+   * Copy the GPU fluid and temperature state back for gameplay sampling (non-blocking). While one
+   * is on its way, another call returns that one, so a caller can wait for the snapshot coming.
+   */
+  readback(): Promise<void> {
+    if (!enabled('readback')) return Promise.resolve();
+    return this.reading ??= (async () => {
+      try {
+        const [f, t, p] = await Promise.all([
+          this.renderer.getArrayBufferAsync(this.fluid[0].attr),
+          this.renderer.getArrayBufferAsync(this.temp[0].attr),
+          this.renderer.getArrayBufferAsync(this.portFlow.attr),
+        ]);
+        this.fluidSnapshot = new Float32Array(f);
+        this.tempSnapshot = new Float32Array(t);
+        this.portFlowSnapshot = new Uint32Array(p);
+        this.readbackCount++;
+      } finally {
+        this.reading = null;
+      }
+    })();
   }
 }

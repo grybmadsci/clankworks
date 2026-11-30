@@ -636,13 +636,19 @@ page load starts a new world and clears the old saves; entities and resources ar
 - Fluids, temperature glow, dig marks, fog of war and the overlays are drawn by reading the
   same storage buffers in TSL fragment shaders. Standing liquid is drawn as a level, not a haze:
   each cell fills from the floor the terrain mesh draws, by its share of the cell (`liquidCell`),
-  smoothed between columns, with thin films kept at least a pixel and a half thick, a bright
-  surface line, and colour and opacity from its depth: water is a dim teal filter that darkens
-  with depth rather than a glow. Falling liquid stays a soft haze. A lid (`waterLidMaterial`, an
-  instanced quad per column boundary round the camera) draws the open surface between the front
-  and back slices, as seen from a little above: nearly clear looked down into, more reflective
-  at a glancing angle (Fresnel), so a film reads as wet, glossy rock. Rock and the back wall
-  under water show drifting caustics (`caustics`, scaling their albedo, so only where lit). The slices and the
+  smoothed between columns (`liquidAt`; a column in the rock takes its neighbour's level and
+  flags), with thin films kept at least a pixel and a half thick and a bright surface line. It's
+  drawn on one slice just behind the cutaway face, which steps each view ray back to the depth
+  buffer's opaque surface or the back wall and adds up the stretch under water: water is a dim
+  teal filter whose opacity follows that length and whose colour darkens with depth below the
+  surface (`liquidDepth`, continuous and held at four cells), so it thins smoothly against rock
+  and submerged machines and has no layers to part in perspective. The low tier draws the slice
+  alone. Falling liquid stays a soft haze. A lid (`waterLidMaterial`, an instanced quad per column
+  boundary round the camera) draws the open surface from the slice back to the wall, as seen from
+  a little above: nearly clear looked down into, more reflective at a glancing angle (Fresnel), so
+  a film reads as wet, glossy rock. Rock and the back wall under water show drifting caustics
+  (`caustics`, scaling their albedo, so only where lit), cut off at the level the water is drawn
+  at, and laid on along sideways-facing walls rather than across them. The slice and the
   lid look up the fog where the view ray crosses the cutaway face (`onFace`). Fog edges blend the explored flags between cells
   and drift with noise, so they look like haze rather than squares. Gameplay reads a snapshot of
   the fluid and temperature fields asynchronously twice a second.
@@ -652,7 +658,7 @@ fBm plus Worley cells give each material its own grain (granite crystals, copper
 malachite veins, soil pebbles, ice cracks, rubble chunks), with a matching height field for
 derivative bump mapping. It needs no UVs and has no triplanar seams. Material boundaries are
 looked up through a noise warp so they meander instead of following the cell grid. The low tier
-swaps all this for two octaves of 2D noise. Also: layered fluid slices in the diorama cavity, parallax foreground silhouettes, GTAO ambient occlusion with bloom, and
+swaps all this for two octaves of 2D noise. Also: ray-measured fluid in the diorama cavity, parallax foreground silhouettes, GTAO ambient occlusion with bloom, and
 a velocity-driven fake Z tilt on the 2D bodies.
 
 `GpuSim.Buf` exists because TSL's `storage(...).toReadOnly()` mutates the node it is called on.
@@ -678,7 +684,7 @@ Each kernel gets its own storage node over the shared attribute.
 - Debug flags: `?no=post,mesh,fluid,particles,entities,sim,readback,meshfx,lamps,laser` disables
   subsystems.
   `?quality=low|high` overrides the automatic quality tier. Software adapters such as
-  SwiftShader get the low tier: cheaper shading, one fluid slice, no post-processing.
+  SwiftShader get the low tier: cheaper shading, a plain fluid slice, no post-processing.
 
 **WSL:** Linux Chromium under WSL only gets the SwiftShader (CPU) WebGPU adapter, and headless
 it cannot present WebGPU canvases at all. Run browser scripts through `scripts/win.mjs` instead:
@@ -707,7 +713,7 @@ the scripts launch a headed Chromium through WSLg instead.
   power upgrades are still to come.
 - The terrain uses extruded marching squares with Z noise, not true 3D marching cubes or surface
   nets.
-- Fluids render as translucent slices with a lid over standing liquid, rather than true surface meshes.
+- Fluids render as one translucent slice that measures the water behind it, with a lid over standing liquid, rather than true surface meshes.
 - Insulation, ice melting, and magma solidifying into rock are not simulated.
 - Carving and structural checks run on the CPU because Rapier needs their results in the same
   frame.

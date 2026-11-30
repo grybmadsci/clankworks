@@ -20,10 +20,9 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) failed = true; };
-const fastForward = (seconds) => sim(async (s) => {
-  const g = window.__game;
-  for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 5 === 0) await new Promise((r) => setTimeout(r, 20)); }
-}, seconds);
+// Exact frames, each fluid readback waited for where it falls due (Game.advance), so the fluids
+// come out the same however busy the GPU is.
+const fastForward = (seconds) => sim((s) => window.__game.advance(s), seconds);
 const vehicle = () => sim(() => { const g = window.__game, v = g.vehicles[0]; return { facing: v.facing, turning: !!v.turn, x: v.body.translation().x - g.layout.depot.x }; });
 
 try {
@@ -282,7 +281,7 @@ try {
   const tanker = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
     g.paused = true;
-    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    const step = (s) => g.advance(s);
     // A chamber in the rock under the cavern, with a pit 3 cells wide and 6 deep at its left end.
     const cx = Math.floor(d.x / __CELL), cj = Math.floor(d.y / __CELL) - 30, px = cx - 10;
     window.__view.goto(d.x, cj * __CELL + 1);
@@ -299,9 +298,12 @@ try {
     const design = { length: 'short', frame: 'light', cargo: 'tank', drill: 'none', engine: 'light', droneBay: false };
     const v = g.spawnVehicle({ x: (px + 0.5) * __CELL + 0.61 + 0.06, y: cj * __CELL + 0.32 }, -1, design, 'Tanker');
     await step(1);
+    await g.settleFluids();
     const before = pitWater();
     g.driving = v; g.drive.drill = true;
     await step(14);
+    // The tank's water and the pit's both as of one readback (see Game.settleFluids).
+    await g.settleFluids();
     const filled = { water: v.water, fell: before - pitWater(), down: v.hose.down, port: v.hose.port?.rate ?? null };
     for (let n = 0; n < 20 && v.hose.down; n++) await step(1);
     const raised = { down: v.hose.down, warned: g.log.some((l) => /found no water/.test(l.text)) };
@@ -342,7 +344,7 @@ try {
   const rescue = await sim(async () => {
     const g = window.__game, d = g.layout.depot, paused = g.paused;
     g.paused = true;
-    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    const step = (s) => g.advance(s);
     const depot = g.depots.find((o) => o.baseId === 'main');
     for (const o of [...g.vehicles]) g.removeVehicle(o);
     g.buildVehicle(undefined, depot.id); g.finishDepotJobs();
@@ -448,7 +450,7 @@ try {
   const pumping = await sim(async () => {
     const g = window.__game, t = g.terrain, d = g.layout.depot, paused = g.paused;
     g.paused = true;
-    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); if (n % 15 === 0) await new Promise((r) => setTimeout(r, 15)); } };
+    const step = (s) => g.advance(s);
     const j0 = Math.round(d.y / __CELL), pi = Math.floor((d.x + 1.45) / __CELL), bi = Math.floor((d.x + 0.9) / __CELL);
     const at = (i, j) => [(i + 0.5) * __CELL, (j + 0.5) * __CELL];
     const line = (kind, a, b) => { g.tool = kind; g.useTool(...at(...a), false); g.useTool(...at(...b), true); g.toolUp(); };
@@ -538,7 +540,7 @@ try {
   await page.waitForTimeout(200);
   const loop = await sim(async (id) => {
     const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), ore0 = g.resources.ore, track = [];
-    const step = async (s) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); const c = d.program.chips.find((o) => o.id === v.auto.chip)?.kind ?? null; if (c !== track[track.length - 1]) track.push(c); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const step = (s) => g.advance(s, () => { const c = d.program.chips.find((o) => o.id === v.auto.chip)?.kind ?? null; if (c !== track[track.length - 1]) track.push(c); });
     const wires = d.program.wires.length;
     for (let n = 0; n < 60 && track.filter((c) => c === 'drive').length < 3 && v.auto.running; n++) await step(1);
     const ore = g.resources.ore - ore0;
@@ -576,7 +578,7 @@ try {
   const passing = await sim(async (id) => {
     const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), paused = g.paused;
     g.paused = true;
-    const step = async (s, f) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); f?.(); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const step = (s, f) => g.advance(s, () => { f?.(); });
     const move = (veh, x, y) => { const p0 = veh.body.translation(), dx = x - p0.x, dy = y - p0.y; for (const b of [veh.body, ...veh.wheels]) { const q = b.translation(); b.setTranslation({ x: q.x + dx, y: q.y + dy }, true); b.setLinvel({ x: 0, y: 0 }, true); } };
     const watch = (out) => { let last = ''; return () => { const ph = v.yielding?.phase ?? 'none'; if (ph !== last) { last = ph; out.phases.push(ph); } out.lane = Math.max(out.lane, v.lane); }; };
     g.runProgram(id, false);
@@ -637,7 +639,7 @@ try {
     // the ramp and the floor stays where it was laid out.
     const queue = g.queueCollapses;
     g.queueCollapses = () => {};
-    const step = async (s, f) => { for (let n = 0; n < s * 30; n++) { g.update(1 / 30); f?.(); if (n % 30 === 0) await new Promise((r) => setTimeout(r, 5)); } };
+    const step = (s, f) => g.advance(s, () => { f?.(); });
     const a = i0 + S(12), ledge = i0 + S(36), b = i0 + S(60), low = S(6), th = S(2), top = S(14);
     for (let i = a; i <= b; i++) for (let j = j0 - S(3); j <= j0 + top + S(2); j++) {
       const k = j * 512 + i, rel = j - j0;
