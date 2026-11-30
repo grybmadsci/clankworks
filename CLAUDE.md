@@ -10,7 +10,7 @@ architecture; read its sections only when a task needs them. This file is the ma
   the HUD, loading screen, input forwarding and sound: `src/App.tsx`, `src/ui/` (`sim.ts` is the
   page's side of the worker). Messages and the per-frame `HudState` are in `src/worker/protocol.ts`;
   `src/worker/state.ts` builds `HudState`.
-- `src/game/Game.ts` (~3k lines): all game logic (tools, buildings, the base's wings, depot
+- `src/game/Game.ts` (~5k lines): all game logic (tools, buildings, the base's wings, depot
   siting, vehicles, drones, struts, collapses, the base's voice, tutorial). `src/game/defs.ts`:
   what the HUD shares with it (tools, costs, alerts, tutorial, material key, `Mood`,
   `FACE_STYLES`), so the page never loads Game.ts. `tech.ts`: research
@@ -23,7 +23,7 @@ architecture; read its sections only when a task needs them. This file is the ma
 - `src/sim/`: terrain arrays, worldgen, contours → colliders, integrity/collapse, pathfinding.
   `src/gpu/`: GpuSim and its TSL compute kernels (fluids, heat, mesher, particles).
 - `src/render/`: `Scene.tsx` (camera rig, cursor/brush, holograms, post-fx, Present),
-  `Entities.tsx` (~1.55k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
+  `Entities.tsx` (~2.35k lines: drones, struts, smelter, outpost, girder, depot, vehicle, `Preload`),
   `batching.tsx` (`Baked`/`Instance`: fewer draw calls), `Base.tsx`/`baseModel.tsx` (main base and its shared kit),
   `face.tsx` (the base's face: a kaomoji acting out each mood on a widescreen scope), `stockpile.tsx` (the pallet
   racks), `sightGlass.tsx` (sight windows into the boiler and a tank: water level and slosh), `materials.ts` (terrain/rock/rust/hologram shaders), `lightPool.tsx`, `renderGate.ts`,
@@ -60,7 +60,10 @@ architecture; read its sections only when a task needs them. This file is the ma
   front (`geom.foreX`, `boilerX`, `stacks`, the same on every design; `panelX`, the circuit panel); the long chassis carries its bin on the frame
   (`geom.binOnDeck`, `bucketY`), and the short one can't take the large bin. The cargo slot is a
   bin or a water tank (`design.cargo`, `hasBin`), and `drill` may be `'none'`; a drill needs a
-  bin. Parts other than the starting ones need research (`PART_TECH`, `lockedParts`): the design
+  bin. The drill cuts to a floor line (`Vehicle.bore`, `boreLine`): it follows the front wheel
+  until it has cut rock, then stays fixed in the world while the aim holds; re-aimed, it carries
+  on from the floor already cut. `levelDrill` (C) swings the aim to exactly 0. Parts other than
+  the starting ones need research (`PART_TECH`, `lockedParts`): the design
   panel hides them, `buildVehicle` refuses them; the debug level and showroom unlock them all.
 - Levels: `normal`, `debug`, `lines` (the lines demo: the debug level in a taller bedrock cavern, with pipes and wires
   hung over it, `setUpLinesDemo`), `vehicles` (the showroom, `?level=vehicles`: the 82 buildable designs, `buildableDesigns`, in a
