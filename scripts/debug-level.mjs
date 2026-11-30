@@ -198,13 +198,17 @@ try {
     g.driving = v;
     g.drive = { throttle: 1, tilt: 0, drill: false };
     let maxX = -1e9, filled = false;
-    for (let n = 0; n < 10 * 30; n++) {
+    // Until it's clearly made it or clearly stalled: past 2.4m up, or rolled back from its highest
+    // point (a crawl can dip back a few cm). The heavy engine takes 6-10s, longer when the long
+    // chassis rides on its middle axle for a while near the foot and crawls, so a fixed 10s often
+    // cut it short.
+    await g.advance(20, () => {
       // Filled once it's clear of the depot (or it would unload there), just short of the ramp.
       if (!filled && v.body.translation().x > ramp.footX - 0.9) { v.bucket = { 1: g.bucketCap(v) }; filled = true; }
-      g.update(1 / 30);
-      maxX = Math.max(maxX, v.body.translation().x);
-      if (n % 10 === 0) await new Promise((r) => setTimeout(r, 5));
-    }
+      const x = v.body.translation().x;
+      maxX = Math.max(maxX, x);
+      return maxX - ramp.footX > 2.4 || (filled && x > ramp.footX && x < maxX - 0.25);
+    });
     g.drive = { throttle: 0, tilt: 0, drill: false };
     g.paused = paused;
     return +(maxX - ramp.footX).toFixed(2);

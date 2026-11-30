@@ -46,7 +46,8 @@ architecture; read its sections only when a task needs them. This file is the ma
   actions are `sim.call(...)` (whitelisted in `run.tsx`) or `sim.set(...)`.
 - **Vehicles are built to a design** (`Vehicle.design`/`geom`/`stats`): read hull size, wheel
   positions, bin size and torque from those, never fixed constants. Torque is the wheel motors'
-  force cap, shared among the wheels held back by the load; mass is shared between hull and
+  force cap, shared among the wheels held back by the load (free ones keep 5%, out of the same
+  total: the wheels never push more than the engine's torque between them); mass is shared between hull and
   wheels (`VEHICLE.wheelShare`) because light wheels under a heavy hull make rapier's joints go
   soft and the vehicle stalls at any torque. Climb figures (`vehicleStats`) are calibrated on a
   26° cut ramp (the long chassis's `pull`): re-check them if the driving physics changes. The long
@@ -189,7 +190,9 @@ architecture; read its sections only when a task needs them. This file is the ma
   for each fluid readback where it falls due, so what the game sees of the GPU's fluids is the
   same however busy the GPU is (played live, readbacks land whenever the GPU gets to them).
   `g.settleFluids()` before comparing a fluid snapshot with what ports or vehicles were credited.
-- Timing-sensitive check that occasionally flakes: the vehicle climbing its drilled ramp (debug-level).
+- The ramp climb (debug-level) runs until the vehicle is clearly up or clearly rolling back: the
+  long chassis sometimes rides on its middle axle near a ramp's foot and crawls (cause not yet
+  found; its hull doesn't touch the ground), so how long a climb takes varies from run to run.
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
   (`smoke-*.png`, `check-*.png`) aren't committed.
 

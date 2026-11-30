@@ -3710,15 +3710,20 @@ export class Game {
       // climb; the brakes have no such limit. The axles are locked together, so the torque goes to
       // the wheels doing the work: those held back from their target speed by the load share it,
       // and a wheel spinning free on a bump (a long hull rocks between its axles) takes none of it
-      // from them. With none held back, it's shared by all. `speed` is for a wheel of the standard
+      // from them. With none held back, it's shared by all. A free wheel keeps a twentieth of the
+      // torque to hold its speed, taken out of the working wheels' share: it's still on the ground,
+      // slipping, so whatever it gets pushes too, and the engine mustn't pull more than its torque
+      // in total. (When it did, one wheel working pulled 10% harder than three, and a climb near
+      // the limit went one way or the other on how the hull happened to rock.) `speed` is for a wheel of the standard
       // radius: a bigger one turns slower to keep pace, and gets more torque for the same push at
       // the ground, so the climb figures (vehicleStats) hold whatever its tyres.
       const want = Math.abs(throttle) * VEHICLE.wheelSpeed, speed = Math.sign(throttle) * Math.min(want, v.crawl);
       const spin = v.body.angvel(), size = v.wheelRs.map((r) => r / v.geom.wheelR);
       const working = v.wheels.map((w, n) => Math.abs(-speed / size[n] - (w.angvel() - spin)) > Math.max(0.3, 0.15 * Math.abs(speed / size[n])));
-      const pulling = working.filter(Boolean).length || v.wheels.length;
+      const pulling = working.filter(Boolean).length || v.wheels.length, idle = 0.05 * v.stats.torque;
+      const share = (v.stats.torque - idle * (v.wheels.length - pulling)) / pulling;
       v.motors.forEach((m, n) => {
-        const force = !throttle ? 1e6 : (working[n] || pulling === v.wheels.length ? v.stats.torque / pulling : 0.05 * v.stats.torque) * size[n];
+        const force = !throttle ? 1e6 : (working[n] || pulling === v.wheels.length ? share : idle) * size[n];
         if (force !== v.motorCap[n]) { v.motorCap[n] = force; m.setMotorMaxForce(force); }
         // With no throttle the brakes are on hard: a velocity motor only damps, so a soft one lets a
         // parked vehicle creep downhill under its own weight.
