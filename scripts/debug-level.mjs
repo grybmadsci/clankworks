@@ -119,7 +119,10 @@ try {
     for (const id of ['bucket1', 'bucket2', 'autostrut']) { g.researchNow(id); sizes.push(g.bucketSize); }
     const S = (n) => Math.round((n * 0.25) / __CELL);
     for (let j = j0 - 1; j <= j0 + S(20); j++) for (let i = i0 + S(33); i <= i0 + S(65); i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 1; }
-    t.markDirty(i0 + S(33) - 1, j0 - 2, i0 + S(65) + 1, j0 + S(20) + 1);
+    // The start's aquifer lies just under the cavern floor out here: fill it with rock, or the
+    // tunnel's floor is a thin crust over it that caves in whatever the arm does overhead.
+    for (let j = j0 - S(14); j < j0 - 1; j++) for (let i = i0 + S(33); i <= i0 + S(65); i++) { const k = j * 512 + i; t.density[k] = 1; t.material[k] = 2; }
+    t.markDirty(i0 + S(33) - 1, j0 - S(14) - 1, i0 + S(65) + 1, j0 + S(20) + 1);
     g.resources.scrap = 100;
     return { sizes, struts: g.struts.length, wall: (i0 + S(33)) * __CELL - d.x, done: ['bucket1', 'bucket2', 'autostrut'].every((id) => g.researched.has(id)) };
   });
@@ -645,6 +648,14 @@ try {
     g.queueCollapses = () => {};
     const step = (s, f) => g.advance(s, () => { f?.(); });
     const a = i0 + S(12), ledge = i0 + S(36), b = i0 + S(60), low = S(6), th = S(2), top = S(14);
+    // Terrain streams in round the camera: look over the shelf until all of it is loaded, or what's
+    // carved into a chunk not yet loaded is lost when its generator fills it in. The game hears
+    // where the camera is only from drawn frames, which advance holds back, so tell it directly too.
+    window.__view.goto((a + b) / 2 * C, (j0 + top / 2) * C);
+    g.view = { ...g.view, x: (a + b) / 2 * C, y: (j0 + top / 2) * C };
+    const loaded = () => [a - 1, b + 1].every((i) => [j0 - S(3) - 1, j0 + top + S(3)].every((j) => t.isLoadedCell(i, j)));
+    for (let n = 0; n < 50 && !loaded(); n++) await step(0.1);
+    const streamed = loaded();
     for (let i = a; i <= b; i++) for (let j = j0 - S(3); j <= j0 + top + S(2); j++) {
       const k = j * 512 + i, rel = j - j0;
       let solid = j < j0 || rel > top;
@@ -663,7 +674,7 @@ try {
     g.placeGirder((s1 - 3 + 0.5) * C, (j0 + 0.5) * C, (s1 + 3 + 0.5) * C);
     g.placeGirder((s2 - 3 + 0.5) * C, (j0 + 0.5) * C, (s2 + 3 + 0.5) * C);
     g.placeStrut((s2 + 0.5) * C, (j0 + 3.5) * C);
-    const cross = { struts: g.struts.length - struts0, girders: g.girders.length, across: across.error ?? null, through: g.struts[g.struts.length - 1]?.j0 === j0,
+    const cross = { streamed, struts: g.struts.length - struts0, girders: g.girders.length, across: across.error ?? null, through: g.struts[g.struts.length - 1]?.j0 === j0,
       holds: g.girders.flatMap((o) => [g.girderHold(o.i0, o.j, -1).kind, g.girderHold(o.i1, o.j, 1).kind]).join() };
     // The ramp, dragged left from the shelf's edge, comes to rest on the floor below.
     const jUp = j0 + low + th;
@@ -752,7 +763,7 @@ try {
   const scanTag = await page.locator('.bubble.scan').innerText().catch(() => '');
   await sim(() => { const g = window.__game; g.tutorial.step = 99; g.foundWater = true; });
   console.log('shelf', JSON.stringify({ shelf, scanTag }));
-  check(shelf.cross.struts === 2 && shelf.cross.girders === 2 && shelf.cross.across === null && shelf.cross.through && shelf.cross.holds === 'under,under,under,under',
+  check(shelf.cross.streamed && shelf.cross.struts === 2 && shelf.cross.girders === 2 && shelf.cross.across === null && shelf.cross.through && shelf.cross.holds === 'under,under,under,under',
     `girders run in front of struts: one crosses a strut, and a strut braces through another (${JSON.stringify(shelf.cross)})`);
   check(shelf.lowered && shelf.lowered.anchored && shelf.lowered.deg < -10 && Math.abs(shelf.lowered.tip) < 0.06 && shelf.up.x > 1 && shelf.up.y > 0,
     `a ramp hinged at a ledge lowers until it rests on the floor below, and a vehicle drives up it onto the upper path (${JSON.stringify(shelf.lowered)}, ended ${JSON.stringify(shelf.up)})`);
