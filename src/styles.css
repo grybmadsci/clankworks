@@ -748,7 +748,7 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .board svg.print .hot { fill: rgba(115, 220, 255, 0.12); stroke: #73dcff; stroke-width: 1.5; stroke-dasharray: 5 3; }
 .board svg.print .hot.bad { fill: rgba(255, 90, 60, 0.12); stroke: #ff6a4a; }
 .board svg.print .strip { fill: rgba(30, 22, 14, 0.14); stroke: rgba(30, 22, 14, 0.2); stroke-width: 1; }
-.board .rail-pin { pointer-events: all; cursor: pointer; }
+.board .rail-pin { pointer-events: all; cursor: grab; }
 .board .rail-pin .hit { fill: transparent; stroke: transparent; stroke-width: 1.5; }
 .board .rail-pin text { font: bold 10px ui-monospace, Consolas, monospace; text-transform: uppercase; paint-order: stroke; stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.5px; }
 .board .rail-pin:hover .hit, .board .rail-pin.armed .hit { stroke: rgba(255, 255, 255, 0.8); }
@@ -787,12 +787,12 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
   background: linear-gradient(90deg, #8a8a84, #e4e4de 45%, #b4b4ae 60%, #6e6e68); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6); }
 .board .chip .leg.top { top: -1px; border-radius: 1px 1px 0 0; }
 .board .chip .leg.bottom { bottom: -1px; border-radius: 0 0 1px 1px; }
-.board .chip .pin-leg { position: absolute; bottom: -6px; width: 12px; height: 16px; cursor: pointer; border-radius: 3px; }
+.board .chip .pin-leg { position: absolute; bottom: -6px; width: 12px; height: 16px; cursor: grab; border-radius: 3px; }
 .board .chip .pin-leg:hover, .board .chip .pin-leg.armed { box-shadow: 0 0 0 2px #fff; }
 .board .chip.moving { z-index: 3; opacity: 0.9; }
 .board .chip.moving .body { box-shadow: 0 10px 20px rgba(0, 0, 0, 0.7); }
 .board .chip.target { cursor: copy; }
-.board .chip.target:hover .body { box-shadow: 0 0 0 2px #73dcff, 0 4px 7px rgba(0, 0, 0, 0.6); }
+.board .chip.over .body { box-shadow: 0 0 0 2px #73dcff, 0 4px 7px rgba(0, 0, 0, 0.6); }
 .board .chip.lit .body { box-shadow: 0 0 0 2px #6fe03a, 0 0 16px rgba(111, 224, 58, 0.45), 0 4px 7px rgba(0, 0, 0, 0.6); }
 .board .chip.held .body { box-shadow: 0 0 0 2px #f0a030, 0 4px 7px rgba(0, 0, 0, 0.6); }
 /* Printed in white on the package: its name, part number and pinout */
@@ -808,7 +808,7 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .board .chip .part-no { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2px; font: 8px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.1em; color: #6a6a66; }
 .board .chip .in, .board .chip .pin { position: absolute; bottom: 2px; transform: translateX(-50%); font: bold 8px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
 .board .chip .in { color: #b8b8b2; }
-.board .chip .pin { cursor: pointer; }
+.board .chip .pin { cursor: grab; }
 .board .chip .pin.last { transform: translateX(calc(-100% + 6px)); }
 .board .chip .pwr { position: absolute; top: 2px; transform: translateX(-4px); font: bold 7px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; color: #8a8a84; }
 .board .chip .pwr.last { transform: translateX(calc(-100% + 4px)); }

@@ -536,7 +536,14 @@ try {
   // The second Drive to goes home: chips are told apart by their place on the board.
   const chips = page.locator('.board .chip'), chip = (n) => chips.nth(n);
   await chip(2).locator('select').selectOption('home');
-  const jumper = async (from, pin, to) => { await chip(from).locator('.pin', { hasText: pin }).click(); await chip(to).locator('header b').click(); };
+  // Wires are dragged from a pin and let go over the chip they lead to.
+  const jumper = async (from, pin, to) => {
+    const a = await chip(from).locator('.pin', { hasText: pin }).boundingBox(), b = await chip(to).locator('header b').boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
   await jumper(0, 'Arrived', 1);
   await jumper(1, 'Full', 2);
   await jumper(2, 'Arrived', 3);

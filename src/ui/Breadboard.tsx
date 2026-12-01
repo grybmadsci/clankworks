@@ -168,13 +168,15 @@ function socketNear(p: Pt) {
  * The breadboard (Game.programming): a depot's vehicle program, laid out as DIP chips plugged
  * into a breadboard and joined with jumper wires (see program.ts). Drag a part from the tray onto
  * a socket to plug it in (or click it, for the first free one); drag a chip by its label to move
- * it; click a pin, then a chip, to wire it up (click a wire to pull it out). The Start interrupt's
+ * it; drag from a pin onto a chip to wire it up (click a wire to pull it out). The Start interrupt's
  * wire marks the chip to start on. Each edit goes to the game at once.
  */
 export function Breadboard({ game, onClose }: { game: HudState; onClose: () => void }) {
   const view = game.program!;
   const [prog, setProg] = useState<Program>(view.program);
   const [pending, setPending] = useState<{ from: number; pin: Pin } | null>(null);
+  /** The chip under a wire being dragged, which it would plug into if let go. */
+  const [over, setOver] = useState<number | null>(null);
   const [mouse, setMouse] = useState({ x: 0, y: 0 });
   const [moving, setMoving] = useState<{ id: number; dx: number; dy: number; x: number; y: number } | null>(null);
   /** A part being dragged in from the tray, where the pointer is (client px). */
@@ -256,6 +258,39 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  // Running a wire: press on a pin (or an interrupt) and drag; letting go over a chip plugs it in
+  // there (a plain click, without dragging, drops it, even on its own chip), anywhere else drops
+  // it. As with parts, the window's listeners call the latest render's drop.
+  const chipUnder = (e: { clientX: number; clientY: number }) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.board .chip');
+    return el ? Number(el.dataset.id) : null;
+  };
+  const wireDrop = useRef<(e: PointerEvent) => void>(() => {});
+  wireDrop.current = (e) => { const to = chipUnder(e); if (to !== null) connect(to); else setPending(null); };
+  const wireDragged = useRef(false);
+  const startWire = (from: number, pin: Pin, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setPending({ from, pin });
+    setMouse(local(e));
+    setOver(null);
+    const x0 = e.clientX, y0 = e.clientY;
+    wireDragged.current = false;
+    const move = (m: PointerEvent) => {
+      if (Math.hypot(m.clientX - x0, m.clientY - y0) >= 5) wireDragged.current = true;
+      setMouse(local(m));
+      setOver(chipUnder(m));
+    };
+    const up = (u: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setOver(null);
+      if (wireDragged.current) wireDrop.current(u); else setPending(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   // Esc drops a wire being run (before the HUD's own Esc, which closes the board).
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -314,7 +349,7 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
           <p className="hint">Beacons: {beacons.length ? beacons.map((b) => `B${b.n}`).join(', ') : <>none yet (<kbd>N</kbd>)</>}</p>
         </div>
         <div className={`board${pending ? ' wiring' : ''}`} ref={boardRef} style={{ width: WIDTH, height: HEIGHT }}
-          onPointerMove={onMove} onPointerUp={onUp} onClick={(e) => { if (e.target === e.currentTarget) setPending(null); }}>
+          onPointerMove={onMove} onPointerUp={onUp}>
           <svg className="print" width={WIDTH} height={HEIGHT}>
             <defs>
               <pattern id="bb-holes" x={O - P / 2} y={O - P / 2} width={P} height={P} patternUnits="userSpaceOnUse">
@@ -368,7 +403,7 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
             {RAIL_UI.map((pin) => {
               const x = hx(railLabel(pin)), y = hy(G.railRow);
               return (
-                <g key={pin} className={`terminal rail-pin${pending?.from === RAIL && pending.pin === pin ? ' armed' : ''}`} onClick={() => setPending({ from: RAIL, pin })}
+                <g key={pin} className={`terminal rail-pin${pending?.from === RAIL && pending.pin === pin ? ' armed' : ''}`} onPointerDown={(e) => startWire(RAIL, pin, e)}
                   aria-label={pin === 'start' ? 'Start: wire it to the chip to start on' : undefined}>
                   <rect className="hit" x={x - P / 2} y={y - P / 2 - 2} width={5.5 * P} height={P + 4} rx={3} />
                   <text x={x - 3} y={y + 3.5} fill={WIRE_COLOUR[pin]}>{PIN_NAMES[pin]}</text>
@@ -381,8 +416,8 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
             const pos = drag ? { left: moving.x - moving.dx, top: moving.y - moving.dy } : { left: s.x, top: s.y };
             const lit = v?.running && v.chip === c.id, held = v?.running && v.resume === c.id;
             return (
-              <div key={c.id} className={`chip ${c.kind}${lit ? ' lit' : ''}${held ? ' held' : ''}${drag ? ' moving' : ''}${pending ? ' target' : ''}`}
-                style={{ ...pos, width: CHIP_W, height: CHIP_H }} onClick={() => connect(c.id)}>
+              <div key={c.id} className={`chip ${c.kind}${lit ? ' lit' : ''}${held ? ' held' : ''}${drag ? ' moving' : ''}${pending ? ' target' : ''}${over === c.id ? ' over' : ''}`}
+                data-id={c.id} style={{ ...pos, width: CHIP_W, height: CHIP_H }}>
                 {[...Array(G.legs)].map((_, n) => <i key={`t${n}`} className="leg top" style={{ left: legX(n) - 2.5 }} />)}
                 {[...Array(G.legs)].map((_, n) => <i key={`b${n}`} className="leg bottom" style={{ left: legX(n) - 2.5 }} />)}
                 <div className="body">
@@ -422,14 +457,14 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
                   {def.pins.map((pin, n) => (
                     <span key={pin} className={`pin${n === def.pins.length - 1 ? ' last' : ''}${pending?.from === c.id && pending.pin === pin ? ' armed' : ''}`}
                       style={{ left: legX(pinLeg(c.kind, pin)), color: WIRE_COLOUR[pin] }}
-                      onClick={(e) => { e.stopPropagation(); setPending({ from: c.id, pin }); }}>
+                      onPointerDown={(e) => startWire(c.id, pin, e)}>
                       {SIGNAL_NAMES[pin]}
                     </span>
                   ))}
                 </div>
                 {def.pins.map((pin) => (
                   <i key={pin} className={`pin-leg${pending?.from === c.id && pending.pin === pin ? ' armed' : ''}`} style={{ left: legX(pinLeg(c.kind, pin)) - 6 }}
-                    onClick={(e) => { e.stopPropagation(); setPending({ from: c.id, pin }); }} />
+                    onPointerDown={(e) => startWire(c.id, pin, e)} />
                 ))}
               </div>
             );
@@ -439,8 +474,8 @@ export function Breadboard({ game, onClose }: { game: HudState; onClose: () => v
       {/* On the page itself: the panel is transformed, which would make `fixed` relative to it. */}
       {placing && createPortal(<div className="chip-ghost" style={{ left: placing.x, top: placing.y }}><b>{CHIPS[placing.kind].name}</b></div>, document.body)}
       <p className={`board-foot${view.error ? ' bad' : ''}`}>
-        {pending ? `Wiring ${PIN_NAMES[pending.pin]}: click the chip it leads to (Esc to drop it)`
-          : view.error ? `Can't run yet: ${view.error}.` : 'Ready to run. Click a wire to pull it out; drag a chip by its label to move it.'}
+        {pending ? `Wiring ${PIN_NAMES[pending.pin]}: let go over the chip it leads to`
+          : view.error ? `Can't run yet: ${view.error}.` : 'Ready to run. Drag from a pin to a chip to wire it; click a wire to pull it out; drag a chip by its label to move it.'}
       </p>
     </div>
   );

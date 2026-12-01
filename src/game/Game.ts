@@ -58,7 +58,7 @@ const RECOVERY_TALK: { text: string; mood: Mood }[] = [
 /** K.O.I.'s walk through the breadboard, the first time it's opened. */
 const BOARD_TALK: { text: string; mood: Mood }[] = [
   { text: 'Ooh, a breadboard! Each chip from the tray is one thing for the vehicle to do: drive to a beacon or home, dig ahead, unload, wait.', mood: 'elated' },
-  { text: 'When a chip\'s job is done it lights a pin along its bottom: Arrived, Full, Empty. Click a pin, then click a chip, to run a jumper wire: that\'s what it does next.', mood: 'happy' },
+  { text: 'When a chip\'s job is done it lights a pin along its bottom: Arrived, Full, Empty. Drag from a pin onto a chip to run a jumper wire: that\'s what it does next.', mood: 'happy' },
   { text: 'The rail along the top is for interrupts: wire Start to the chip it starts on. Stuck and Full fire whatever it\'s doing. Wire one to a handler, and a Resume chip sends it back to what it was doing.', mood: 'neutral' },
   { text: 'Beacons (N) mark the places. Try: Drive to a beacon by the rock face, Dig ahead until Full, Drive to home, Unload, then back round to the start. Press Run, and it\'s off!', mood: 'happy' },
 ];

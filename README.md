@@ -358,8 +358,8 @@ the bottom edge (drag a part from the tray onto a socket, or click it for the fi
 Vcc and GND rails over each row, and each chip's jumpers to them, are only for show):
 each chip is a state that does one thing (*Drive to* a beacon or home onto
 its depot, *Dig ahead* left or right, level or on a gentle slope, *Unload* on the depot, *Fill tank*, *Wait*,
-*Halt*, *Resume*) and raises signals on its pins (Arrived, Full, Empty, Dry, Time up). Click a pin,
-then a chip, to run a jumper wire to what comes next (each end in a hole of its own in the rows
+*Halt*, *Resume*) and raises signals on its pins (Arrived, Full, Empty, Dry, Time up). Drag from a pin
+onto a chip to run a jumper wire to what comes next (each end in a hole of its own in the rows
 under the leg, bent round at square corners along the hole rows, and laid by a router that avoids
 crossings first and bends second, `src/ui/breadboardRoute.ts`). The interrupt rail along the top
 (each signal's label, then the hole its wire plugs into) has Start, whose wire marks the chip the
