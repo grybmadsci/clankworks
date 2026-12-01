@@ -124,8 +124,9 @@ architecture; read its sections only when a task needs them. This file is the ma
 - Vehicle programs (`program.ts`: chips, jumper wires, the interrupt rail) are kept on the
   `Depot`; `Vehicle.auto` is the run. `autoInput` drives through the same input as the player
   (`updateVehicles`), so anything a driven vehicle does, a programmed one does too. The HUD's
-  breadboard (`src/ui/Breadboard.tsx`, `HudState.program`) edits it with `setProgram`. Beacons are
-  `Game.beacons`. Passing (`updateTraffic`, `yieldInput`) only moves a vehicle's drawn depth
+  breadboard (`src/ui/Breadboard.tsx`, `HudState.program`) edits it with `setProgram`; its jumpers
+  are laid by `src/ui/breadboardRoute.ts`, and the Start interrupt's wire is `Program.start` (UI
+  only, not a `Jumper`). Drive to goes to a beacon or `home`. Beacons are `Game.beacons`. Passing (`updateTraffic`, `yieldInput`) only moves a vehicle's drawn depth
   (`Vehicle.lane`, `Game.laneZ`): use `laneZ(v)`, not `Z_LANE`, for anything drawn on a vehicle.
 - Girders run from the cutaway face to `GIRDER.depth`, in front of the struts: they cross strut
   columns, and struts brace through girder rows (strut search uses `isOpen`, not `isClear`).
@@ -199,6 +200,11 @@ architecture; read its sections only when a task needs them. This file is the ma
   for each fluid readback where it falls due, so what the game sees of the GPU's fluids is the
   same however busy the GPU is (played live, readbacks land whenever the GPU gets to them).
   `g.settleFluids()` before comparing a fluid snapshot with what ports or vehicles were credited.
+- Terrain streams in by 32-cell chunks round the camera (`wantedChunks`): a test that writes cells
+  away from the base must first have them loaded (`isLoadedCell`), or the writes are lost when the
+  chunk's generator fills it in. `g.advance` holds back the drawn frames that report the camera,
+  so set `g.view` as well as `__view.goto`. The start aquifer lies just under the cavern floor to
+  the right of the depot: a test building there fills it in.
 - The ramp climb (debug-level) runs until the vehicle is clearly up or clearly rolling back, so
   how long the heavy engine takes doesn't decide it.
 - Throwaway check scripts go in `scripts/_*.mjs` and get deleted afterwards; screenshots
