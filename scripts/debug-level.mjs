@@ -529,20 +529,22 @@ try {
   await sim((id) => window.__game.openProgram(id), mine.depot);
   await page.waitForSelector('.board-panel', { timeout: 5000 });
   await sim(() => { window.__game.koiTalk = null; });
-  for (const part of ['Drive to', 'Dig ahead', 'Go home', 'Unload']) await page.locator('.tray .part', { hasText: part }).click();
-  const chip = (name) => page.locator('.board .chip', { hasText: name });
+  for (const part of ['Drive to', 'Dig ahead', 'Drive to', 'Unload']) await page.locator('.tray .part', { hasText: part }).click();
+  // The second Drive to goes home: chips are told apart by their place on the board.
+  const chips = page.locator('.board .chip'), chip = (n) => chips.nth(n);
+  await chip(2).locator('select').selectOption('home');
   const jumper = async (from, pin, to) => { await chip(from).locator('.pin', { hasText: pin }).click(); await chip(to).locator('header b').click(); };
-  await jumper('Drive to', 'Arrived', 'Dig ahead');
-  await jumper('Dig ahead', 'Full', 'Go home');
-  await jumper('Go home', 'Arrived', 'Unload');
-  await jumper('Unload', 'Empty', 'Drive to');
+  await jumper(0, 'Arrived', 1);
+  await jumper(1, 'Full', 2);
+  await jumper(2, 'Arrived', 3);
+  await jumper(3, 'Empty', 0);
   await page.waitForTimeout(200);
   await page.screenshot({ path: 'smoke-breadboard.png' });
   await page.locator('.board-panel button.run').click();
   await page.waitForTimeout(200);
   const loop = await sim(async (id) => {
     const g = window.__game, d = g.depots.find((o) => o.id === id), v = g.vehicleOf(d), ore0 = g.resources.ore, track = [];
-    const step = (s) => g.advance(s, () => { const c = d.program.chips.find((o) => o.id === v.auto.chip)?.kind ?? null; if (c !== track[track.length - 1]) track.push(c); });
+    const step = (s) => g.advance(s, () => { const o = d.program.chips.find((q) => q.id === v.auto.chip), c = o ? (o.home ? 'home' : o.kind) : null; if (c !== track[track.length - 1]) track.push(c); });
     const wires = d.program.wires.length;
     for (let n = 0; n < 60 && track.filter((c) => c === 'drive').length < 3 && v.auto.running; n++) await step(1);
     const ore = g.resources.ore - ore0;
@@ -571,7 +573,7 @@ try {
   console.log('programs', JSON.stringify({ mine, loop }));
   check(mine.lockedOut && mine.beacon?.n === 1 && mine.beacon.onFloor, 'beacons wait for Circuit programming, then stand on the floor under the click, numbered');
   check(loop.wires === 4 && /drive>dig>home>unload>drive>dig>home>unload>drive/.test(loop.track) && loop.ore > 30,
-    `a mining loop wired on the breadboard runs by itself: drive to the beacon, dig until full, go home, unload, round again (${loop.track}, ${loop.ore.toFixed(0)} ore)`);
+    `a mining loop wired on the breadboard runs by itself: drive to the beacon, dig until full, drive home, unload, round again (${loop.track}, ${loop.ore.toFixed(0)} ore)`);
   check(loop.paused.still && loop.paused.chip && loop.paused.running && loop.resumed, `taking the wheel pauses a program, and getting out lets it carry on (${JSON.stringify(loop.paused)})`);
   check(!loop.running && /stuck/.test(loop.halted ?? ''), `held fast with nothing wired to the Stuck interrupt, a program halts (${loop.halted})`);
   // Passing: a vehicle running its program meets one the player drives head on. On open floor

@@ -697,10 +697,10 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .designer-act .refund { margin-left: 10px; color: #8fd65a; display: inline-flex; gap: 6px; align-items: center; }
 .driving .bucket.tank .bar div { background: #4fa3e0; }
 
-/* The breadboard: a vehicle program as bakelite chips on a wooden board, joined by jumper wires */
+/* The breadboard: a vehicle program as DIP chips on a breadboard, joined by jumper wires */
 .board-panel {
-  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1150px; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
-  overflow: auto; z-index: 25; pointer-events: auto; padding: 16px 20px 14px; border: 3px solid #8a6a32; border-radius: 10px;
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1200px; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
+  overflow: auto; z-index: 25; pointer-events: auto; padding: 12px 20px 10px; border: 3px solid #8a6a32; border-radius: 10px;
   background: radial-gradient(ellipse at 30% 0%, #2a221b, #15110d 70%);
   box-shadow: inset 0 0 0 1px #2a1e10, inset 0 0 0 4px #1a140e, inset 0 0 0 5px #5a4630, inset 0 0 50px rgba(0, 0, 0, 0.75), 0 14px 50px rgba(0, 0, 0, 0.7);
 }
@@ -719,7 +719,7 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .board-panel button.quiet { background: transparent; border-color: var(--edge); color: var(--muted); }
 .board-panel button:disabled { opacity: 0.45; cursor: default; }
 .board-panel .tech-head button.run { font-weight: bold; letter-spacing: 0.15em; text-transform: uppercase; color: #2a1a08; border-color: #5a4220; background: linear-gradient(#e6c272, #b08840 55%, #8a6526); }
-.board-body { display: flex; gap: 14px; margin-top: 12px; align-items: flex-start; }
+.board-body { display: flex; gap: 14px; margin-top: 8px; align-items: flex-start; }
 .tray { width: 150px; flex: none; display: flex; flex-direction: column; gap: 6px; }
 .tray h4 { margin: 0 0 2px; font-size: 10px; letter-spacing: 0.25em; text-transform: uppercase; color: #c9a050; }
 .tray .part { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 9px; text-align: left; border-radius: 4px; border: 1px solid #0c0907;
@@ -729,64 +729,90 @@ kbd.mouse .mouse-right path:first-child { color: #7fd8ff; }
 .tray .part:not(:disabled):hover { border-color: var(--accent); }
 .tray .part.unfit { opacity: 0.5; }
 .tray .hint { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+/* A grey-brown plastic breadboard: strips of holes on a 12px grid (drawn by the board's print layer) */
 .board {
-  position: relative; flex: none; border-radius: 8px; cursor: default; user-select: none;
-  background:
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 9px),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.18)),
-    linear-gradient(90deg, #6a4526, #7a5230 30%, #6e4828 60%, #7c5532);
-  box-shadow: inset 0 0 0 2px #3a2414, inset 0 0 0 4px #8a6a32, inset 0 0 30px rgba(0, 0, 0, 0.5), 0 3px 10px rgba(0, 0, 0, 0.7);
+  position: relative; flex: none; border-radius: 6px; cursor: default; user-select: none;
+  background: linear-gradient(180deg, #7e7468, #6c6358);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.18), inset 0 0 0 1px #4e463c, inset 0 -3px 0 #5a5248, 0 2px 0 #3a332b, 0 4px 12px rgba(0, 0, 0, 0.6);
 }
 .board.wiring { cursor: crosshair; }
 .board svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.board .rail {
-  position: absolute; border-radius: 4px; background: linear-gradient(#d8b464, #a07a38 50%, #6a4e22);
-  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.6), 0 2px 4px rgba(0, 0, 0, 0.6);
-}
-.board .rail span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 10px; font-weight: bold; letter-spacing: 0.25em; text-transform: uppercase; color: #2a1a08; }
+.board svg.print .stripe { stroke-width: 1.5; }
+.board svg.print .stripe.red { stroke: #c84a3a; }
+.board svg.print .stripe.blue { stroke: #4a72c8; }
+.board svg.print .silk { font: bold 9px ui-monospace, Consolas, monospace; letter-spacing: 0.2em; fill: #c4b8a4; }
+.board svg.print .silk.num { font-size: 8px; letter-spacing: 0; text-anchor: middle; }
+.board svg.print .rail-name { font-size: 8px; letter-spacing: 0.05em; }
+.board svg.print .rail-name.red { fill: #e07a68; }
+.board svg.print .rail-name.blue { fill: #8aa6e0; }
+.board svg.print .hot { fill: rgba(115, 220, 255, 0.12); stroke: #73dcff; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.board svg.print .hot.bad { fill: rgba(255, 90, 60, 0.12); stroke: #ff6a4a; }
+.board svg.print .strip { fill: rgba(30, 22, 14, 0.14); stroke: rgba(30, 22, 14, 0.2); stroke-width: 1; }
 .board .rail-pin { pointer-events: all; cursor: pointer; }
-.board .rail-pin line { stroke: #3a2a14; stroke-width: 3; }
-.board .rail-pin circle { stroke: #1a120a; stroke-width: 2; }
-.board .rail-pin text { font-size: 11px; font-weight: bold; fill: #2a1a08; }
-.board .rail-pin.armed circle, .board .chip .pin.armed i { box-shadow: 0 0 0 3px #fff; stroke: #fff; }
-/* Sockets: rows of holes where a chip can go */
-.board .socket { position: absolute; border-radius: 4px; border: 1px dashed rgba(30, 18, 8, 0.45);
-  background: radial-gradient(circle, rgba(20, 12, 6, 0.55) 1.6px, transparent 2.2px) 0 0 / 12px 12px; }
+.board .rail-pin .hit { fill: transparent; stroke: transparent; stroke-width: 1.5; }
+.board .rail-pin text { font: bold 10px ui-monospace, Consolas, monospace; text-transform: uppercase; paint-order: stroke; stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.5px; }
+.board .rail-pin:hover .hit, .board .rail-pin.armed .hit { stroke: rgba(255, 255, 255, 0.8); }
+/* Jumpers: insulated solid-core wire cut to length and bent round at the corners, lying flat on the
+   board, bare leads pushed into the holes at each end */
 .board .jumper { pointer-events: all; cursor: pointer; }
-.board .jumper path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
-.board .jumper .hit { stroke: transparent; stroke-width: 12; }
-.board .jumper .shadow { stroke: rgba(0, 0, 0, 0.45); stroke-width: 5; transform: translate(1px, 2px); }
-.board .jumper:hover path:last-child { stroke-width: 5; filter: brightness(1.3); }
-.board .pending { fill: none; stroke-width: 3; stroke-dasharray: 6 5; opacity: 0.9; }
-/* Chips: bakelite blocks with a brass input terminal on the left and pins down the right */
-.board .chip {
-  position: absolute; display: flex; flex-direction: column; border-radius: 5px; border: 1px solid #0a0705;
-  background: linear-gradient(#33241a, #1d140e); box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.12), 0 3px 6px rgba(0, 0, 0, 0.7);
+.board .jumper path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.board .jumper .hit { stroke: transparent; stroke-width: 10; }
+.board .jumper .shadow { stroke: rgba(40, 30, 10, 0.35); stroke-width: 5; transform: translate(1.2px, 2.2px); filter: blur(1px); }
+.board .jumper .lead { stroke: #b8b8b0; stroke-width: 1.8; stroke-linecap: butt; }
+.board .jumper .edge { stroke: rgba(0, 0, 0, 0.45); stroke-width: 5.6; }
+.board .jumper .wire { stroke-width: 4.2; }
+.board .jumper .shine { stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.1; transform: translate(-0.7px, -0.9px); }
+.board .jumper:not(.pending):hover .wire { filter: brightness(1.25); }
+.board .jumper:not(.pending):hover .edge { stroke: #fff; }
+.board .jumper.pending { pointer-events: none; opacity: 0.75; }
+/* Each chip's power jumpers, to the Vcc and GND rails: only for show */
+.board .power .jumper { pointer-events: none; }
+/* A part being dragged in from the tray */
+.chip-ghost { position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -50%); padding: 10px 14px; border-radius: 3px;
+  font: bold 11px ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #e8e8e2;
+  background: linear-gradient(180deg, #2c2c2e, #121214); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.7); opacity: 0.9; }
+.tray .part { touch-action: none; cursor: grab; }
+/* Chips: black epoxy DIP packages, notched at pin 1's end, with tinned legs along both edges */
+.board .chip { position: absolute; }
+.board .chip .body {
+  position: absolute; left: 0; right: 0; top: 6px; bottom: 6px; display: flex; flex-direction: column; border-radius: 3px;
+  background: linear-gradient(180deg, #2c2c2e, #18181a 18%, #121214 82%, #0a0a0b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.8), 0 2px 0 #050505, 0 4px 7px rgba(0, 0, 0, 0.6);
 }
-.board .chip.moving { z-index: 3; opacity: 0.9; box-shadow: 0 10px 20px rgba(0, 0, 0, 0.7); }
+/* The notch at the left end, and pin 1's dimple */
+.board .chip .body::before { content: ''; position: absolute; left: -7px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%;
+  background: radial-gradient(circle at 60% 50%, #0a0a0b, #1e1e20); box-shadow: inset 1px 0 2px rgba(0, 0, 0, 0.9); clip-path: inset(0 0 0 50%); }
+.board .chip .dot { position: absolute; left: 7px; bottom: 16px; width: 6px; height: 6px; border-radius: 50%; background: #0a0a0b; box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.9), 0 0.5px 0 rgba(255, 255, 255, 0.12); }
+.board .chip .leg { position: absolute; width: 5px; height: 8px;
+  background: linear-gradient(90deg, #8a8a84, #e4e4de 45%, #b4b4ae 60%, #6e6e68); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6); }
+.board .chip .leg.top { top: -1px; border-radius: 1px 1px 0 0; }
+.board .chip .leg.bottom { bottom: -1px; border-radius: 0 0 1px 1px; }
+.board .chip .pin-leg { position: absolute; bottom: -6px; width: 12px; height: 16px; cursor: pointer; border-radius: 3px; }
+.board .chip .pin-leg:hover, .board .chip .pin-leg.armed { box-shadow: 0 0 0 2px #fff; }
+.board .chip.moving { z-index: 3; opacity: 0.9; }
+.board .chip.moving .body { box-shadow: 0 10px 20px rgba(0, 0, 0, 0.7); }
 .board .chip.target { cursor: copy; }
-.board .chip.target:hover { box-shadow: 0 0 0 2px #73dcff, 0 3px 6px rgba(0, 0, 0, 0.7); }
-.board .chip.lit { box-shadow: 0 0 0 2px #6fe03a, 0 0 16px rgba(111, 224, 58, 0.45), 0 3px 6px rgba(0, 0, 0, 0.7); }
-.board .chip.held { box-shadow: 0 0 0 2px #f0a030, 0 3px 6px rgba(0, 0, 0, 0.7); }
-.board .chip header { display: flex; align-items: center; gap: 5px; padding: 5px 6px 4px 8px; cursor: grab; border-bottom: 1px solid #0a0705;
-  background: linear-gradient(#4a3424, #2e2016); border-radius: 5px 5px 0 0; }
-.board .chip header b { flex: 1; font-size: 12px; color: #f0d18a; letter-spacing: 0.03em; }
-.board .chip header .led { width: 7px; height: 7px; border-radius: 50%; background: #2a1410; box-shadow: 0 0 0 1px #6b5636; }
-.board .chip.lit header .led { background: #a6ff7a; box-shadow: 0 0 6px #6fe03a, 0 0 0 1px #6b5636; }
-.board .chip.held header .led { background: #ffc050; }
-.board .chip header button { padding: 0 4px; line-height: 1.2; font-size: 12px; border: none; background: none; color: #7a6a52; }
-.board .chip header button:hover { color: #e9dfcf; }
-.board .chip header .star.on { color: #ffd070; text-shadow: 0 0 6px #ffa020; }
-.board .chip .setting { padding: 6px 30px 4px 8px; font-size: 11px; color: #d8c8ae; }
-.board .chip .setting small { display: block; font-size: 10px; line-height: 1.25; color: var(--muted); }
-.board .chip select { font: inherit; font-size: 11px; padding: 2px 4px; color: var(--text); background: #120d09; border: 1px solid #6b5636; border-radius: 3px; }
-.board .chip .setting button { padding: 1px 6px; font-size: 11px; border-radius: 3px; background: #120d09; border-color: #6b5636; }
-.board .chip .secs, .board .chip .dig { display: flex; align-items: center; gap: 5px; }
-.board .chip .in { position: absolute; left: -15px; top: 44px; width: 12px; height: 12px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #f0d18a, #a07a38 60%, #5a4220); box-shadow: 0 0 0 1px #1a120a; }
-.board .chip .pin { position: absolute; right: -15px; display: flex; align-items: center; gap: 4px; height: 16px; font-size: 10px; color: #c9b896; cursor: pointer; }
-.board .chip .pin i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px #1a120a, inset 0 0 2px rgba(0, 0, 0, 0.6); }
-.board .chip .pin:hover { color: #fff; }
-.board-foot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.board .chip.target:hover .body { box-shadow: 0 0 0 2px #73dcff, 0 4px 7px rgba(0, 0, 0, 0.6); }
+.board .chip.lit .body { box-shadow: 0 0 0 2px #6fe03a, 0 0 16px rgba(111, 224, 58, 0.45), 0 4px 7px rgba(0, 0, 0, 0.6); }
+.board .chip.held .body { box-shadow: 0 0 0 2px #f0a030, 0 4px 7px rgba(0, 0, 0, 0.6); }
+/* Printed in white on the package: its name, part number and pinout */
+.board .chip header { display: flex; align-items: center; gap: 4px; padding: 9px 4px 0 14px; cursor: grab; }
+.board .chip header b { flex: 1; font: bold 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #e8e8e2; }
+.board .chip header button { padding: 0 3px; line-height: 1.1; font-size: 11px; border: none; background: none; color: #5a5a56; }
+.board .chip header button:hover { color: #e8e8e2; }
+.board .chip .setting { padding: 3px 6px 0 14px; font-size: 10px; color: #c8c8c2; }
+.board .chip .setting small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 9px; line-height: 1.2; color: #8a8a84; }
+.board .chip select { font: inherit; font-size: 10px; padding: 1px 3px; color: #e8e8e2; background: #0a0a0b; border: 1px solid #4a4a46; border-radius: 2px; }
+.board .chip .setting button { padding: 0 5px; font-size: 10px; border-radius: 2px; color: #e8e8e2; background: #0a0a0b; border-color: #4a4a46; }
+.board .chip .secs, .board .chip .dig { display: flex; align-items: center; gap: 4px; }
+.board .chip .part-no { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2px; font: 8px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.1em; color: #6a6a66; }
+.board .chip .in, .board .chip .pin { position: absolute; bottom: 2px; transform: translateX(-50%); font: bold 8px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.board .chip .in { color: #b8b8b2; }
+.board .chip .pin { cursor: pointer; }
+.board .chip .pin.last { transform: translateX(calc(-100% + 6px)); }
+.board .chip .pwr { position: absolute; top: 2px; transform: translateX(-4px); font: bold 7px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; color: #8a8a84; }
+.board .chip .pwr.last { transform: translateX(calc(-100% + 4px)); }
+.board .chip .pin:hover, .board .chip .pin.armed { text-shadow: 0 0 4px currentColor; filter: brightness(1.3); }
+.board-foot { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .board-foot.bad { color: #ff8a6a; }
 .driving h3 .program { margin-left: 10px; padding: 1px 8px; font-size: 11px; vertical-align: middle; }

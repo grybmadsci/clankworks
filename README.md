@@ -353,17 +353,23 @@ program by itself (`src/game/program.ts`; the program is kept by the depot, so i
 refits and recoveries). **Beacons** (`N`, 1 plate) are numbered marker posts standing on the floor
 where they're clicked, the places programs drive to. The **breadboard** (Program, on the driving
 panel or the depot's design panel; `src/ui/Breadboard.tsx`) lays a program out as chips plugged
-into a wooden board: each chip is a state that does one thing (*Drive to* a beacon, *Dig ahead*
-left or right, level or on a gentle slope, *Go home*, *Unload* on the depot, *Fill tank*, *Wait*,
+into a breadboard, drawn as DIP ICs straddling its hole rows, their input and signals on legs along
+the bottom edge (drag a part from the tray onto a socket, or click it for the first free one; the
+Vcc and GND rails over each row, and each chip's jumpers to them, are only for show):
+each chip is a state that does one thing (*Drive to* a beacon or home onto
+its depot, *Dig ahead* left or right, level or on a gentle slope, *Unload* on the depot, *Fill tank*, *Wait*,
 *Halt*, *Resume*) and raises signals on its pins (Arrived, Full, Empty, Dry, Time up). Click a pin,
-then a chip, to run a jumper wire to what comes next; ★ marks the chip it starts on. The
-interrupt rail along the top raises Stuck and Full whatever chip is running: wired to a handler,
-it jumps there (a Resume chip goes back to the chip it broke off); Full with nothing wired is
+then a chip, to run a jumper wire to what comes next (each end in a hole of its own in the rows
+under the leg, bent round at square corners along the hole rows, and laid by a router that avoids
+crossings first and bends second, `src/ui/breadboardRoute.ts`). The interrupt rail along the top
+(each signal's label, then the hole its wire plugs into) has Start, whose wire marks the chip the
+program starts on (`Program.start`), and Stuck and Full, raised whatever chip is running: wired
+to a handler, it jumps there (a Resume chip goes back to the chip it broke off); Full with nothing wired is
 ignored, Stuck halts. A pin that fires with nothing wired to it halts too, and K.O.I. says why.
 The autopilot (`Game.autoInput`) works the same controls a driver does, so physics, the drill,
 stuck detection and the winch all behave the same. Taking the wheel pauses the program; getting
-out lets it carry on. A mining loop: Drive to a beacon by a rock face → Dig ahead until Full → Go
-home → Unload → back to the start.
+out lets it carry on. A mining loop: Drive to a beacon by a rock face → Dig ahead until Full → Drive
+to home → Unload → back to the start.
 
 **Passing.** Vehicles don't collide with each other, but when two meet head on along a tunnel
 (`Game.updateTraffic`), one gives way: it pulls over toward the back wall, waits until the other

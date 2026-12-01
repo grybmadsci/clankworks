@@ -57,10 +57,10 @@ const RECOVERY_TALK: { text: string; mood: Mood }[] = [
 ];
 /** K.O.I.'s walk through the breadboard, the first time it's opened. */
 const BOARD_TALK: { text: string; mood: Mood }[] = [
-  { text: 'Ooh, a breadboard! Each chip from the tray is one thing for the vehicle to do: drive to a beacon, dig ahead, go home, unload, wait.', mood: 'elated' },
-  { text: 'When a chip\'s job is done it lights a pin on its right: Arrived, Full, Empty. Click a pin, then click a chip, to run a jumper wire: that\'s what it does next. Star the chip it starts on.', mood: 'happy' },
-  { text: 'The rail along the top is for interrupts: Stuck and Full fire whatever it\'s doing. Wire one to a handler, and a Resume chip sends it back to what it was doing.', mood: 'neutral' },
-  { text: 'Beacons (N) mark the places. Try: Drive to a beacon by the rock face, Dig ahead until Full, Go home, Unload, then back round to the start. Press Run, and it\'s off!', mood: 'happy' },
+  { text: 'Ooh, a breadboard! Each chip from the tray is one thing for the vehicle to do: drive to a beacon or home, dig ahead, unload, wait.', mood: 'elated' },
+  { text: 'When a chip\'s job is done it lights a pin along its bottom: Arrived, Full, Empty. Click a pin, then click a chip, to run a jumper wire: that\'s what it does next.', mood: 'happy' },
+  { text: 'The rail along the top is for interrupts: wire Start to the chip it starts on. Stuck and Full fire whatever it\'s doing. Wire one to a handler, and a Resume chip sends it back to what it was doing.', mood: 'neutral' },
+  { text: 'Beacons (N) mark the places. Try: Drive to a beacon by the rock face, Dig ahead until Full, Drive to home, Unload, then back round to the start. Press Run, and it\'s off!', mood: 'happy' },
 ];
 /** What K.O.I. says when a tutorial step is done. */
 const KOI_CHEERS = ['Lovely!', 'That\'s the way!', 'Perfect. Next!', 'You\'re a natural.', 'Splendid!'];
@@ -1573,17 +1573,16 @@ export class Game {
     };
     switch (chip.kind) {
       case 'drive': {
-        const b = this.beacons.find((o) => o.id === chip.beacon);
-        if (!b) { this.stopProgram(v, 'its beacon has been taken down'); return idle; }
-        const go = goTo(b.x);
+        const b = chip.home ? null : this.beacons.find((o) => o.id === chip.beacon);
+        if (!chip.home && !b) { this.stopProgram(v, 'its beacon has been taken down'); return idle; }
+        const go = goTo(b ? b.x : this.depotSpawn(d, v.design).x);
         if (go === true) { this.signal(v, d, chip.id, 'arrived'); return idle; }
         return { ...idle, throttle: go };
       }
-      case 'home': case 'unload': {
+      case 'unload': {
         const go = goTo(this.depotSpawn(d, v.design).x);
         if (go !== true) return { ...idle, throttle: go };
-        if (chip.kind === 'home') this.signal(v, d, chip.id, 'arrived');
-        else if (bucketTotal(v) < 1e-6 && v.water < 1e-3) this.signal(v, d, chip.id, 'empty');
+        if (bucketTotal(v) < 1e-6 && v.water < 1e-3) this.signal(v, d, chip.id, 'empty');
         return idle;
       }
       case 'dig': {
